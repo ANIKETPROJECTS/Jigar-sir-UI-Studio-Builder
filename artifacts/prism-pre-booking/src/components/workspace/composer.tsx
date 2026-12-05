@@ -1,0 +1,460 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { AlarmClock, FileText, Handshake, MessageSquareQuote, Paperclip, Phone, RotateCcw, SendHorizontal, StickyNote, Upload, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Chip, NativeSelect, inputCls } from '@/components/common';
+import { useDb } from '@/mock/store';
+import { CHANNELS, DISCOUNT_THRESHOLD_PCT, INTERACTION_TYPES, TEMPLATES, TEMPLATE_PLACEHOLDERS, service, type AttachmentFile, type Channel, type Direction, type InteractionType } from '@/mock/data';
+import { fmtDateTime, fmtINR, fmtSize, fromLocalInput, toLocalInput } from '@/lib/format';
+import { cn } from '@/lib/utils';
+import { toast } from '@/hooks/use-toast';
+import { ChannelIcon } from './timeline';
+import { FileIcon } from './cards';
+import { fileTypeOf, fillTemplate, moveStage, simulateDelivery, stageIdx, sys, templateCtx, useWs } from './helpers';
+
+type Panel = null | 'note' | 'call' | 'message' | 'negotiation' | 'attach' | 'followup';
+const M2C: Direction = 'Marketing → Client';
+const C2M: Direction = 'Client → Marketing';
+const SLASH = [
+  { cmd: '/quote', label: 'New quote', panel: 'quote' as const },
+  { cmd: '/negotiate', label: 'Log negotiation', panel: 'negotiation' as const },
+  { cmd: '/note', label: 'Internal note', panel: 'note' as const },
+  { cmd: '/file', label: 'Attach files', panel: 'attach' as const },
+  { cmd: '/followup', label: 'Set follow-up', panel: 'followup' as const },
+  { cmd: '/template', label: 'Message from template', panel: 'message' as const },
+];
+const TOOLBAR: { k: Exclude<Panel, null> | 'quote'; label: string; icon: typeof StickyNote }[] = [
+  { k: 'note', label: 'Note', icon: StickyNote },
+  { k: 'call', label: 'Log Call', icon: Phone },
+  { k: 'message', label: 'Message', icon: MessageSquareQuote },
+  { k: 'quote', label: 'New Quote', icon: FileText },
+  { k: 'negotiation', label: 'Negotiation', icon: Handshake },
+  { k: 'attach', label: 'Attach', icon: Paperclip },
+  { k: 'followup', label: 'Follow-up', icon: AlarmClock },
+];
+
+function DirToggle({ dir, setDir, compact }: { dir: Direction; setDir: (d: Direction) => void; compact?: boolean }) {
+  return (
+    <div className="flex shrink-0 rounded-lg border bg-muted/50 p-0.5 text-[11.5px] font-semibold" data-testid="toggle-direction">
+      <button type="button" onClick={() => setDir(M2C)} className={cn('rounded-md px-2 py-1 transition', dir === M2C ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground')} data-testid="toggle-dir-m2c">
+        {compact ? 'I said' : 'I said / sent to client'}
+      </button>
+      <button type="button" onClick={() => setDir(C2M)} className={cn('rounded-md px-2 py-1 transition', dir === C2M ? 'bg-card text-foreground shadow-sm ring-1 ring-border' : 'text-muted-foreground')} data-testid="toggle-dir-c2m">
+        {compact ? 'Client said' : 'Client said / replied'}
+      </button>
+    </div>
+  );
+}
+
+function PanelShell({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer: ReactNode }) {
+  return (
+    <div className="panel-in mx-3 mb-2 overflow-hidden rounded-xl border bg-card shadow-lg md:mx-4" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+      <div className="flex items-center justify-between border-b px-4 py-2">
+        <span className="text-[13px] font-bold">{title}</span>
+        <button onClick={onClose} className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted" data-testid="button-close-panel"><X className="h-3.5 w-3.5" /></button>
+      </div>
+      <div className="max-h-[46vh] overflow-y-auto px-4 py-3">{children}</div>
+      <div className="flex items-center justify-end gap-2 border-t bg-muted/30 px-4 py-2">{footer}</div>
+    </div>
+  );
+}
+const lbl = 'mb-1 block text-[11.5px] font-semibold text-muted-foreground';
+
+export function Composer() {
+  const db = useDb();
+  const ws = useWs();
+  const e = ws.enquiry;
+  const [panel, setPanel] = useState<Panel>(null);
+  const [dir, setDir] = useState<Direction>(M2C);
+  const [channel, setChannel] = useState<Channel>('WhatsApp');
+  const [type, setType] = useState<InteractionType>('Follow-up');
+  const [text, setText] = useState('');
+  const [slashIdx, setSlashIdx] = useState(0);
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const taRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    setPanel(null);
+    setText('');
+  }, [e.EnquiryId]);
+  useEffect(() => {
+    setType(dir === C2M ? 'Client Feedback' : 'Follow-up');
+  }, [dir]);
+  useEffect(() => {
+    const el = taRef.current;
+    if (el) {
+      el.style.height = 'auto';
+      el.style.height = Math.min(180, el.scrollHeight) + 'px';
+    }
+  }, [text]);
+
+  const slashOpen = text.startsWith('/') && !text.includes(' ');
+  const slashItems = SLASH.filter((s) => s.cmd.startsWith(text.toLowerCase()));
+  const open = (k: Exclude<Panel, null> | 'quote') => {
+    if (k === 'quote') ws.openQuote({ mode: 'new' });
+    else setPanel((p) => (p === k ? null : k));
+  };
+  const runSlash = (k: (typeof SLASH)[number]) => {
+    setText('');
+    open(k.panel);
+  };
+
+  const sendText = () => {
+    const body = text.trim();
+    if (!body) return;
+    const rec = service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'message', Direction: dir, Channel: channel, InteractionType: type, Body: body, Subject: '', DeliveryStatus: dir === M2C && channel !== 'Call' && channel !== 'Meeting' ? 'Queued' : null, fkQuoteId: null });
+    if (rec.DeliveryStatus) simulateDelivery(rec.InteractionId, channel);
+    if (e.Stage === 'New') moveStage(e, 'Contacted');
+    setText('');
+  };
+
+  if (e.Stage === 'Lost')
+    return (
+      <div className="border-t bg-card px-4 py-4">
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-red-200 bg-red-50/60 px-4 py-3 dark:border-red-900 dark:bg-red-950/40">
+          <span className="rounded-full bg-destructive px-2.5 py-0.5 text-xs font-bold text-white">Lost</span>
+          <span className="flex-1 text-sm"><b>{e.LostReason}</b>{e.LostNotes ? ` – ${e.LostNotes}` : ''}</span>
+          <Button onClick={() => { moveStage(e, e.PrevStage && !['Lost', 'Won', 'On Hold'].includes(e.PrevStage) ? e.PrevStage : 'Contacted', { LostReason: '', LostNotes: '' }); sys(e.EnquiryId, 'Enquiry reopened'); }} className="gap-1.5" data-testid="button-reopen">
+            <RotateCcw className="h-4 w-4" /> Reopen enquiry
+          </Button>
+        </div>
+      </div>
+    );
+
+  return (
+    <div className="border-t bg-card/95 pt-2 backdrop-blur">
+      {e.Stage === 'On Hold' && (
+        <div className="mx-3 mb-2 flex items-center gap-2 rounded-lg border bg-muted/50 px-3 py-2 text-xs md:mx-4">
+          <span className="font-semibold">On Hold</span>
+          <span className="flex-1 text-muted-foreground">{e.HoldNote || 'No note'}{e.HoldResumeDate ? ` · resume ${fmtDateTime(e.HoldResumeDate)}` : ''}</span>
+          <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" onClick={() => { moveStage(e, e.PrevStage && !['Lost', 'Won', 'On Hold'].includes(e.PrevStage) ? e.PrevStage : 'Contacted', { HoldResumeDate: null }); sys(e.EnquiryId, 'Enquiry resumed from hold'); }} data-testid="button-resume">
+            <RotateCcw className="h-3 w-3" /> Resume
+          </Button>
+        </div>
+      )}
+      {panel === 'note' && <NotePanel onClose={() => setPanel(null)} />}
+      {panel === 'call' && <CallPanel onClose={() => setPanel(null)} />}
+      {panel === 'message' && <MessagePanel onClose={() => setPanel(null)} />}
+      {panel === 'negotiation' && <NegotiationPanel onClose={() => setPanel(null)} />}
+      {panel === 'attach' && <AttachPanel initial={pendingFiles} onClose={() => { setPanel(null); setPendingFiles([]); }} />}
+      {panel === 'followup' && <FollowUpPanel onClose={() => setPanel(null)} />}
+
+      {/* Toolbar */}
+      <div className="flex gap-1 overflow-x-auto px-3 pb-2 md:px-4">
+        {TOOLBAR.map((t) => (
+          <button key={t.k} onClick={() => open(t.k)} data-testid={`tool-${t.k}`} className={cn('flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-semibold transition', panel === t.k ? 'border-primary bg-accent text-accent-foreground' : 'bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground')}>
+            <t.icon className="h-3.5 w-3.5" /> {t.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="relative px-3 pb-3 md:px-4">
+        {slashOpen && slashItems.length > 0 && (
+          <div className="panel-in absolute bottom-full left-4 z-30 mb-1 w-64 overflow-hidden rounded-xl border bg-popover p-1 shadow-xl" data-testid="menu-slash">
+            {slashItems.map((s, k) => (
+              <button key={s.cmd} onMouseDown={(ev) => { ev.preventDefault(); runSlash(s); }} className={cn('flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm', k === slashIdx % slashItems.length ? 'bg-accent text-accent-foreground' : 'hover:bg-muted')}>
+                <span className="num text-xs font-semibold">{s.cmd}</span>
+                <span className="text-muted-foreground">{s.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="rounded-2xl border-2 border-input bg-background transition-colors focus-within:border-primary">
+          <div className="flex flex-wrap items-center gap-2 border-b border-dashed px-3 py-2">
+            <DirToggle dir={dir} setDir={setDir} />
+            <div className="flex items-center gap-0.5 rounded-lg border bg-card p-0.5">
+              {CHANNELS.map((c) => (
+                <button key={c} onClick={() => setChannel(c)} title={c} data-testid={`channel-${c}`} className={cn('flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] font-semibold transition', channel === c ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:text-foreground')}>
+                  <ChannelIcon c={c} className="h-3.5 w-3.5" />
+                  <span className="hidden xl:inline">{c}</span>
+                </button>
+              ))}
+            </div>
+            <select value={type} onChange={(ev) => setType(ev.target.value as InteractionType)} className="h-7 rounded-lg border bg-card px-2 text-[11.5px] font-semibold" data-testid="select-interaction-type">
+              {INTERACTION_TYPES.map((t) => <option key={t}>{t}</option>)}
+            </select>
+          </div>
+          <div className="flex items-end gap-2 p-2">
+            <textarea
+              ref={taRef}
+              rows={1}
+              value={text}
+              onChange={(ev) => { setText(ev.target.value); setSlashIdx(0); }}
+              onPaste={(ev) => {
+                const files = Array.from(ev.clipboardData.files);
+                if (files.length) {
+                  ev.preventDefault();
+                  setPendingFiles(files);
+                  setPanel('attach');
+                }
+              }}
+              onKeyDown={(ev) => {
+                if (slashOpen && slashItems.length) {
+                  if (ev.key === 'ArrowDown') { ev.preventDefault(); setSlashIdx((i) => i + 1); return; }
+                  if (ev.key === 'ArrowUp') { ev.preventDefault(); setSlashIdx((i) => (i - 1 + slashItems.length) % slashItems.length); return; }
+                  if (ev.key === 'Enter') { ev.preventDefault(); runSlash(slashItems[slashIdx % slashItems.length]); return; }
+                  if (ev.key === 'Escape') { setText(''); return; }
+                }
+                if (ev.key === 'Enter' && !ev.shiftKey) {
+                  ev.preventDefault();
+                  sendText();
+                }
+              }}
+              placeholder={dir === M2C ? `What did you tell ${db.contacts.find((c) => c.ContId === e.fkContId)?.ContPerson ?? 'the client'}? Type / for commands` : 'What did the client say? Type / for commands'}
+              className="max-h-44 min-h-[44px] flex-1 resize-none bg-transparent px-2 py-2 text-[14.5px] leading-relaxed outline-none placeholder:text-muted-foreground/70"
+              data-testid="input-composer"
+            />
+            <Button onClick={sendText} disabled={!text.trim()} className="h-11 gap-1.5 rounded-xl px-4" data-testid="button-send">
+              <SendHorizontal className="h-4 w-4" /> <span className="hidden sm:inline">Log</span>
+            </Button>
+          </div>
+        </div>
+        <div className="mt-1 hidden px-1 text-[10.5px] text-muted-foreground md:block">Enter to log · Shift+Enter new line · / for commands · paste images to attach</div>
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ panels
+function NotePanel({ onClose }: { onClose: () => void }) {
+  const { enquiry: e } = useWs();
+  const [t, setT] = useState('');
+  const save = () => {
+    if (!t.trim()) return;
+    service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'note', Direction: null, Channel: null, InteractionType: null, Body: t.trim(), Subject: '', DeliveryStatus: null, fkQuoteId: null });
+    toast({ title: 'Internal note added' });
+    onClose();
+  };
+  return (
+    <PanelShell title="Internal note – not sent to client" onClose={onClose} footer={<><Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" onClick={save} disabled={!t.trim()} data-testid="button-save-note">Add note</Button></>}>
+      <textarea autoFocus rows={3} className={cn(inputCls, 'border-amber-200 bg-amber-50/60 dark:border-amber-900 dark:bg-amber-950/30')} placeholder="Visible to the studio team only" value={t} onChange={(ev) => setT(ev.target.value)} onKeyDown={(ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) save(); }} data-testid="input-note" />
+    </PanelShell>
+  );
+}
+
+function CallPanel({ onClose }: { onClose: () => void }) {
+  const { enquiry: e } = useWs();
+  const [f, setF] = useState({ ch: 'Call' as Channel, dir: M2C, dur: '10', outcome: 'Interested', type: 'Follow-up' as InteractionType, summary: '' });
+  const save = () => {
+    if (!f.summary.trim()) return;
+    service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'call', Direction: f.dir, Channel: f.ch, InteractionType: f.type, Body: f.summary.trim(), CallDurationMin: Number(f.dur) || 0, CallOutcome: f.outcome, Subject: '', DeliveryStatus: null, fkQuoteId: null });
+    if (e.Stage === 'New') moveStage(e, 'Contacted');
+    toast({ title: `${f.ch} logged` });
+    onClose();
+  };
+  return (
+    <PanelShell title="Log call / meeting" onClose={onClose} footer={<><Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" onClick={save} disabled={!f.summary.trim()} data-testid="button-save-call">Log {f.ch.toLowerCase()}</Button></>}>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <div className="col-span-2 flex items-end gap-2">
+          <div className="flex rounded-lg border bg-muted/50 p-0.5 text-[11.5px] font-semibold">
+            {(['Call', 'Meeting'] as Channel[]).map((c) => <button key={c} onClick={() => setF({ ...f, ch: c })} className={cn('rounded-md px-2.5 py-1', f.ch === c ? 'bg-card shadow-sm' : 'text-muted-foreground')}>{c}</button>)}
+          </div>
+          <DirToggle dir={f.dir} setDir={(d) => setF({ ...f, dir: d })} compact />
+        </div>
+        <div><span className={lbl}>Duration (min)</span><input type="number" className={inputCls} value={f.dur} onChange={(ev) => setF({ ...f, dur: ev.target.value })} data-testid="input-call-duration" /></div>
+        <div><span className={lbl}>Outcome</span><NativeSelect value={f.outcome} onChange={(v) => setF({ ...f, outcome: v })} testid="select-call-outcome">{['Interested', 'Needs time', 'Agreed', 'Declined', 'Not reachable', 'Call back later'].map((o) => <option key={o}>{o}</option>)}</NativeSelect></div>
+        <div className="col-span-2 md:col-span-1"><span className={lbl}>Interaction Type</span><NativeSelect value={f.type} onChange={(v) => setF({ ...f, type: v as InteractionType })}>{INTERACTION_TYPES.map((t) => <option key={t}>{t}</option>)}</NativeSelect></div>
+        <div className="col-span-2 md:col-span-3"><span className={lbl}>Summary</span><textarea autoFocus rows={2} className={inputCls} value={f.summary} onChange={(ev) => setF({ ...f, summary: ev.target.value })} placeholder="What was discussed, what was agreed" data-testid="input-call-summary" /></div>
+      </div>
+    </PanelShell>
+  );
+}
+
+function renderChips(body: string) {
+  return body.split(/(\{\w+\})/g).map((p, k) =>
+    TEMPLATE_PLACEHOLDERS.includes(p) ? <span key={k} className="mx-0.5 inline-flex rounded-md bg-primary/10 px-1.5 text-[11.5px] font-semibold text-primary">{p.slice(1, -1)}</span> : <span key={k}>{p}</span>,
+  );
+}
+
+function MessagePanel({ onClose }: { onClose: () => void }) {
+  const db = useDb();
+  const { enquiry: e } = useWs();
+  const latest = db.quotes.filter((q) => q.fkEnquiryId === e.EnquiryId).sort((a, b) => b.VersionNo - a.VersionNo)[0];
+  const [tpl, setTpl] = useState(TEMPLATES[1].name);
+  const t = TEMPLATES.find((x) => x.name === tpl)!;
+  const ctx = templateCtx(e, latest);
+  const [body, setBody] = useState(fillTemplate(t.body, ctx));
+  const [subject, setSubject] = useState(fillTemplate(t.subject, ctx));
+  const [ch, setCh] = useState<Channel>('WhatsApp');
+  useEffect(() => {
+    setBody(fillTemplate(t.body, ctx));
+    setSubject(fillTemplate(t.subject, ctx));
+  }, [tpl]); // eslint-disable-line react-hooks/exhaustive-deps
+  const send = () => {
+    const rec = service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'message', Direction: M2C, Channel: ch, InteractionType: tpl as InteractionType, Body: body, Subject: ch === 'Email' ? subject : '', DeliveryStatus: 'Queued', fkQuoteId: latest?.QuoteId ?? null });
+    simulateDelivery(rec.InteractionId, ch);
+    toast({ title: `Queued on ${ch}` });
+    onClose();
+  };
+  return (
+    <PanelShell title="Message with template" onClose={onClose} footer={<><Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" onClick={send} disabled={!body.trim()} className="gap-1" data-testid="button-send-template"><SendHorizontal className="h-3.5 w-3.5" /> Send</Button></>}>
+      <div className="grid gap-3 md:grid-cols-[220px_1fr]">
+        <div className="space-y-3">
+          <div><span className={lbl}>Template</span><NativeSelect value={tpl} onChange={setTpl} testid="select-template">{TEMPLATES.map((x) => <option key={x.name}>{x.name}</option>)}</NativeSelect></div>
+          <div>
+            <span className={lbl}>Channel</span>
+            <div className="flex gap-1">
+              {(['SMS', 'WhatsApp', 'Email'] as Channel[]).map((c) => <button key={c} onClick={() => setCh(c)} data-testid={`template-channel-${c}`} className={cn('flex flex-1 items-center justify-center gap-1 rounded-lg border py-1.5 text-[11.5px] font-semibold', ch === c ? 'border-primary bg-accent text-accent-foreground' : 'text-muted-foreground')}><ChannelIcon c={c} /> {c}</button>)}
+            </div>
+          </div>
+          <div className="rounded-lg bg-muted/50 p-2.5 text-[12px] leading-relaxed text-muted-foreground">
+            <div className="mb-1 text-[10.5px] font-bold uppercase tracking-wider">Template</div>
+            {renderChips(t.body)}
+          </div>
+        </div>
+        <div className="space-y-2">
+          {ch === 'Email' && <div><span className={lbl}>Subject</span><input className={inputCls} value={subject} onChange={(ev) => setSubject(ev.target.value)} data-testid="input-template-subject" /></div>}
+          <div><span className={lbl}>Preview (editable)</span><textarea rows={6} className={inputCls} value={body} onChange={(ev) => setBody(ev.target.value)} data-testid="input-template-body" /></div>
+          {!latest && <p className="text-[11px] text-amber-600">No quote yet – quote placeholders are left as-is.</p>}
+        </div>
+      </div>
+    </PanelShell>
+  );
+}
+
+function NegotiationPanel({ onClose }: { onClose: () => void }) {
+  const db = useDb();
+  const { enquiry: e } = useWs();
+  const latest = db.quotes.filter((q) => q.fkEnquiryId === e.EnquiryId).sort((a, b) => b.VersionNo - a.VersionNo)[0];
+  const base = latest?.SubTotal ?? e.ExpectedValue ?? 0;
+  const avgRate = latest ? Math.round(latest.SubTotal / Math.max(1, latest.Lines.reduce((s, l) => s + l.EstHrs + l.EstMin / 60, 0))) : 0;
+  const [f, setF] = useState({ asked: '', offered: avgRate ? String(avgRate) : '', reqAmt: '', reqPct: '', apprAmt: '', apprPct: '', reason: '', dir: C2M, ch: 'Call' as Channel });
+  const asked = Number(f.asked) || 0;
+  const offered = Number(f.offered) || 0;
+  const diff = asked ? ((offered - asked) / asked) * 100 : 0;
+  const pct = (amt: string) => (base ? ((Number(amt) / base) * 100).toFixed(1) : '');
+  const amt = (p: string) => (base ? String(Math.round((Number(p) / 100) * base)) : '');
+  const apprPctNum = Number(f.apprPct) || 0;
+  const save = () => {
+    if (!asked && !offered && !f.reqAmt) return;
+    service.addInteraction({
+      fkEnquiryId: e.EnquiryId, Kind: 'negotiation', Direction: f.dir, Channel: f.ch, InteractionType: 'Negotiation', Body: '', Subject: '', DeliveryStatus: null, fkQuoteId: latest?.QuoteId ?? null,
+      RateAsked: asked, RateOffered: offered, DiscReqAmt: Number(f.reqAmt) || 0, DiscReqPct: Number(f.reqPct) || 0, DiscApprAmt: Number(f.apprAmt) || 0, DiscApprPct: apprPctNum, Reason: f.reason,
+      NegApprovalStatus: apprPctNum > DISCOUNT_THRESHOLD_PCT ? 'Pending' : 'Not Required',
+    });
+    if (stageIdx(e.Stage) < stageIdx('Negotiation') || e.Stage === 'On Hold') moveStage(e, 'Negotiation');
+    toast({ title: 'Negotiation logged' });
+    onClose();
+  };
+  return (
+    <PanelShell title="Negotiation" onClose={onClose} footer={<><Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" onClick={save} data-testid="button-save-negotiation">Log negotiation</Button></>}>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <div className="col-span-2 flex items-end md:col-span-4"><DirToggle dir={f.dir} setDir={(d) => setF({ ...f, dir: d })} /></div>
+        <div><span className={lbl}>Rate Asked (₹/hr)</span><input type="number" autoFocus className={cn(inputCls, 'num')} value={f.asked} onChange={(ev) => setF({ ...f, asked: ev.target.value })} data-testid="input-rate-asked" /></div>
+        <div><span className={lbl}>Rate Offered (₹/hr)</span><input type="number" className={cn(inputCls, 'num')} value={f.offered} onChange={(ev) => setF({ ...f, offered: ev.target.value })} data-testid="input-rate-offered" /></div>
+        <div className="col-span-2 flex items-end">
+          <div className={cn('w-full rounded-lg px-3 py-2 text-[12.5px]', !asked ? 'bg-muted text-muted-foreground' : diff > 0 ? 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300' : 'bg-teal-50 text-teal-700 dark:bg-teal-950 dark:text-teal-300')} data-testid="text-rate-diff">
+            {asked ? <>Difference <b className="num">{fmtINR(offered - asked)}</b>/hr · <b>{diff.toFixed(1)}%</b> {diff > 0 ? 'above' : 'below'} client ask</> : 'Enter both rates to see the gap'}
+          </div>
+        </div>
+        <div><span className={lbl}>Discount requested ₹</span><input type="number" className={cn(inputCls, 'num')} value={f.reqAmt} onChange={(ev) => setF({ ...f, reqAmt: ev.target.value, reqPct: pct(ev.target.value) })} data-testid="input-disc-req-amt" /></div>
+        <div><span className={lbl}>Discount requested %</span><input type="number" className={cn(inputCls, 'num')} value={f.reqPct} onChange={(ev) => setF({ ...f, reqPct: ev.target.value, reqAmt: amt(ev.target.value) })} data-testid="input-disc-req-pct" /></div>
+        <div><span className={lbl}>Discount approved ₹</span><input type="number" className={cn(inputCls, 'num')} value={f.apprAmt} onChange={(ev) => setF({ ...f, apprAmt: ev.target.value, apprPct: pct(ev.target.value) })} data-testid="input-disc-appr-amt" /></div>
+        <div><span className={lbl}>Discount approved %</span><input type="number" className={cn(inputCls, 'num')} value={f.apprPct} onChange={(ev) => setF({ ...f, apprPct: ev.target.value, apprAmt: amt(ev.target.value) })} data-testid="input-disc-appr-pct" /></div>
+        <div className="col-span-2 md:col-span-4"><span className={lbl}>Reason</span><input className={inputCls} value={f.reason} onChange={(ev) => setF({ ...f, reason: ev.target.value })} placeholder="Why the client is pushing, what we can trade" data-testid="input-neg-reason" /></div>
+        <div className="col-span-2 text-[11px] text-muted-foreground md:col-span-4">
+          % computed on {latest ? `latest quote sub-total ${fmtINR(base)}` : `expected value ${fmtINR(base)}`}. {apprPctNum > DISCOUNT_THRESHOLD_PCT && <Chip tone="amber">Above {DISCOUNT_THRESHOLD_PCT}% – needs approval</Chip>}
+        </div>
+      </div>
+    </PanelShell>
+  );
+}
+
+function readFile(f: File): Promise<AttachmentFile> {
+  return new Promise((res) => {
+    const base: AttachmentFile = { FileId: Date.now() + Math.floor(Math.random() * 10000), FileName: f.name || `pasted-${Date.now()}.png`, FileSize: f.size, FileType: f.type.startsWith('image/') ? 'Image' : fileTypeOf(f.name) };
+    if (base.FileType === 'Image' && f.size < 1_500_000) {
+      const r = new FileReader();
+      r.onload = () => res({ ...base, DataUrl: String(r.result) });
+      r.onerror = () => res(base);
+      r.readAsDataURL(f);
+    } else res(base);
+  });
+}
+
+function AttachPanel({ onClose, initial }: { onClose: () => void; initial: File[] }) {
+  const { enquiry: e } = useWs();
+  const [files, setFiles] = useState<File[]>(initial);
+  const [caption, setCaption] = useState('');
+  const [over, setOver] = useState(false);
+  const [dir, setDir] = useState<Direction>(M2C);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const add = (list: FileList | File[]) => setFiles((p) => [...p, ...Array.from(list)]);
+  const send = async () => {
+    if (!files.length) return;
+    const atts = await Promise.all(files.map(readFile));
+    const rec = service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'attachment', Direction: dir, Channel: 'WhatsApp', InteractionType: null, Body: caption.trim(), Attachments: atts, Subject: '', DeliveryStatus: dir === M2C ? 'Queued' : null, fkQuoteId: null });
+    if (rec.DeliveryStatus) simulateDelivery(rec.InteractionId, 'WhatsApp');
+    toast({ title: `${atts.length} file(s) attached` });
+    onClose();
+  };
+  return (
+    <PanelShell title="Attach files" onClose={onClose} footer={<><Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" onClick={send} disabled={!files.length} data-testid="button-send-files">Attach {files.length || ''}</Button></>}>
+      <div onPaste={(ev) => ev.clipboardData.files.length && add(ev.clipboardData.files)} className="space-y-3">
+        <DirToggle dir={dir} setDir={setDir} />
+        <div
+          onDragOver={(ev) => { ev.preventDefault(); setOver(true); }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(ev) => { ev.preventDefault(); setOver(false); add(ev.dataTransfer.files); }}
+          onClick={() => inputRef.current?.click()}
+          tabIndex={0}
+          className={cn('flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed px-4 py-6 text-center transition', over ? 'border-primary bg-accent' : 'hover:border-primary/50 hover:bg-muted/40')}
+          data-testid="dropzone"
+        >
+          <Upload className="h-5 w-5 text-primary" />
+          <div className="text-sm font-semibold">Drop files, click to browse, or paste an image</div>
+          <div className="text-xs text-muted-foreground">PDF, images, Word, Excel · multiple allowed</div>
+          <input ref={inputRef} type="file" multiple hidden onChange={(ev) => ev.target.files && add(ev.target.files)} data-testid="input-file" />
+        </div>
+        {files.length > 0 && (
+          <div className="space-y-1.5">
+            {files.map((f, k) => (
+              <div key={k} className="flex items-center gap-2 rounded-lg border p-1.5 pr-2">
+                <FileIcon t={f.type.startsWith('image/') ? 'Image' : fileTypeOf(f.name)} className="h-8 w-8" />
+                <span className="flex-1 truncate text-[12.5px] font-medium">{f.name || 'pasted image'}</span>
+                <span className="text-[11px] text-muted-foreground">{fmtSize(f.size)}</span>
+                <button onClick={() => setFiles((p) => p.filter((_, j) => j !== k))} className="text-muted-foreground hover:text-destructive"><X className="h-3.5 w-3.5" /></button>
+              </div>
+            ))}
+          </div>
+        )}
+        <input className={inputCls} placeholder="Caption (optional)" value={caption} onChange={(ev) => setCaption(ev.target.value)} data-testid="input-caption" />
+      </div>
+    </PanelShell>
+  );
+}
+
+function FollowUpPanel({ onClose }: { onClose: () => void }) {
+  const { enquiry: e } = useWs();
+  const [dt, setDt] = useState(toLocalInput(e.NextFollowUpDate));
+  const [note, setNote] = useState(e.FollowUpNote);
+  const quick = (days: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    d.setHours(11, 0, 0, 0);
+    setDt(toLocalInput(d.toISOString()));
+  };
+  const save = () => {
+    const iso = fromLocalInput(dt);
+    if (!iso) return;
+    service.saveEnquiry({ ...e, NextFollowUpDate: iso, FollowUpNote: note });
+    sys(e.EnquiryId, `Follow-up set for ${fmtDateTime(iso)}${note ? `: ${note}` : ''}`);
+    toast({ title: 'Follow-up set', description: fmtDateTime(iso) });
+    onClose();
+  };
+  return (
+    <PanelShell title="Follow-up reminder" onClose={onClose} footer={<><Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" onClick={save} disabled={!dt} data-testid="button-save-followup">Set follow-up</Button></>}>
+      <div className="grid gap-3 md:grid-cols-[1fr_1.4fr]">
+        <div className="space-y-2">
+          <span className={lbl}>Date & time</span>
+          <input type="datetime-local" className={inputCls} value={dt} onChange={(ev) => setDt(ev.target.value)} data-testid="input-followup-date" />
+          <div className="flex gap-1.5">
+            {[['Tomorrow', 1], ['In 3 days', 3], ['Next week', 7]].map(([l, d]) => (
+              <button key={l} onClick={() => quick(d as number)} className="rounded-full border px-2.5 py-1 text-[11.5px] font-semibold hover:border-primary hover:text-primary" data-testid={`chip-followup-${d}`}>{l}</button>
+            ))}
+          </div>
+        </div>
+        <div><span className={lbl}>Reminder note</span><textarea rows={3} className={inputCls} value={note} onChange={(ev) => setNote(ev.target.value)} placeholder="e.g. Call Vaibhav after approval" data-testid="input-followup-note" /></div>
+      </div>
+    </PanelShell>
+  );
+}

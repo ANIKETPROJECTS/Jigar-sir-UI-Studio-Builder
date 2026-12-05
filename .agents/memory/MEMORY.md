@@ -1,0 +1,1 @@
+- [PRISM product scope](prism-scope.md) — marketing pre-booking module; UI-only scope and desktop-compatibility constraints.

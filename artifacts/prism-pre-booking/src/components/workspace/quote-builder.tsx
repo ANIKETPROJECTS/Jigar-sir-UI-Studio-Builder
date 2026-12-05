@@ -1,0 +1,267 @@
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowDown, ArrowUp, Eye, Plus, RotateCcw, Save, SendHorizontal, ShieldAlert, Trash2 } from 'lucide-react';
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { Button } from '@/components/ui/button';
+import { Chip, EditableList, YNToggle, inputCls } from '@/components/common';
+import { useDb } from '@/mock/store';
+import { DISCOUNT_THRESHOLD_PCT, TEMPLATES, calcLineAmount, quoteTotals, service, type Channel, type Enquiry, type Quote, type QuoteDet } from '@/mock/data';
+import { fmtINR, fromLocalInput, toLocalInput } from '@/lib/format';
+import { cn } from '@/lib/utils';
+import { toast } from '@/hooks/use-toast';
+import { ApprovalBadge } from './cards';
+import { ChannelIcon } from './timeline';
+import { approvalFor, fillTemplate, sendQuote, sys, templateCtx, type QuoteMode } from './helpers';
+
+const addDays = (d: number) => new Date(Date.now() + d * 86400000).toISOString();
+let tmp = -1;
+const newLine = (): QuoteDet => ({ QuoteDetId: tmp--, AccServiceType: 'Sound & Music', EstHrs: 0, EstMin: 0, Rate: 0, Amount: 0, AmountManualFlg: 'N', JobLimit: 0 });
+
+function buildDraft(mode: QuoteMode, e: Enquiry, quotes: Quote[]): { q: Quote; prev: Quote | null } {
+  const now = new Date().toISOString();
+  if (mode.mode === 'edit') {
+    const q = quotes.find((x) => x.QuoteId === mode.quoteId)!;
+    return { q: structuredClone(q), prev: quotes.find((x) => x.VersionNo === q.VersionNo - 1) ?? null };
+  }
+  if (mode.mode === 'revise') {
+    const from = quotes.find((x) => x.QuoteId === mode.fromId)!;
+    const maxV = Math.max(...quotes.filter((x) => x.QuoteNo === from.QuoteNo).map((x) => x.VersionNo));
+    return {
+      q: { ...structuredClone(from), QuoteId: 0, VersionNo: maxV + 1, QuoteDate: now, ValidTill: addDays(7), QuoteStatus: 'Draft', Lines: from.Lines.map((l) => ({ ...l, QuoteDetId: tmp-- })), CreateDate: '', ModifiedDate: '' },
+      prev: from,
+    };
+  }
+  return {
+    q: { QuoteId: 0, fkEnquiryId: e.EnquiryId, QuoteNo: service.nextQuoteNo(), VersionNo: 1, QuoteDate: now, ValidTill: addDays(15), QuoteStatus: 'Draft', ApprovalStatus: 'Not Required', ScopeOfWork: e.Requirement, Terms: '50% advance. Balance before final deliverables. GST extra at 18%.', DiscountAmt: 0, DiscountAdjustFlg: 'N', SubTotal: 0, TotalAmt: 0, Lines: [newLine()], fkUserIDO: 1, fkUserID: 1, CreateDate: '', ModifiedDate: '' },
+    prev: null,
+  };
+}
+
+export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: QuoteMode | null; enquiry: Enquiry; onClose: () => void; onPreview: (q: Quote) => void }) {
+  const db = useDb();
+  const [q, setQ] = useState<Quote | null>(null);
+  const [prev, setPrev] = useState<Quote | null>(null);
+  const [sendOpen, setSendOpen] = useState(false);
+  const [ch, setCh] = useState<Channel>('WhatsApp');
+  const [msg, setMsg] = useState('');
+  const [subject, setSubject] = useState('');
+
+  useEffect(() => {
+    if (!mode) return;
+    const d = buildDraft(mode, enquiry, service.getQuotes(enquiry.EnquiryId));
+    setQ(d.q);
+    setPrev(d.prev);
+    setSendOpen(mode.mode === 'edit' && d.q.QuoteStatus !== 'Draft');
+  }, [mode]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const totals = useMemo(() => (q ? quoteTotals(q.Lines, q.DiscountAmt) : { SubTotal: 0, TotalAmt: 0, pct: 0 }), [q]);
+  const over = totals.pct > DISCOUNT_THRESHOLD_PCT;
+
+  useEffect(() => {
+    if (!sendOpen || !q) return;
+    const t = TEMPLATES.find((x) => x.name === (q.VersionNo > 1 ? 'Revised Quote' : 'Quote Sent'))!;
+    const ctx = templateCtx(enquiry, { ...q, TotalAmt: totals.TotalAmt });
+    setMsg(fillTemplate(t.body, ctx));
+    setSubject(fillTemplate(t.subject, ctx));
+  }, [sendOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!q) return null;
+  const setL = (i: number, patch: Partial<QuoteDet>) =>
+    setQ((x) => {
+      if (!x) return x;
+      const Lines = x.Lines.map((l, j) => {
+        if (j !== i) return l;
+        const n = { ...l, ...patch };
+        if (n.AmountManualFlg === 'N') n.Amount = calcLineAmount(Number(n.Rate) || 0, Number(n.EstHrs) || 0, Number(n.EstMin) || 0);
+        return n;
+      });
+      return { ...x, Lines };
+    });
+  const move = (i: number, d: number) =>
+    setQ((x) => {
+      if (!x) return x;
+      const L = [...x.Lines];
+      const j = i + d;
+      if (j < 0 || j >= L.length) return x;
+      [L[i], L[j]] = [L[j], L[i]];
+      return { ...x, Lines: L };
+    });
+  const prevLine = (l: QuoteDet) => prev?.Lines.find((p) => p.AccServiceType === l.AccServiceType);
+  const valid = q.Lines.length > 0 && q.Lines.every((l) => l.AccServiceType.trim()) && totals.SubTotal > 0;
+
+  const persist = (): Quote | null => {
+    if (!valid) {
+      toast({ title: 'Add at least one line with an amount', variant: 'destructive' });
+      return null;
+    }
+    const isNewVersion = !q.QuoteId;
+    const rec: Quote = { ...q, SubTotal: totals.SubTotal, TotalAmt: totals.TotalAmt, ApprovalStatus: approvalFor(totals.pct, q.QuoteId ? db.quotes.find((x) => x.QuoteId === q.QuoteId) : undefined, q.DiscountAmt) };
+    const saved = service.saveQuote(rec);
+    q.Lines.forEach((l) => service.addLookup('AccServiceType', l.AccServiceType));
+    if (isNewVersion) {
+      if (prev && saved.VersionNo > 1) {
+        service.getQuotes(enquiry.EnquiryId)
+          .filter((x) => x.QuoteNo === saved.QuoteNo && x.VersionNo < saved.VersionNo && !['Revised', 'Accepted', 'Rejected'].includes(x.QuoteStatus))
+          .forEach((x) => {
+            service.saveQuote({ ...x, QuoteStatus: 'Revised' });
+            sys(enquiry.EnquiryId, `${x.QuoteNo} V${x.VersionNo} marked Revised`);
+          });
+      }
+      service.addInteraction({ fkEnquiryId: enquiry.EnquiryId, Kind: 'quote', Direction: 'Marketing → Client', Channel: null, InteractionType: saved.VersionNo > 1 ? 'Revised Quote' : 'Quote Sent', Body: '', Subject: '', DeliveryStatus: null, fkQuoteId: saved.QuoteId });
+    }
+    if (saved.ApprovalStatus === 'Pending' && rec.ApprovalStatus !== db.quotes.find((x) => x.QuoteId === q.QuoteId)?.ApprovalStatus) sys(enquiry.EnquiryId, `Discount ${totals.pct.toFixed(1)}% on ${saved.QuoteNo} V${saved.VersionNo} needs approval`);
+    setQ(saved);
+    return saved;
+  };
+  const saveDraft = () => {
+    const s = persist();
+    if (s) {
+      toast({ title: 'Draft saved', description: `${s.QuoteNo} V${s.VersionNo}` });
+      onClose();
+    }
+  };
+  const send = () => {
+    const s = persist();
+    if (!s) return;
+    const cur = service.getEnquiries().find((x) => x.EnquiryId === enquiry.EnquiryId) ?? enquiry;
+    sendQuote(s, cur, ch, msg, subject);
+    toast({ title: `Quote sent on ${ch}`, description: `${s.QuoteNo} V${s.VersionNo} · ${fmtINR(s.TotalAmt)}` });
+    onClose();
+  };
+
+  const num = cn(inputCls, 'num h-9 px-2 text-right text-[13px]');
+  return (
+    <Sheet open={!!mode} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-[min(1040px,96vw)]" onKeyDown={(ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) saveDraft(); }}>
+        <SheetHeader className="border-b px-6 py-4">
+          <div className="flex flex-wrap items-center gap-2 pr-8">
+            <SheetTitle className="num text-lg">{q.QuoteNo}</SheetTitle>
+            <span className="rounded-md bg-primary px-1.5 py-0.5 text-[11px] font-bold text-primary-foreground">V{q.VersionNo}</span>
+            <Chip>{q.QuoteStatus}</Chip>
+            <ApprovalBadge s={over ? (q.ApprovalStatus === 'Approved' && db.quotes.find((x) => x.QuoteId === q.QuoteId)?.DiscountAmt === q.DiscountAmt ? 'Approved' : 'Pending') : 'Not Required'} />
+            {prev && <span className="text-xs text-muted-foreground">Revising from V{prev.VersionNo} – changed rates are highlighted</span>}
+          </div>
+          <SheetDescription className="sr-only">Quote builder</SheetDescription>
+          <div className="grid grid-cols-2 gap-3 pt-2 md:grid-cols-4">
+            <label className="text-xs"><span className="mb-1 block font-semibold text-muted-foreground">QuoteNo</span><input className={cn(inputCls, 'num bg-muted/50')} value={q.QuoteNo} readOnly /></label>
+            <label className="text-xs"><span className="mb-1 block font-semibold text-muted-foreground">VersionNo</span><input className={cn(inputCls, 'num bg-muted/50')} value={q.VersionNo} readOnly /></label>
+            <label className="text-xs"><span className="mb-1 block font-semibold text-muted-foreground">QuoteDate</span><input type="date" className={inputCls} value={toLocalInput(q.QuoteDate, false)} onChange={(ev) => setQ({ ...q, QuoteDate: fromLocalInput(ev.target.value) ?? q.QuoteDate })} data-testid="input-quote-date" /></label>
+            <label className="text-xs"><span className="mb-1 block font-semibold text-muted-foreground">ValidTill</span><input type="date" className={inputCls} value={toLocalInput(q.ValidTill, false)} onChange={(ev) => setQ({ ...q, ValidTill: fromLocalInput(ev.target.value) ?? q.ValidTill })} data-testid="input-valid-till" /></label>
+          </div>
+        </SheetHeader>
+
+        <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+          <EditableList id="dl-qsvc" options={db.lookups.AccServiceType} />
+          <div className="overflow-x-auto rounded-xl border">
+            <table className="w-full min-w-[820px] text-sm">
+              <thead className="border-b bg-muted/40 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                <tr>
+                  <th className="w-8 px-2 py-2" />
+                  <th className="px-2 py-2 text-left">Service Type</th>
+                  <th className="w-20 px-2 py-2 text-right">Est Hrs</th>
+                  <th className="w-20 px-2 py-2 text-right">Est Min</th>
+                  <th className="w-28 px-2 py-2 text-right">Rate</th>
+                  <th className="w-36 px-2 py-2 text-right">Amount</th>
+                  <th className="w-28 px-2 py-2 text-right">Job Limit</th>
+                  <th className="w-12 px-2 py-2" />
+                </tr>
+              </thead>
+              <tbody>
+                {q.Lines.map((l, i) => {
+                  const p = prevLine(l);
+                  const rateChanged = !!prev && (!p || p.Rate !== l.Rate);
+                  return (
+                    <tr key={l.QuoteDetId} className="border-b last:border-0" data-testid={`row-quote-line-${i}`}>
+                      <td className="px-1 py-1.5">
+                        <div className="flex flex-col">
+                          <button onClick={() => move(i, -1)} className="text-muted-foreground hover:text-foreground disabled:opacity-30" disabled={i === 0} aria-label="Move up"><ArrowUp className="h-3 w-3" /></button>
+                          <button onClick={() => move(i, 1)} className="text-muted-foreground hover:text-foreground disabled:opacity-30" disabled={i === q.Lines.length - 1} aria-label="Move down"><ArrowDown className="h-3 w-3" /></button>
+                        </div>
+                      </td>
+                      <td className="px-2 py-1.5"><input list="dl-qsvc" className={cn(inputCls, 'h-9')} value={l.AccServiceType} onChange={(ev) => setL(i, { AccServiceType: ev.target.value })} data-testid={`input-line-service-${i}`} /></td>
+                      <td className="px-2 py-1.5"><input type="number" className={num} value={l.EstHrs} onChange={(ev) => setL(i, { EstHrs: Number(ev.target.value) })} data-testid={`input-line-hrs-${i}`} /></td>
+                      <td className="px-2 py-1.5"><input type="number" min={0} max={59} className={num} value={l.EstMin} onChange={(ev) => setL(i, { EstMin: Math.min(59, Number(ev.target.value)) })} data-testid={`input-line-min-${i}`} /></td>
+                      <td className="px-2 py-1.5">
+                        <input type="number" className={cn(num, rateChanged && 'border-amber-400 bg-amber-50 dark:bg-amber-950/40')} value={l.Rate} onChange={(ev) => setL(i, { Rate: Number(ev.target.value) })} data-testid={`input-line-rate-${i}`} />
+                        {rateChanged && p && <div className="num mt-0.5 text-right text-[10px] text-amber-700 dark:text-amber-300">was {fmtINR(p.Rate)}</div>}
+                      </td>
+                      <td className="px-2 py-1.5">
+                        <div className="relative">
+                          <input type="number" className={cn(num, l.AmountManualFlg === 'Y' && 'border-primary/50 pr-7')} value={l.Amount} onChange={(ev) => setL(i, { Amount: Number(ev.target.value), AmountManualFlg: 'Y' })} data-testid={`input-line-amount-${i}`} />
+                          {l.AmountManualFlg === 'Y' && <button title="Back to auto (Rate × time)" onClick={() => setL(i, { AmountManualFlg: 'N' })} className="absolute right-1.5 top-2.5 text-primary"><RotateCcw className="h-3.5 w-3.5" /></button>}
+                        </div>
+                        <div className="mt-0.5 text-right text-[10px] text-muted-foreground">{l.AmountManualFlg === 'Y' ? 'manual' : 'auto'}</div>
+                      </td>
+                      <td className="px-2 py-1.5"><input type="number" className={num} value={l.JobLimit} onChange={(ev) => setL(i, { JobLimit: Number(ev.target.value) })} onKeyDown={(ev) => { if (ev.key === 'Enter' && i === q.Lines.length - 1) { ev.preventDefault(); setQ({ ...q, Lines: [...q.Lines, newLine()] }); } }} data-testid={`input-line-limit-${i}`} /></td>
+                      <td className="px-2 py-1.5"><button onClick={() => setQ({ ...q, Lines: q.Lines.filter((_, j) => j !== i) })} className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive" data-testid={`button-remove-line-${i}`}><Trash2 className="h-3.5 w-3.5" /></button></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <button onClick={() => setQ({ ...q, Lines: [...q.Lines, newLine()] })} className="flex w-full items-center justify-center gap-1.5 border-t bg-muted/20 py-2 text-xs font-semibold text-primary hover:bg-accent" data-testid="button-add-line">
+              <Plus className="h-3.5 w-3.5" /> Add line <span className="font-normal text-muted-foreground">(or Enter in last Job Limit)</span>
+            </button>
+          </div>
+
+          <div className="grid gap-5 md:grid-cols-[1.4fr_1fr]">
+            <div className="space-y-3">
+              <label className="block text-xs"><span className="mb-1 block font-semibold text-muted-foreground">Scope of Work</span><textarea rows={5} className={inputCls} value={q.ScopeOfWork} onChange={(ev) => setQ({ ...q, ScopeOfWork: ev.target.value })} data-testid="input-scope" /></label>
+              <label className="block text-xs"><span className="mb-1 block font-semibold text-muted-foreground">Terms</span><textarea rows={3} className={inputCls} value={q.Terms} onChange={(ev) => setQ({ ...q, Terms: ev.target.value })} data-testid="input-terms" /></label>
+            </div>
+            <div className="space-y-3">
+              <label className="block text-xs">
+                <span className="mb-1 block font-semibold text-muted-foreground">Discount Amount (₹)</span>
+                <input type="number" className={cn(inputCls, 'num')} value={q.DiscountAmt} onChange={(ev) => setQ({ ...q, DiscountAmt: Number(ev.target.value) })} data-testid="input-discount" />
+                {prev && prev.DiscountAmt !== q.DiscountAmt && <span className="num mt-0.5 block text-[10px] text-amber-700">was {fmtINR(prev.DiscountAmt)}</span>}
+              </label>
+              <YNToggle label="Adjust this discount in next project" value={q.DiscountAdjustFlg} onChange={(v) => setQ({ ...q, DiscountAdjustFlg: v })} testid="switch-discount-adjust" />
+              <div className="space-y-1.5 rounded-xl border bg-muted/30 p-4 text-sm">
+                <div className="flex justify-between"><span className="text-muted-foreground">Sub-total</span><span className="num">{fmtINR(totals.SubTotal)}</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">Discount <span className="num text-xs">({totals.pct.toFixed(1)}%)</span></span><span className="num">− {fmtINR(q.DiscountAmt)}</span></div>
+                <div className="flex items-baseline justify-between border-t pt-1.5"><span className="font-bold">Total</span><span className="num text-xl font-bold" data-testid="text-quote-total">{fmtINR(totals.TotalAmt)}</span></div>
+              </div>
+              {over && (
+                <div className="panel-in flex gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-[12.5px] text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200" data-testid="banner-approval">
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                  <div><b>Requires Marketing Head / Admin approval.</b> Discount is above the {DISCOUNT_THRESHOLD_PCT}% threshold. ApprovalStatus will be set to Pending.</div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {sendOpen && (
+            <div className="panel-in rounded-xl border-2 border-primary/30 bg-accent/30 p-4">
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <span className="text-sm font-bold">Send to client</span>
+                <div className="ml-auto flex gap-1">
+                  {(['SMS', 'WhatsApp', 'Email'] as Channel[]).map((c) => (
+                    <button key={c} onClick={() => setCh(c)} className={cn('flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[12px] font-semibold', ch === c ? 'border-primary bg-primary text-primary-foreground' : 'bg-card text-muted-foreground')} data-testid={`send-channel-${c}`}>
+                      <ChannelIcon c={c} /> {c}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {ch === 'Email' && <input className={cn(inputCls, 'mb-2')} value={subject} onChange={(ev) => setSubject(ev.target.value)} placeholder="Subject" data-testid="input-send-subject" />}
+              <textarea rows={4} className={inputCls} value={msg} onChange={(ev) => setMsg(ev.target.value)} data-testid="input-send-message" />
+              <p className="mt-1.5 text-[11px] text-muted-foreground">Template "{q.VersionNo > 1 ? 'Revised Quote' : 'Quote Sent'}" · delivery is simulated (Queued → Sent → Delivered).</p>
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 border-t bg-card px-6 py-3">
+          <span className="text-xs text-muted-foreground">Ctrl+Enter saves draft · Esc closes</span>
+          <div className="ml-auto flex flex-wrap gap-2">
+            <Button variant="ghost" onClick={onClose}>Cancel</Button>
+            <Button variant="outline" className="gap-1.5" onClick={() => onPreview({ ...q, SubTotal: totals.SubTotal, TotalAmt: totals.TotalAmt })} data-testid="button-preview-pdf"><Eye className="h-4 w-4" /> Preview PDF</Button>
+            <Button variant="outline" className="gap-1.5" onClick={saveDraft} data-testid="button-save-draft"><Save className="h-4 w-4" /> Save Draft</Button>
+            {sendOpen ? (
+              <Button className="gap-1.5" onClick={send} data-testid="button-confirm-send"><SendHorizontal className="h-4 w-4" /> Send on {ch}</Button>
+            ) : (
+              <Button className="gap-1.5" onClick={() => setSendOpen(true)} data-testid="button-send-to-client"><SendHorizontal className="h-4 w-4" /> Send to client…</Button>
+            )}
+          </div>
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}
