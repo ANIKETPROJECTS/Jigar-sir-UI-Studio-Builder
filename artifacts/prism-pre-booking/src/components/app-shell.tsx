@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation } from 'wouter';
-import { Briefcase, Building2, ChevronDown, Clapperboard, FilePlus2, FolderPlus, MessagesSquare, Moon, Plus, RotateCcw, Search, Sun, UserPlus } from 'lucide-react';
+import { Briefcase, Building2, ChevronDown, Clapperboard, FilePlus2, FolderPlus, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, Search, Sun, UserPlus } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -37,6 +37,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const ui = useUi();
   const go = useGuardedNavigate();
   const [pending, setPending] = useState<null | (() => void)>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const nav = (to: string) => go(to, (fn) => setPending(() => fn));
 
   useEffect(() => {
@@ -55,7 +56,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex h-[100dvh] w-full overflow-hidden bg-background">
       {/* Sidebar */}
-      <aside className="hidden w-[72px] shrink-0 flex-col items-center border-r bg-sidebar py-4 md:flex xl:w-[208px] xl:items-stretch xl:px-3">
+      <aside aria-label="Main navigation" className={cn('hidden shrink-0 flex-col items-center border-r bg-sidebar py-4 transition-[width,padding] duration-200 md:flex xl:items-stretch', sidebarOpen ? 'w-[72px] xl:w-[208px] xl:px-3' : 'w-0 overflow-hidden border-r-0 p-0')}>
         <button onClick={() => nav('/')} className="mb-7 flex items-center gap-2.5 px-1 xl:px-2" data-testid="link-home">
           <span className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
             <span className="absolute inset-[7px] rotate-45 rounded-[3px] border-2 border-primary-foreground/90" />
@@ -109,6 +110,18 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top bar */}
         <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-card/80 px-3 backdrop-blur md:px-5">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="hidden h-9 w-9 shrink-0 md:inline-flex"
+            onClick={() => setSidebarOpen((open) => !open)}
+            aria-label={sidebarOpen ? 'Close sidebar' : 'Open sidebar'}
+            aria-expanded={sidebarOpen}
+            title={sidebarOpen ? 'Close sidebar' : 'Open sidebar'}
+            data-testid="button-toggle-sidebar"
+          >
+            {sidebarOpen ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}
+          </Button>
           <button
             onClick={() => ui.setSearchOpen(true)}
             data-testid="button-global-search"
