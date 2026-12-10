@@ -1,1 +1,2 @@
 - [PRISM product scope](prism-scope.md) — marketing pre-booking module; UI-only scope and desktop-compatibility constraints.
+- [Windows-to-Replit SSH keys](windows-replit-ssh.md) — PowerShell can drop empty ssh-keygen arguments; store multiline private keys as single-line Base64 secrets.
