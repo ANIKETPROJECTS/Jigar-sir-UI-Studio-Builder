@@ -69,13 +69,24 @@ async function waitForLocalTunnel(
 }
 
 export async function startPrismSql(): Promise<void> {
-  const privateKey = process.env["PRISM_RELAY_PRIVATE_KEY"];
+  const privateKeyBase64 = process.env["PRISM_RELAY_PRIVATE_KEY_B64"];
   const sqlPassword = process.env["PRISM_SQL_PASSWORD"];
 
-  if (!privateKey || !sqlPassword) {
+  if (!privateKeyBase64 || !sqlPassword) {
     logger.info(
       "Prism SQL connector is disabled until its Replit secrets are configured",
     );
+    return;
+  }
+
+  const privateKey = Buffer.from(privateKeyBase64.trim(), "base64").toString(
+    "utf8",
+  );
+  if (
+    !privateKey.startsWith("-----BEGIN OPENSSH PRIVATE KEY-----") ||
+    !privateKey.trimEnd().endsWith("-----END OPENSSH PRIVATE KEY-----")
+  ) {
+    logger.error("Prism SQL connector has an invalid encoded SSH private key");
     return;
   }
 
@@ -94,6 +105,7 @@ export async function startPrismSql(): Promise<void> {
   }
 
   let stage = "ssh";
+  let sshStderr = "";
 
   try {
     tempDirectory = await mkdtemp(join(tmpdir(), "prism-sql-relay-"));
@@ -142,9 +154,13 @@ export async function startPrismSql(): Promise<void> {
         `127.0.0.1:${localTunnelPort}:127.0.0.1:${relayTunnelPort}`,
         `prismrelay@${relayHost}`,
       ],
-      { stdio: "ignore" },
+      { stdio: ["ignore", "ignore", "pipe"] },
     );
 
+    sshProcess.stderr?.setEncoding("utf8");
+    sshProcess.stderr?.on("data", (chunk: string) => {
+      sshStderr = `${sshStderr}${chunk}`.slice(-2_000);
+    });
     sshProcess.once("error", (error) => {
       logger.error({ code: getErrorCode(error) }, "Prism SSH relay process failed");
     });
@@ -195,8 +211,14 @@ export async function startPrismSql(): Promise<void> {
       "Prism SQL Server connection verified",
     );
   } catch (error) {
+    const details =
+      stage === "ssh" && sshStderr.trim()
+        ? sshStderr.trim().replaceAll(relayHost, "[relay host]").slice(-1_500)
+        : error instanceof Error
+          ? error.message.slice(0, 300)
+          : "Unknown connection error";
     logger.error(
-      { stage, code: getErrorCode(error) },
+      { stage, code: getErrorCode(error), details },
       "Prism SQL Server connection could not be established",
     );
     await stopPrismSql();
