@@ -92,22 +92,6 @@ export function ChatHeader({ onToggleLeft, onToggleRight }: { onToggleLeft?: () 
             </div>
           );
         })}
-        <div className="flex shrink-0 items-center gap-1 rounded-full border bg-muted/40 p-0.5">
-          {(['Won', 'Lost', 'On Hold'] as Stage[]).map((s) => (
-            <button
-              key={s}
-              data-testid={`step-${s.replace(' ', '-').toLowerCase()}`}
-              onClick={() => ws.openOutcome(s === 'Won' ? 'won' : s === 'Lost' ? 'lost' : 'hold')}
-              disabled={e.Stage === s || e.Stage === 'Won'}
-              className={cn(
-                'rounded-full px-2.5 py-1 text-[11.5px] font-semibold transition',
-                e.Stage === s ? (s === 'Won' ? 'bg-teal-600 text-white' : s === 'Lost' ? 'bg-destructive text-white' : 'bg-zinc-600 text-white') : 'text-muted-foreground hover:bg-card hover:text-foreground',
-              )}
-            >
-              {s}
-            </button>
-          ))}
-        </div>
         <div className="ml-2 flex gap-1 md:hidden">
           <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => ws.openOutcome('won')} disabled={e.Stage === 'Won'}>Mark Won</Button>
         </div>
