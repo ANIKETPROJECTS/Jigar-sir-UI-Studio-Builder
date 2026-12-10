@@ -3,14 +3,14 @@ import { Link } from 'wouter';
 import { AlarmClock, ArrowRight, Ban, Check, CircleCheckBig, PauseCircle, PanelLeft, PanelRight, Trophy } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Chip, UserAvatar, inputCls } from '@/components/common';
+import { Chip, inputCls } from '@/components/common';
 import { useDb } from '@/mock/store';
 import { service, type Stage } from '@/mock/data';
 import { daysBetween, fmtDateTime, fmtINR, fromLocalInput, isOverdue, toLocalInput } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { effectiveStatus, moveStage, sys, useWs } from './helpers';
 
-const FLOW: Stage[] = ['New', 'Contacted', 'Requirement Understood', 'Quote Sent', 'Negotiation'];
+const FLOW: Stage[] = ['New', 'Contacted', 'Quote Sent', 'Negotiation'];
 
 export function ChatHeader({ onToggleLeft, onToggleRight }: { onToggleLeft?: () => void; onToggleRight?: () => void }) {
   const db = useDb();
@@ -49,7 +49,6 @@ export function ChatHeader({ onToggleLeft, onToggleRight }: { onToggleLeft?: () 
           <p className="mt-0.5 line-clamp-1 text-[13px] text-muted-foreground">{e.Requirement}</p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          <UserAvatar userId={e.fkOwnerUserId} />
           <div className="hidden gap-1.5 md:flex">
             <Button size="sm" variant="outline" className="h-8 gap-1 border-teal-300 text-teal-700 hover:bg-teal-50 dark:border-teal-800 dark:text-teal-300 dark:hover:bg-teal-950" onClick={() => ws.openOutcome('won')} disabled={e.Stage === 'Won'} data-testid="button-mark-won">
               <Trophy className="h-3.5 w-3.5" /> Mark Won

@@ -8,7 +8,7 @@ import type { Customer } from '@/mock/data';
 import { cn } from '@/lib/utils';
 
 type SortKey = 'CustName' | 'CustAlias' | 'ContactPerson' | 'Mobile' | 'CustMail' | 'GstNum' | 'open';
-const OPEN_STAGES = ['New', 'Contacted', 'Requirement Understood', 'Quote Sent', 'Negotiation', 'On Hold'];
+const OPEN_STAGES = ['New', 'Contacted', 'Quote Sent', 'Negotiation', 'On Hold'];
 
 export default function ClientsList() {
   const db = useDb();

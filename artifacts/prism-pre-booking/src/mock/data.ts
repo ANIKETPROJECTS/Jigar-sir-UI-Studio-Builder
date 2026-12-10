@@ -111,7 +111,7 @@ export interface Project extends Audit {
   Links: ProjectLink[];
 }
 
-export const STAGES = ['New', 'Contacted', 'Requirement Understood', 'Quote Sent', 'Negotiation', 'Won', 'Lost', 'On Hold'] as const;
+export const STAGES = ['New', 'Contacted', 'Quote Sent', 'Negotiation', 'Won', 'Lost', 'On Hold'] as const;
 export type Stage = (typeof STAGES)[number];
 export const SOURCES = ['Call', 'WhatsApp', 'Email', 'Walk-in', 'Reference'] as const;
 export type Source = (typeof SOURCES)[number];
@@ -405,7 +405,22 @@ const fy = () => {
 function load(): Db {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return JSON.parse(raw) as Db;
+    if (raw) {
+      const saved = JSON.parse(raw) as Db;
+      let migrated = false;
+      for (const enquiry of saved.enquiries) {
+        if ((enquiry.Stage as string) === 'Requirement Understood') {
+          enquiry.Stage = 'Contacted';
+          migrated = true;
+        }
+        if ((enquiry.PrevStage as string | null) === 'Requirement Understood') {
+          enquiry.PrevStage = 'Contacted';
+          migrated = true;
+        }
+      }
+      if (migrated) localStorage.setItem(KEY, JSON.stringify(saved));
+      return saved;
+    }
   } catch {
     /* ignore */
   }
