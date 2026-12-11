@@ -68,22 +68,22 @@ async function assertRecordScope(
     const result = await pool
       .request()
       .input("CustId", sql.BigInt, command.client.CustId)
-      .query<{ CreatedBy: number; ModifiedBy: number }>(`
-        SELECT [fkUserIDO] AS [CreatedBy], [fkUserID] AS [ModifiedBy]
+      .query<{ CreatedBy: number }>(`
+        SELECT [fkUserIDO] AS [CreatedBy]
         FROM [dbo].[mCustomer]
         WHERE [pkCustID] = @CustId
       `);
     const row = result.recordset[0];
-    if (!row || (row.CreatedBy !== user.UserId && row.ModifiedBy !== user.UserId)) {
-      throw new ApiError(403, "You can only edit clients assigned to your account.");
+    if (!row || row.CreatedBy !== user.UserId) {
+      throw new ApiError(403, "You can only edit clients you created.");
     }
     return;
   }
 
   if (command.action === "saveProject") {
     if (command.project.ProjId <= 0) {
-      if (command.project.fkInChargeUserId !== user.UserId) {
-        throw new ApiError(403, "Assign this project to your own account.");
+        if (command.project.fkInChargeUserId !== user.UserId) {
+          throw new ApiError(403, "You can only create projects under your own account.");
       }
       return;
     }
@@ -97,11 +97,8 @@ async function assertRecordScope(
         WHERE p.[pkProjId] = @ProjId
       `);
     const row = result.recordset[0];
-    if (
-      !row ||
-      (row.CreatedBy !== user.UserId && row.InChargeUserId !== user.UserId)
-    ) {
-      throw new ApiError(403, "You can only edit projects assigned to your account.");
+    if (!row || row.CreatedBy !== user.UserId) {
+      throw new ApiError(403, "You can only edit projects you created.");
     }
     return;
   }
@@ -153,13 +150,13 @@ async function assertRecordScope(
   const ownerResult = await pool
     .request()
     .input("EnquiryId", sql.BigInt, enquiryId)
-    .query<{ OwnerUserId: number }>(`
-      SELECT [fkOwnerUserId] AS [OwnerUserId]
+    .query<{ CreatedBy: number }>(`
+      SELECT [fkUserIDO] AS [CreatedBy]
       FROM [mkt].[PRB_Enquiry]
       WHERE [pkEnquiryId] = @EnquiryId
     `);
-  if (ownerResult.recordset[0]?.OwnerUserId !== user.UserId) {
-    throw new ApiError(403, "You can only change enquiries assigned to your account.");
+  if (ownerResult.recordset[0]?.CreatedBy !== user.UserId) {
+    throw new ApiError(403, "You can only change enquiries you created.");
   }
 }
 
@@ -196,10 +193,7 @@ router.post("/prism/commands", async (request, response) => {
     if (user.UserId < 0 && (command.action === "saveClient" || command.action === "saveProject")) {
       throw new ApiError(403, "Independent web users cannot change legacy client or project records until a safe legacy identity mapping is configured.");
     }
-    const menuCodes =
-      command.action === "saveClient"
-        ? ["clients", "contacts"]
-        : [requiredMenu(command)];
+    const menuCodes = [requiredMenu(command)];
     const availableScopes = await Promise.all(
       menuCodes.map((menuCode) => getPrismMenuScope(user, menuCode)),
     );

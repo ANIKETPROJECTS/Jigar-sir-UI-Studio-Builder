@@ -191,11 +191,11 @@ router.post("/auth/login", async (request, response) => {
   try {
     const pool = requirePrismPool();
     await assertPrbSchema(pool);
-    const userManagementInstalled = await webUserManagementInstalled();
+    const webUsersEnabled = await webUserManagementInstalled();
     const userResult = await pool
       .request()
       .input("UserLoginId", sql.NVarChar(80), UserLoginId.trim())
-      .query<{ UserId: number; UserName: string; UserLoginId: string; AdminFlg: string }>(userManagementInstalled ? `
+      .query<{ UserId: number; UserName: string; UserLoginId: string; AdminFlg: string }>(webUsersEnabled ? `
         SELECT WebUserId AS UserId, DisplayName AS UserName, LoginId AS UserLoginId, AdminFlg
         FROM mkt.PRB_WebUser
         WHERE LoginId = @UserLoginId AND ActiveFlg = 'Y'

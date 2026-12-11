@@ -606,13 +606,16 @@ async function saveEnquiry(
   const owner = await transaction
     .request()
     .input("UserId", sql.BigInt, input.fkOwnerUserId)
+    .input("ActorId", sql.BigInt, actorId)
     .query<{ UserId: number }>(managedUsers ? `
       SELECT WebUserId AS UserId FROM mkt.PRB_WebUser
-      WHERE WebUserId = @UserId AND ActiveFlg = 'Y' AND MarketingFlg = 'Y'
+      WHERE WebUserId = @UserId AND ActiveFlg = 'Y'
+        AND (MarketingFlg = 'Y' OR WebUserId = @ActorId)
     ` : `
       SELECT [pkUserId] AS [UserId]
       FROM [dbo].[mUser]
-      WHERE [pkUserId] = @UserId AND [Active] = 'Y' AND [AdminFlg] <> 'Y'
+      WHERE [pkUserId] = @UserId AND [Active] = 'Y'
+        AND ([AdminFlg] <> 'Y' OR [pkUserId] = @ActorId)
     `);
   if (!owner.recordset[0]) {
     throw new ApiError(400, "Select an active PRISM user to own the enquiry.");

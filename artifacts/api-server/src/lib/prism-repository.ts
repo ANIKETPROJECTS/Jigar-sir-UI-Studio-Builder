@@ -77,12 +77,12 @@ export type MenuScope = "own" | "all";
 export async function getPrismMenuScope(
   user: AuthUser,
   menuCode: string,
+  usersInstalled?: boolean,
 ): Promise<MenuScope | null> {
-  if (user.AdminFlg === "Y" && !(await webUserManagementInstalled())) {
-    return "all";
-  }
-
   const pool = requirePrismPool();
+  const managedUsers = usersInstalled ?? (await webUserManagementInstalled());
+  if (!managedUsers && menuCode === "users") return null;
+  if (user.AdminFlg === "Y" && !managedUsers) return "all";
   const result = await pool
     .request()
     .input("UserId", sql.BigInt, user.UserId)
@@ -98,16 +98,18 @@ export async function getPrismMenuScope(
   const scope = result.recordset[0]
     ? stringValue(result.recordset[0], "ScopeFlg", "own").toLowerCase()
     : null;
-  return scope === "all" ? "all" : scope ? "own" : null;
+  if (!scope) return null;
+  return user.AdminFlg === "Y" ? "all" : "own";
 }
 
 export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap> {
   const pool = requirePrismPool();
   await assertPrbSchema(pool);
 
+  const userManagementInstalled = await webUserManagementInstalled();
   const menus = new Map<string, MenuScope | null>();
   for (const menu of ["clients", "contacts", "projects", "workspace", "enquiries", "quotes", "users"]) {
-    menus.set(menu, await getPrismMenuScope(user, menu));
+    menus.set(menu, await getPrismMenuScope(user, menu, userManagementInstalled));
   }
   const clientScope = menus.get("clients") ?? menus.get("contacts") ?? null;
   const projectScope = menus.get("projects") ?? null;
@@ -116,16 +118,16 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
   const fiscalStartYear =
     today.getMonth() >= 3 ? today.getFullYear() : today.getFullYear() - 1;
   const fiscalYear = `${String(fiscalStartYear).slice(-2)}-${String(fiscalStartYear + 1).slice(-2)}`;
-  const userManagementInstalled = await webUserManagementInstalled();
   const [userRows, lookupRows, counterRows] = await Promise.all([
-    pool.request().query<SqlRow>(userManagementInstalled ? `
+    pool.request().input("CurrentUserId", sql.BigInt, user.UserId).query<SqlRow>(userManagementInstalled ? `
       SELECT WebUserId AS UserId, DisplayName AS UserName, AdminFlg
-      FROM mkt.PRB_WebUser WHERE ActiveFlg = 'Y' AND MarketingFlg = 'Y'
+      FROM mkt.PRB_WebUser
+      WHERE ActiveFlg = 'Y' AND (MarketingFlg = 'Y' OR WebUserId = @CurrentUserId)
       ORDER BY DisplayName, WebUserId
     ` : `
       SELECT [pkUserId] AS [UserId], [UserName], [AdminFlg]
       FROM [dbo].[mUser]
-      WHERE [Active] = 'Y' AND [AdminFlg] <> 'Y'
+      WHERE [Active] = 'Y' AND ([AdminFlg] <> 'Y' OR [pkUserId] = @CurrentUserId)
       ORDER BY [UserName], [pkUserId]
     `),
     pool.request().query<SqlRow>(`
@@ -145,7 +147,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
       `),
   ]);
 
-  const users: MktUser[] = userRows.recordset.map((row) => {
+  let users: MktUser[] = userRows.recordset.map((row) => {
     const isAdmin = ynValue(row, "AdminFlg") === "Y";
     return {
       UserId: numberValue(row, "UserId"),
@@ -153,6 +155,9 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
       Role: isAdmin ? "Admin" : "Marketing Executive",
     };
   });
+  if (user.AdminFlg !== "Y") {
+    users = users.filter((candidate) => candidate.UserId === user.UserId);
+  }
 
   const lookupCollections: PrismBootstrap["lookups"] = {
     ContType: [],
@@ -250,7 +255,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
           .map((customer) => customer.CustId),
       );
       customers = customers.filter((customer) => ownClientIds.has(customer.CustId));
-      contacts = contacts.filter((contact) => ownClientIds.has(contact.fkCustId));
+      contacts = contacts.filter((contact) => contact.fkUserIDO === user.UserId);
     }
   }
 
@@ -388,9 +393,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
     });
     if (projectScope === "own") {
       projects = projects.filter(
-        (project) =>
-          project.fkInChargeUserId === user.UserId ||
-          project.fkUserIDO === user.UserId,
+        (project) => project.fkUserIDO === user.UserId,
       );
     }
   }
@@ -582,7 +585,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
     if (workspaceScope === "own") {
       const ownEnquiryIds = new Set(
         enquiries
-          .filter((enquiry) => enquiry.fkOwnerUserId === user.UserId)
+          .filter((enquiry) => enquiry.fkUserIDO === user.UserId)
           .map((enquiry) => enquiry.EnquiryId),
       );
       enquiries = enquiries.filter((enquiry) => ownEnquiryIds.has(enquiry.EnquiryId));

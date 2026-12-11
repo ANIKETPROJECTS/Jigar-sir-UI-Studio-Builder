@@ -115,13 +115,15 @@ router.post("/prism/users", async (request, response) => {
     }
     for (const section of allowedSections) {
       await t.request().input("id", sql.BigInt, id).input("menu", sql.NVarChar(80), section)
-        .input("allowed", sql.Char(1), sections.includes(section) ? "Y" : "N").input("actor", sql.BigInt, actor.UserId).query(`
+        .input("allowed", sql.Char(1), sections.includes(section) ? "Y" : "N")
+        .input("scope", sql.NVarChar(16), input.admin ? "all" : "own")
+        .input("actor", sql.BigInt, actor.UserId).query(`
         IF EXISTS (SELECT 1 FROM mkt.PRB_UserRights WHERE fkRightsUserId=@id AND ClientCode=N'DEFAULT' AND MenuCode=@menu)
-          UPDATE mkt.PRB_UserRights SET AllowFlg=@allowed, ScopeFlg=N'all', fkUserID=@actor, ModifiedDate=SYSUTCDATETIME()
+          UPDATE mkt.PRB_UserRights SET AllowFlg=@allowed, ScopeFlg=@scope, fkUserID=@actor, ModifiedDate=SYSUTCDATETIME()
           WHERE fkRightsUserId=@id AND ClientCode=N'DEFAULT' AND MenuCode=@menu;
         ELSE
           INSERT INTO mkt.PRB_UserRights (fkRightsUserId, ClientCode, MenuCode, AllowFlg, ScopeFlg, fkUserIDO, fkUserID, CreateDate, ModifiedDate)
-          VALUES (@id, N'DEFAULT', @menu, @allowed, N'all', @actor, @actor, SYSUTCDATETIME(), SYSUTCDATETIME());
+          VALUES (@id, N'DEFAULT', @menu, @allowed, @scope, @actor, @actor, SYSUTCDATETIME(), SYSUTCDATETIME());
       `);
     }
     await insertPrbAudit(t, { userId: actor.UserId, tableName: "mkt.PRB_WebUser", recordId: String(id), action: input.id === 0 ? "INSERT" : "UPDATE", newValue: JSON.stringify({loginId, admin:input.admin, marketing:input.marketing, active:input.active, sections}) });
