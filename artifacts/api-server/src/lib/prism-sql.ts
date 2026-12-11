@@ -26,6 +26,35 @@ function getErrorCode(error: unknown): string {
   return "unknown";
 }
 
+function getSafeErrorDetails(error: unknown): string[] {
+  const messages: string[] = [];
+
+  function collect(value: unknown, depth: number): void {
+    if (depth > 2 || typeof value !== "object" || value === null) {
+      return;
+    }
+
+    const record = value as Record<string, unknown>;
+    const message = typeof record.message === "string" ? record.message : null;
+    const code = typeof record.code === "string" ? record.code : null;
+    if (message) {
+      messages.push(code ? `${code}: ${message}` : message);
+    }
+
+    collect(record.originalError, depth + 1);
+    collect(record.cause, depth + 1);
+
+    if (Array.isArray(record.precedingErrors)) {
+      record.precedingErrors.slice(0, 3).forEach((entry) => {
+        collect(entry, depth + 1);
+      });
+    }
+  }
+
+  collect(error, 0);
+  return [...new Set(messages)].slice(0, 6);
+}
+
 function canConnectToLocalTunnel(port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = createConnection({ host: "127.0.0.1", port });
@@ -215,8 +244,7 @@ export async function startPrismSql(): Promise<void> {
       .trim()
       .replaceAll(relayHost, "[relay host]")
       .slice(-1_000);
-    const errorDetails =
-      error instanceof Error ? error.message.slice(0, 300) : "Unknown connection error";
+    const errorDetails = getSafeErrorDetails(error).join(" | ") || "Unknown connection error";
     const details = [sshDetails, errorDetails].filter(Boolean).join(" | ").slice(-1_500);
     logger.error(
       { stage, code: getErrorCode(error), details },
