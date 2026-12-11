@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation } from 'wouter';
-import { Briefcase, Building2, ChevronDown, Clapperboard, FilePlus2, FolderPlus, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, Search, Sun, UserPlus } from 'lucide-react';
+import { Briefcase, Building2, ChevronDown, Clapperboard, ContactRound, FilePlus2, FolderPlus, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, Search, Sun, UserPlus } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -15,6 +15,7 @@ import { service, type UserRole } from '@/mock/data';
 const NAV = [
   { href: '/', label: 'Workspace', icon: MessagesSquare, match: (p: string) => p === '/' },
   { href: '/clients', label: 'Clients', icon: Building2, match: (p: string) => p.startsWith('/clients') },
+  { href: '/contacts', label: 'Contacts', icon: ContactRound, match: (p: string) => p.startsWith('/contacts') },
   { href: '/projects', label: 'Projects', icon: Clapperboard, match: (p: string) => p.startsWith('/projects') },
 ];
 const ROLES: UserRole[] = ['Marketing Executive', 'Marketing Head', 'Admin'];
@@ -128,7 +129,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg border bg-background px-3 text-sm text-muted-foreground transition hover:border-primary/40 md:max-w-md"
           >
             <Search className="h-4 w-4 shrink-0" />
-            <span className="truncate">Search clients, projects, enquiries</span>
+            <span className="truncate">Search clients, contacts, projects, enquiries</span>
             <kbd className="ml-auto hidden rounded border bg-card px-1.5 font-mono text-[10px] sm:inline">Ctrl K</kbd>
           </button>
           <div className="ml-auto flex items-center gap-2">
@@ -227,6 +228,15 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <Building2 className="mr-2 h-4 w-4 text-muted-foreground" />
                 <span className="flex-1">{c.CustName}</span>
                 <span className="text-xs text-muted-foreground">{c.CustAlias}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+          <CommandGroup heading="Contacts">
+            {db.contacts.map((c) => (
+              <CommandItem key={c.ContId} value={`${c.ContPerson} ${c.ContType} ${custName(c.fkCustId)} ${c.ContMobile1} ${c.ContMail1}`} onSelect={() => { ui.setSearchOpen(false); nav(`/clients/${c.fkCustId}`); }}>
+                <ContactRound className="mr-2 h-4 w-4 text-muted-foreground" />
+                <span className="flex-1 truncate">{c.ContPerson} · {custName(c.fkCustId)}</span>
+                <span className="text-xs text-muted-foreground">{c.ContType}</span>
               </CommandItem>
             ))}
           </CommandGroup>
