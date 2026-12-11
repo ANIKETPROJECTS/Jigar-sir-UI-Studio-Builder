@@ -211,12 +211,13 @@ export async function startPrismSql(): Promise<void> {
       "Prism SQL Server connection verified",
     );
   } catch (error) {
-    const details =
-      stage === "ssh" && sshStderr.trim()
-        ? sshStderr.trim().replaceAll(relayHost, "[relay host]").slice(-1_500)
-        : error instanceof Error
-          ? error.message.slice(0, 300)
-          : "Unknown connection error";
+    const sshDetails = sshStderr
+      .trim()
+      .replaceAll(relayHost, "[relay host]")
+      .slice(-1_000);
+    const errorDetails =
+      error instanceof Error ? error.message.slice(0, 300) : "Unknown connection error";
+    const details = [sshDetails, errorDetails].filter(Boolean).join(" | ").slice(-1_500);
     logger.error(
       { stage, code: getErrorCode(error), details },
       "Prism SQL Server connection could not be established",
