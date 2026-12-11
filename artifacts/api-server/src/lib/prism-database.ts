@@ -20,14 +20,25 @@ export function requirePrismPool(): ConnectionPool {
 }
 
 export async function assertPrbSchema(pool: ConnectionPool): Promise<void> {
-  const result = await pool.request().query<{ schemaReady: number }>(`
+  const objects = await pool.request().query<{ schemaReady: number }>(`
     SELECT CASE
       WHEN SCHEMA_ID(N'mkt') IS NOT NULL
        AND OBJECT_ID(N'mkt.PRB_SchemaVersion', N'U') IS NOT NULL
        AND OBJECT_ID(N'mkt.PRB_WebLogin', N'U') IS NOT NULL
       THEN 1 ELSE 0 END AS [schemaReady]
   `);
-  if (result.recordset[0]?.schemaReady !== 1) {
+  if (objects.recordset[0]?.schemaReady !== 1) {
+    throw new ApiError(
+      503,
+      "The PRB_ database migration must be run by a Prism administrator before web access is enabled.",
+    );
+  }
+  const version = await pool.request().query<{ schemaReady: number }>(`
+    SELECT CASE WHEN EXISTS (
+      SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo = 1
+    ) THEN 1 ELSE 0 END AS [schemaReady]
+  `);
+  if (version.recordset[0]?.schemaReady !== 1) {
     throw new ApiError(
       503,
       "The PRB_ database migration must be run by a Prism administrator before web access is enabled.",

@@ -11,8 +11,8 @@ BEGIN TRY
   BEGIN TRANSACTION;
 
   IF OBJECT_ID(N'mkt.PRB_SchemaVersion', N'U') IS NULL
-     OR NOT EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo = 2)
-    RAISERROR ('Install PRB schema version 2 before this migration.', 16, 1);
+     OR NOT EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo = 3)
+    RAISERROR ('Install PRB schema version 3 before this migration.', 16, 1);
 
   IF OBJECT_ID(N'mkt.PRB_WebClient', N'U') IS NULL
   BEGIN
@@ -99,9 +99,9 @@ BEGIN TRY
   GRANT SELECT, INSERT, UPDATE ON OBJECT::mkt.PRB_WebContact TO prism_app_crud;
   GRANT SELECT, INSERT, UPDATE, DELETE ON OBJECT::mkt.PRB_WebClientContact TO prism_app_crud;
 
-  IF NOT EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo = 3)
+  IF NOT EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo = 4)
     INSERT INTO mkt.PRB_SchemaVersion (VersionNo, Description)
-    VALUES (3, N'Independent web client and contact records');
+    VALUES (4, N'Independent web client and contact records');
 
   COMMIT TRANSACTION;
 END TRY

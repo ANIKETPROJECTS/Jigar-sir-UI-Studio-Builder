@@ -41,7 +41,7 @@ BEGIN TRY
   INNER JOIN mkt.PRB_WebLogin AS l ON l.fkLoginUserId = u.pkUserId
   WHERE NOT EXISTS (SELECT 1 FROM mkt.PRB_WebUser AS existing WHERE existing.WebUserId = u.pkUserId);
 
-  IF NOT EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo = 2)
+  IF NOT EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo = 3)
   INSERT INTO mkt.PRB_UserRights
     (fkRightsUserId, ClientCode, MenuCode, AllowFlg, ScopeFlg, fkUserIDO, fkUserID, CreateDate, ModifiedDate)
   SELECT u.WebUserId, N'DEFAULT', menu.MenuCode, 'Y', N'all',
@@ -57,9 +57,9 @@ BEGIN TRY
   IF NOT EXISTS (SELECT 1 FROM mkt.PRB_IdCounter WHERE CounterName = N'WebUser')
     INSERT INTO mkt.PRB_IdCounter (CounterName, LastId) VALUES (N'WebUser', 0);
 
-  IF NOT EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo = 2)
+  IF NOT EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo = 3)
     INSERT INTO mkt.PRB_SchemaVersion (VersionNo, Description)
-    VALUES (2, N'Independent PRISM web users and configurable access');
+    VALUES (3, N'Independent PRISM web users and configurable access');
 
   GRANT SELECT, INSERT, UPDATE ON OBJECT::mkt.PRB_WebUser TO prism_app_crud;
   COMMIT TRANSACTION;

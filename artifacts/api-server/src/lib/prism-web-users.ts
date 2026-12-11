@@ -3,10 +3,20 @@ import type { AuthUser } from "@workspace/api-zod";
 import { requirePrismPool } from "./prism-database";
 
 export async function webUserManagementInstalled(): Promise<boolean> {
-  const r = await requirePrismPool().request().query<{ installed: number }>(
-    "SELECT CASE WHEN OBJECT_ID(N'mkt.PRB_WebUser', N'U') IS NULL THEN 0 ELSE 1 END AS installed",
-  );
-  return r.recordset[0]?.installed === 1;
+  const pool = requirePrismPool();
+  const objects = await pool.request().query<{ installed: number }>(`
+    SELECT CASE
+      WHEN OBJECT_ID(N'mkt.PRB_WebUser', N'U') IS NOT NULL
+       AND OBJECT_ID(N'mkt.PRB_SchemaVersion', N'U') IS NOT NULL
+      THEN 1 ELSE 0 END AS installed
+  `);
+  if (objects.recordset[0]?.installed !== 1) return false;
+  const version = await pool.request().query<{ installed: number }>(`
+    SELECT CASE WHEN EXISTS (
+      SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo = 3
+    ) THEN 1 ELSE 0 END AS installed
+  `);
+  return version.recordset[0]?.installed === 1;
 }
 
 export async function loadCurrentWebUser(id: number): Promise<AuthUser | null> {
