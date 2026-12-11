@@ -3,8 +3,8 @@ name: PRISM product scope
 description: User-defined product boundaries and compatibility requirements for PRISM Pre-Booking.
 ---
 
-PRISM Pre-Booking sits in front of the existing P.R.I.S.M. desktop booking application for a film/post-production studio's marketing team. The requested scope is only Client Master, Project Master, and the conversation-based Client Workspace.
+PRISM Pre-Booking is the marketing CRM that runs before the existing P.R.I.S.M. desktop booking application. Keep the existing database schema unchanged and put web-module-owned data in a separate `mkt` schema with distinct table names. Reuse existing customer, contact, project, and other operational records only as described in the approved project plan.
 
-**Why:** The user explicitly requested a UI-only first build, with no backend, login, dashboards, reports, bookings, challans, leave, or user-management screens.
+**Why:** The user provided a development plan requiring desktop compatibility, no structural edits to existing Prism tables, and new module data isolated in `mkt`. The plan permits data-only writes to a limited set of existing tables while leaving their schema and booking logic unchanged.
 
-**How to apply:** Keep additions within these boundaries unless the user expands scope. Prepare for a future MSSQL REST API rather than replacing the existing system. Preserve exact database column names and Y/N string flags. Interaction history must remain append-only; corrections are new linked entries, never deletion.
+**How to apply:** Use versioned additive scripts for `mkt`; never alter, drop, rename, or add columns/indexes/constraints/triggers to existing tables or views. Route any permitted legacy-row writes through one reviewed data-access layer and preserve desktop ID/audit conventions. If “untouched” is clarified to mean no data writes to existing rows, confirm that before implementing writes. Preserve exact existing column names and Y/N flags. Keep interaction history append-only; corrections are new linked entries, never deletion.
