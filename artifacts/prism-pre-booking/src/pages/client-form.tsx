@@ -82,7 +82,7 @@ export default function ClientForm() {
     setContacts((list) => {
       let next = [...list];
       if (sheet.idx >= 0) next[sheet.idx] = c;
-      else next.push({ ...c, ContId: -Date.now() });
+      else next.push({ ...c, ContId: 0 });
       if (c.DefaultFlg === 'Y') next = next.map((x, i) => ({ ...x, DefaultFlg: (sheet.idx >= 0 ? i === sheet.idx : i === next.length - 1) ? 'Y' : 'N' }));
       if (!next.some((x) => x.DefaultFlg === 'Y') && next.length) next[0] = { ...next[0], DefaultFlg: 'Y' };
       return next;
@@ -174,7 +174,7 @@ export default function ClientForm() {
                   </thead>
                   <tbody>
                     {contacts.map((c, i) => (
-                      <tr key={c.ContId} className={cn('border-b last:border-0', c.Active === 'N' && 'opacity-50')} data-testid={`row-contact-${i}`}>
+                      <tr key={c.ContId === 0 ? `new-${i}` : c.ContId} className={cn('border-b last:border-0', c.Active === 'N' && 'opacity-50')} data-testid={`row-contact-${i}`}>
                         <td className="num px-4 py-3 text-xs text-muted-foreground">{i + 1}</td>
                         <td className="px-3 py-3"><Chip>{c.ContType || '—'}</Chip></td>
                         <td className="px-3 py-3 font-semibold">{c.ContPerson}{c.Active === 'N' && <span className="ml-2 text-xs font-normal">(inactive)</span>}</td>

@@ -20,6 +20,8 @@ import { assertWebClientStorageInstalled } from "./prism-web-clients";
 
 type SqlRow = Record<string, unknown>;
 
+const WEB_CONTACT_TEMP_ID_CUTOFF = -1_000_000_000_000;
+
 function setLegacyCustomerFields(
   request: sql.Request,
   value: ClientInput,
@@ -183,7 +185,10 @@ async function saveWebClient(
 
   for (const contact of input.contacts) {
     await addLookup(transaction, actorId, "ContType", contact.ContType);
-    const isNewContact = contact.ContId === 0 || contact.ContId === -1;
+    const isNewContact =
+      contact.ContId === 0 ||
+      contact.ContId === -1 ||
+      contact.ContId < WEB_CONTACT_TEMP_ID_CUTOFF;
     const contactId = isNewContact
       ? await nextWebId(transaction, "WebContact")
       : contact.ContId;
