@@ -1,4 +1,4 @@
-modules = ["nodejs-24", "python-base-3.13"]
+modules = ["nodejs-20", "web", "bash"]
 
 [deployment]
 router = "application"
@@ -24,3 +24,6 @@ timeoutMs = 20000
 [userenv.shared]
 PRISM_RELAY_HOST = "168.231.120.239"
 PRISM_RELAY_HOST_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIP8nBxFF6t7l5IDM82fAmHHsFMb1Iv5PowcSDAH1CdAE root@srv1232657"
+
+[nix]
+channel = "stable-25_05"
