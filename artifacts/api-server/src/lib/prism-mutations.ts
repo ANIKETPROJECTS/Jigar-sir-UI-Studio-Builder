@@ -16,6 +16,7 @@ import {
 } from "./prism-database";
 import type { AuthUser } from "@workspace/api-zod";
 import { webUserManagementInstalled } from "./prism-web-users";
+import { assertWebClientStorageInstalled } from "./prism-web-clients";
 
 type SqlRow = Record<string, unknown>;
 
@@ -81,11 +82,257 @@ async function nextLegacyId(
   return Number(id);
 }
 
+async function nextWebId(
+  transaction: Transaction,
+  counterName: "WebClient" | "WebContact",
+): Promise<number> {
+  const result = await transaction
+    .request()
+    .input("CounterName", sql.NVarChar(80), counterName)
+    .query<{ LastId: number | string }>(`
+      UPDATE [mkt].[PRB_IdCounter] WITH (UPDLOCK, ROWLOCK)
+      SET [LastId] = [LastId] + 1, [ModifiedAt] = SYSUTCDATETIME()
+      OUTPUT INSERTED.[LastId]
+      WHERE [CounterName] = @CounterName
+    `);
+  const lastId = result.recordset[0]?.LastId;
+  if (lastId === undefined) {
+    throw new ApiError(503, `The mkt ${counterName} ID counter is not installed.`);
+  }
+  return -Number(lastId) - 1;
+}
+
+async function saveWebClient(
+  transaction: Transaction,
+  actorId: number,
+  input: ClientInput,
+): Promise<number> {
+  await assertWebClientStorageInstalled();
+  if (input.contacts.filter((contact) => contact.DefaultFlg === "Y").length > 1) {
+    throw new ApiError(400, "Choose no more than one default contact.");
+  }
+
+  const isNew = input.CustId === 0;
+  const clientId = isNew ? await nextWebId(transaction, "WebClient") : input.CustId;
+  if (clientId >= -1) {
+    throw new ApiError(400, "The independent web client ID is invalid.");
+  }
+
+  const now = new Date();
+  const clientRequest = transaction
+    .request()
+    .input("ClientId", sql.BigInt, clientId)
+    .input("CustName", sql.VarChar(50), input.CustName.trim())
+    .input("CustAlias", sql.VarChar(15), input.CustAlias.trim())
+    .input("PanNum", sql.VarChar(20), input.PanNum.trim())
+    .input("GstNum", sql.VarChar(20), input.GstNum.trim())
+    .input("CustAddress", sql.VarChar(250), input.CustAddress.trim())
+    .input("CustMail", sql.VarChar(35), input.CustMail.trim())
+    .input("ContactPerson", sql.VarChar(30), input.ContactPerson.trim())
+    .input("Mobile", sql.VarChar(20), input.Mobile.trim())
+    .input("CustTele", sql.VarChar(30), input.CustTele.trim())
+    .input("Notes", sql.VarChar(500), input.Notes.trim())
+    .input("Active", sql.Char(1), input.Active)
+    .input("UserId", sql.BigInt, actorId)
+    .input("Now", sql.DateTime2(3), now);
+
+  if (isNew) {
+    await clientRequest.query(`
+      INSERT INTO [mkt].[PRB_WebClient]
+        ([WebClientId], [CustName], [CustAlias], [PanNum], [GstNum], [CustAddress],
+         [CustMail], [ContactPerson], [Mobile], [CustTele], [Notes], [Active],
+         [fkUserIDO], [fkUserID], [CreateDate], [ModifiedDate])
+      VALUES
+        (@ClientId, @CustName, @CustAlias, @PanNum, @GstNum, @CustAddress,
+         @CustMail, @ContactPerson, @Mobile, @CustTele, @Notes, @Active,
+         @UserId, @UserId, @Now, @Now)
+    `);
+  } else {
+    const updated = await clientRequest.query(`
+      UPDATE [mkt].[PRB_WebClient]
+      SET [CustName] = @CustName, [CustAlias] = @CustAlias, [PanNum] = @PanNum,
+          [GstNum] = @GstNum, [CustAddress] = @CustAddress, [CustMail] = @CustMail,
+          [ContactPerson] = @ContactPerson, [Mobile] = @Mobile, [CustTele] = @CustTele,
+          [Notes] = @Notes, [Active] = @Active, [fkUserID] = @UserId,
+          [ModifiedDate] = @Now
+      WHERE [WebClientId] = @ClientId
+    `);
+    if (updated.rowsAffected[0] === 0) {
+      throw new ApiError(404, "The requested web client no longer exists.");
+    }
+  }
+
+  const links = await transaction
+    .request()
+    .input("ClientId", sql.BigInt, clientId)
+    .query<{ ContactId: number | string; Sequence: number }>(`
+      SELECT [fkWebContactId] AS [ContactId], [cpkSrno] AS [Sequence]
+      FROM [mkt].[PRB_WebClientContact] WITH (UPDLOCK, HOLDLOCK)
+      WHERE [fkWebClientId] = @ClientId
+    `);
+  const existingLinks = new Map(
+    links.recordset.map((row) => [Number(row.ContactId), Number(row.Sequence)]),
+  );
+  const retainedContactIds = new Set<number>();
+  const resolvedContactIds: number[] = [];
+  let nextSequence = links.recordset.reduce(
+    (maximum, row) => Math.max(maximum, Number(row.Sequence) || 0),
+    0,
+  );
+
+  for (const contact of input.contacts) {
+    await addLookup(transaction, actorId, "ContType", contact.ContType);
+    const isNewContact = contact.ContId === 0 || contact.ContId === -1;
+    const contactId = isNewContact
+      ? await nextWebId(transaction, "WebContact")
+      : contact.ContId;
+    if (contactId >= -1 || retainedContactIds.has(contactId)) {
+      throw new ApiError(400, "A web contact ID is invalid or repeated.");
+    }
+    retainedContactIds.add(contactId);
+    resolvedContactIds.push(contactId);
+
+    const contactRequest = transaction
+      .request()
+      .input("ContactId", sql.BigInt, contactId)
+      .input("ContType", sql.VarChar(15), contact.ContType.trim())
+      .input("ContPerson", sql.VarChar(30), contact.ContPerson.trim())
+      .input("ContAddress", sql.VarChar(250), contact.ContAddress.trim())
+      .input("ContMobile1", sql.VarChar(30), contact.ContMobile1.trim())
+      .input("ContMobile2", sql.VarChar(30), contact.ContMobile2.trim())
+      .input("ContTele1", sql.VarChar(30), contact.ContTele1.trim())
+      .input("ContTele2", sql.VarChar(30), contact.ContTele2.trim())
+      .input("ContMail1", sql.VarChar(35), contact.ContMail1.trim())
+      .input("ContMail2", sql.VarChar(35), contact.ContMail2.trim())
+      .input("Notes", sql.VarChar(500), contact.Notes.trim())
+      .input("Active", sql.Char(1), contact.Active)
+      .input("UserId", sql.BigInt, actorId)
+      .input("Now", sql.DateTime2(3), now);
+
+    if (isNewContact) {
+      await contactRequest.query(`
+        INSERT INTO [mkt].[PRB_WebContact]
+          ([WebContactId], [ContType], [ContPerson], [ContAddress], [ContMobile1],
+           [ContMobile2], [ContTele1], [ContTele2], [ContMail1], [ContMail2], [Notes],
+           [Active], [fkUserIDO], [fkUserID], [CreateDate], [ModifiedDate])
+        VALUES
+          (@ContactId, @ContType, @ContPerson, @ContAddress, @ContMobile1,
+           @ContMobile2, @ContTele1, @ContTele2, @ContMail1, @ContMail2, @Notes,
+           @Active, @UserId, @UserId, @Now, @Now)
+      `);
+    } else {
+      const existing = await transaction
+        .request()
+        .input("ContactId", sql.BigInt, contactId)
+        .input("ClientId", sql.BigInt, clientId)
+        .query<{ OwnerId: number | string }>(`
+          SELECT c.[fkUserIDO] AS [OwnerId]
+          FROM [mkt].[PRB_WebContact] AS c
+          INNER JOIN [mkt].[PRB_WebClientContact] AS cc
+            ON cc.[fkWebContactId] = c.[WebContactId]
+          WHERE c.[WebContactId] = @ContactId AND cc.[fkWebClientId] = @ClientId
+        `);
+      if (!existing.recordset[0]) {
+        throw new ApiError(404, "The selected web contact is not linked to this client.");
+      }
+      if (Number(existing.recordset[0].OwnerId) !== actorId) {
+        throw new ApiError(403, "You can only change web contacts you created.");
+      }
+      await contactRequest.query(`
+        UPDATE [mkt].[PRB_WebContact]
+        SET [ContType] = @ContType, [ContPerson] = @ContPerson,
+            [ContAddress] = @ContAddress, [ContMobile1] = @ContMobile1,
+            [ContMobile2] = @ContMobile2, [ContTele1] = @ContTele1,
+            [ContTele2] = @ContTele2, [ContMail1] = @ContMail1,
+            [ContMail2] = @ContMail2, [Notes] = @Notes, [Active] = @Active,
+            [fkUserID] = @UserId, [ModifiedDate] = @Now
+        WHERE [WebContactId] = @ContactId
+      `);
+    }
+
+    const sequence = existingLinks.get(contactId);
+    if (sequence === undefined) {
+      nextSequence += 1;
+      await transaction
+        .request()
+        .input("ClientId", sql.BigInt, clientId)
+        .input("Sequence", sql.Int, nextSequence)
+        .input("ContactId", sql.BigInt, contactId)
+        .input("DefaultFlg", sql.Char(1), contact.DefaultFlg)
+        .input("UserId", sql.BigInt, actorId)
+        .input("Now", sql.DateTime2(3), now)
+        .query(`
+          INSERT INTO [mkt].[PRB_WebClientContact]
+            ([fkWebClientId], [cpkSrno], [fkWebContactId], [DefaultFlg],
+             [fkUserIDO], [fkUserID], [CreateDate], [ModifiedDate])
+          VALUES
+            (@ClientId, @Sequence, @ContactId, @DefaultFlg,
+             @UserId, @UserId, @Now, @Now)
+        `);
+    } else {
+      await transaction
+        .request()
+        .input("ClientId", sql.BigInt, clientId)
+        .input("ContactId", sql.BigInt, contactId)
+        .input("DefaultFlg", sql.Char(1), contact.DefaultFlg)
+        .input("UserId", sql.BigInt, actorId)
+        .input("Now", sql.DateTime2(3), now)
+        .query(`
+          UPDATE [mkt].[PRB_WebClientContact]
+          SET [DefaultFlg] = @DefaultFlg, [fkUserID] = @UserId, [ModifiedDate] = @Now
+          WHERE [fkWebClientId] = @ClientId AND [fkWebContactId] = @ContactId
+        `);
+    }
+  }
+
+  for (const contactId of existingLinks.keys()) {
+    if (retainedContactIds.has(contactId)) continue;
+    await transaction
+      .request()
+      .input("ClientId", sql.BigInt, clientId)
+      .input("ContactId", sql.BigInt, contactId)
+      .query(`
+        DELETE FROM [mkt].[PRB_WebClientContact]
+        WHERE [fkWebClientId] = @ClientId AND [fkWebContactId] = @ContactId
+      `);
+  }
+
+  const defaultIndex = input.contacts.findIndex(
+    (contact) => contact.DefaultFlg === "Y",
+  );
+  const resolvedDefaultId = defaultIndex >= 0 ? resolvedContactIds[defaultIndex] : null;
+  if (resolvedDefaultId !== null && resolvedDefaultId !== undefined) {
+      await transaction
+        .request()
+        .input("ClientId", sql.BigInt, clientId)
+        .input("ContactId", sql.BigInt, resolvedDefaultId)
+        .input("Now", sql.DateTime2(3), now)
+        .query(`
+          UPDATE [mkt].[PRB_WebClientContact]
+          SET [DefaultFlg] = CASE WHEN [fkWebContactId] = @ContactId THEN 'Y' ELSE 'N' END,
+              [ModifiedDate] = @Now
+          WHERE [fkWebClientId] = @ClientId
+        `);
+  }
+
+  await insertPrbAudit(transaction, {
+    userId: actorId,
+    tableName: "mkt.PRB_WebClient",
+    recordId: String(clientId),
+    action: isNew ? "INSERT" : "UPDATE",
+    newValue: JSON.stringify({ changedFields: ["client", "contacts"] }),
+  });
+  return clientId;
+}
+
 async function saveClient(
   transaction: Transaction,
   actorId: number,
   input: ClientInput,
 ): Promise<number> {
+  if (actorId < 0 || input.CustId < 0) {
+    return saveWebClient(transaction, actorId, input);
+  }
   if (input.contacts.filter((contact) => contact.DefaultFlg === "Y").length > 1) {
     throw new ApiError(400, "Choose no more than one default contact.");
   }
