@@ -1,5 +1,207 @@
-import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { getSnapshot, subscribe, type UserRole } from './data';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import {
+  useBootstrapPrismAdmin,
+  useExecutePrismCommand,
+  useGetAuthSession,
+  useGetPrismBootstrap,
+  useLoginPrismUser,
+  useLogoutPrismUser,
+  getGetAuthSessionQueryKey,
+  getGetPrismBootstrapQueryKey,
+  type AuthBootstrapInput,
+  type AuthLoginInput,
+  type AuthSession,
+  type AuthUser,
+  type PrismBootstrap,
+  type PrismCommandInput,
+} from "@workspace/api-client-react";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  getSnapshot,
+  installPrismSnapshot,
+  setCurrentUserId,
+  setPrismCommandRunner,
+  subscribe,
+  type UserRole,
+} from "./live-data";
+
+interface AuthContextValue {
+  session: AuthSession | undefined;
+  user: AuthUser | null;
+  authenticated: boolean;
+  setupRequired: boolean;
+  sessionLoading: boolean;
+  dataLoading: boolean;
+  sessionError: string | null;
+  dataError: string | null;
+  authBusy: boolean;
+  login: (input: AuthLoginInput) => Promise<void>;
+  bootstrap: (input: AuthBootstrapInput) => Promise<void>;
+  logout: () => Promise<void>;
+  refresh: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+function errorMessage(error: unknown): string {
+  if (error instanceof Error && error.message.trim()) return error.message;
+  return "The PRISM service could not complete the request.";
+}
+
+function emptySnapshot(): PrismBootstrap {
+  return {
+    menus: [],
+    users: [],
+    customers: [],
+    contacts: [],
+    projects: [],
+    enquiries: [],
+    interactions: [],
+    quotes: [],
+    lookups: { ContType: [], ProjType: [], RoleCode: [], AccServiceType: [] },
+    seq: { enq: 0, quote: 0 },
+  };
+}
+
+export function PrismDataProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
+  const sessionQuery = useGetAuthSession({
+    query: { retry: false, staleTime: 30_000 },
+  });
+  const authenticated = sessionQuery.data?.authenticated === true;
+  const snapshotQuery = useGetPrismBootstrap({
+    query: {
+      enabled: authenticated,
+      retry: false,
+      staleTime: 5_000,
+    },
+  });
+  const loginMutation = useLoginPrismUser();
+  const bootstrapMutation = useBootstrapPrismAdmin();
+  const logoutMutation = useLogoutPrismUser();
+  const commandMutation = useExecutePrismCommand();
+
+  useEffect(() => {
+    if (snapshotQuery.data) {
+      installPrismSnapshot(snapshotQuery.data);
+    }
+  }, [snapshotQuery.data]);
+
+  useEffect(() => {
+    setCurrentUserId(sessionQuery.data?.user?.UserId ?? 0);
+  }, [sessionQuery.data?.user?.UserId]);
+
+  const runCommand = useCallback(
+    async (command: PrismCommandInput) => {
+      const result = await commandMutation.mutateAsync({ data: command });
+      installPrismSnapshot(result.snapshot);
+      queryClient.setQueryData(getGetPrismBootstrapQueryKey(), result.snapshot);
+      return result;
+    },
+    [commandMutation.mutateAsync, queryClient],
+  );
+
+  useEffect(() => {
+    setPrismCommandRunner(runCommand);
+    return () => setPrismCommandRunner(null);
+  }, [runCommand]);
+
+  const login = useCallback(
+    async (input: AuthLoginInput) => {
+      const session = await loginMutation.mutateAsync({ data: input });
+      queryClient.setQueryData(getGetAuthSessionQueryKey(), session);
+      await queryClient.invalidateQueries({
+        queryKey: getGetPrismBootstrapQueryKey(),
+      });
+    },
+    [loginMutation.mutateAsync, queryClient],
+  );
+
+  const bootstrap = useCallback(
+    async (input: AuthBootstrapInput) => {
+      const session = await bootstrapMutation.mutateAsync({ data: input });
+      queryClient.setQueryData(getGetAuthSessionQueryKey(), session);
+      await queryClient.invalidateQueries({
+        queryKey: getGetPrismBootstrapQueryKey(),
+      });
+    },
+    [bootstrapMutation.mutateAsync, queryClient],
+  );
+
+  const logout = useCallback(async () => {
+    await logoutMutation.mutateAsync();
+    setCurrentUserId(0);
+    installPrismSnapshot(emptySnapshot());
+    queryClient.setQueryData(getGetPrismBootstrapQueryKey(), undefined);
+    await queryClient.invalidateQueries({
+      queryKey: getGetAuthSessionQueryKey(),
+    });
+  }, [logoutMutation.mutateAsync, queryClient]);
+
+  const refresh = useCallback(async () => {
+    await sessionQuery.refetch();
+    if (sessionQuery.data?.authenticated) {
+      await snapshotQuery.refetch();
+    }
+  }, [sessionQuery.refetch, sessionQuery.data?.authenticated, snapshotQuery.refetch]);
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      session: sessionQuery.data,
+      user: sessionQuery.data?.user ?? null,
+      authenticated,
+      setupRequired: sessionQuery.data?.setupRequired ?? false,
+      sessionLoading: sessionQuery.isLoading,
+      dataLoading: authenticated && snapshotQuery.isLoading,
+      sessionError: sessionQuery.isError
+        ? errorMessage(sessionQuery.error)
+        : null,
+      dataError: snapshotQuery.isError ? errorMessage(snapshotQuery.error) : null,
+      authBusy:
+        loginMutation.isPending ||
+        bootstrapMutation.isPending ||
+        logoutMutation.isPending,
+      login,
+      bootstrap,
+      logout,
+      refresh,
+    }),
+    [
+      sessionQuery.data,
+      sessionQuery.isLoading,
+      sessionQuery.isError,
+      sessionQuery.error,
+      authenticated,
+      snapshotQuery.isLoading,
+      snapshotQuery.isError,
+      snapshotQuery.error,
+      loginMutation.isPending,
+      bootstrapMutation.isPending,
+      logoutMutation.isPending,
+      login,
+      bootstrap,
+      logout,
+      refresh,
+    ],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthContextValue {
+  const context = useContext(AuthContext);
+  if (!context) throw new Error("PrismDataProvider missing");
+  return context;
+}
 
 export function useDb() {
   return useSyncExternalStore(subscribe, getSnapshot);
@@ -7,46 +209,64 @@ export function useDb() {
 
 interface UiState {
   role: UserRole;
-  setRole: (r: UserRole) => void;
   dark: boolean;
-  setDark: (b: boolean) => void;
+  setDark: (dark: boolean) => void;
   dirty: boolean;
-  setDirty: (b: boolean) => void;
+  setDirty: (dirty: boolean) => void;
   newEnquiryOpen: boolean;
-  setNewEnquiryOpen: (b: boolean) => void;
+  setNewEnquiryOpen: (open: boolean) => void;
   searchOpen: boolean;
-  setSearchOpen: (b: boolean) => void;
+  setSearchOpen: (open: boolean) => void;
 }
-const Ctx = createContext<UiState | null>(null);
+
+const UiContext = createContext<UiState | null>(null);
 
 export function UiProvider({ children }: { children: ReactNode }) {
-  const [role, setRoleS] = useState<UserRole>(() => (localStorage.getItem('prism-role') as UserRole) || 'Marketing Executive');
-  const [dark, setDark] = useState(() => localStorage.getItem('prism-dark') === '1');
+  const auth = useAuth();
+  const [dark, setDark] = useState(
+    () => localStorage.getItem("prism-dark") === "1",
+  );
   const [dirty, setDirty] = useState(false);
   const [newEnquiryOpen, setNewEnquiryOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const setRole = (r: UserRole) => {
-    setRoleS(r);
-    localStorage.setItem('prism-role', r);
-  };
+  const role = auth.user?.Role ?? "Marketing Executive";
+
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', dark);
-    localStorage.setItem('prism-dark', dark ? '1' : '0');
+    document.documentElement.classList.toggle("dark", dark);
+    localStorage.setItem("prism-dark", dark ? "1" : "0");
   }, [dark]);
   useEffect(() => {
-    const h = (e: BeforeUnloadEvent) => {
-      if (dirty) e.preventDefault();
+    const handler = (event: BeforeUnloadEvent) => {
+      if (dirty) event.preventDefault();
     };
-    window.addEventListener('beforeunload', h);
-    return () => window.removeEventListener('beforeunload', h);
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
   }, [dirty]);
+
   return (
-    <Ctx.Provider value={{ role, setRole, dark, setDark, dirty, setDirty, newEnquiryOpen, setNewEnquiryOpen, searchOpen, setSearchOpen }}>{children}</Ctx.Provider>
+    <UiContext.Provider
+      value={{
+        role,
+        dark,
+        setDark,
+        dirty,
+        setDirty,
+        newEnquiryOpen,
+        setNewEnquiryOpen,
+        searchOpen,
+        setSearchOpen,
+      }}
+    >
+      {children}
+    </UiContext.Provider>
   );
 }
-export function useUi() {
-  const c = useContext(Ctx);
-  if (!c) throw new Error('UiProvider missing');
-  return c;
+
+export function useUi(): UiState {
+  const context = useContext(UiContext);
+  if (!context) throw new Error("UiProvider missing");
+  return context;
 }
-export const canApprove = (r: UserRole) => r === 'Marketing Head' || r === 'Admin';
+
+export const canApprove = (role: UserRole) =>
+  role === "Marketing Head" || role === "Admin";

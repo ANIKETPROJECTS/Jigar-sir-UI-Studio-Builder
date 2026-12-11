@@ -2,7 +2,8 @@ import { ArrowDownRight, ArrowUpRight, Clock, Download, Eye, File, FileSpreadshe
 import { Button } from '@/components/ui/button';
 import { Chip } from '@/components/common';
 import { useDb, useUi, canApprove } from '@/mock/store';
-import { service, type ApprovalStatus, type AttachmentFile, type EnquiryInteraction, type Quote } from '@/mock/data';
+import { service, type ApprovalStatus, type AttachmentFile, type EnquiryInteraction, type Quote } from '@/mock/live-data';
+import { runDbAction } from './helpers';
 import { fmtDate, fmtINR, fmtSize } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { effectiveStatus, sys, useWs } from './helpers';
@@ -32,13 +33,15 @@ export function QuoteCard({ quote }: { quote: Quote }) {
   const latestV = Math.max(...all.map((q) => q.VersionNo));
   const st = effectiveStatus(quote);
   const isLatest = quote.VersionNo === latestV;
-  const setStatus = (QuoteStatus: Quote['QuoteStatus']) => {
-    service.saveQuote({ ...quote, QuoteStatus });
-    sys(quote.fkEnquiryId, `${quote.QuoteNo} V${quote.VersionNo} ${QuoteStatus.toLowerCase()} by client`);
+  const setStatus = async (QuoteStatus: Quote['QuoteStatus']) => {
+    const saved = await runDbAction(() => service.saveQuote({ ...quote, QuoteStatus }), 'Quote status could not be updated');
+    if (!saved) return;
+    await sys(quote.fkEnquiryId, `${quote.QuoteNo} V${quote.VersionNo} ${QuoteStatus.toLowerCase()} by client`);
     toast({ title: `Quote ${QuoteStatus.toLowerCase()}` });
   };
-  const approve = (ApprovalStatus: ApprovalStatus) => {
-    service.saveQuote({ ...quote, ApprovalStatus });
+  const approve = async (ApprovalStatus: ApprovalStatus) => {
+    const saved = await runDbAction(() => service.saveQuote({ ...quote, ApprovalStatus }), 'Quote approval could not be updated');
+    if (!saved) return;
     sys(quote.fkEnquiryId, `Discount on ${quote.QuoteNo} V${quote.VersionNo} ${ApprovalStatus.toLowerCase()} by ${ui.role}`);
   };
   return (
@@ -109,8 +112,9 @@ export function NegotiationCard({ i }: { i: EnquiryInteraction }) {
   const asked = i.RateAsked ?? 0;
   const offered = i.RateOffered ?? 0;
   const diff = asked ? ((offered - asked) / asked) * 100 : 0;
-  const approve = (s: ApprovalStatus) => {
-    service.setNegotiationApproval(i.InteractionId, s);
+  const approve = async (s: ApprovalStatus) => {
+    const saved = await runDbAction(() => service.setNegotiationApproval(i.InteractionId, s), 'Negotiation approval could not be updated');
+    if (!saved) return;
     sys(i.fkEnquiryId, `Negotiation discount ${s.toLowerCase()} by ${ui.role}`);
   };
   return (

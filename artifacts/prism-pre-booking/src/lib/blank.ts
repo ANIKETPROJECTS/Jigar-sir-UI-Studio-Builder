@@ -1,4 +1,4 @@
-import { CURRENT_USER_ID, type Project } from '@/mock/data';
+import { CURRENT_USER_ID, type Project } from '@/mock/live-data';
 
 export const blankProject = (fkCustId = 0): Project => ({
   ProjId: 0, fkCustId, fkContId: -1, ProjName: '', ProjAlias: '', ProjType: 'Movie', DealHrs: 0, DealMin: 0, Notes: '', Active: 'Y', fkProjStatusId: null,

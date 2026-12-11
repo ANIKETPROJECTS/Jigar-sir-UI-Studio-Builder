@@ -1,0 +1,604 @@
+import sql from "mssql";
+import type {
+  Contact,
+  Customer,
+  Enquiry,
+  EnquiryInteraction,
+  MktUser,
+  PrismBootstrap,
+  Project,
+  Quote,
+} from "@workspace/api-zod";
+import type { AuthUser } from "@workspace/api-zod";
+import { assertPrbSchema, requirePrismPool } from "./prism-database";
+
+type SqlRow = Record<string, unknown>;
+
+function stringValue(row: SqlRow, key: string, fallback = ""): string {
+  const value = row[key];
+  return value === null || value === undefined ? fallback : String(value).trim();
+}
+
+function numberValue(row: SqlRow, key: string, fallback = 0): number {
+  const value = row[key];
+  if (value === null || value === undefined || value === "") return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function ynValue(row: SqlRow, key: string, fallback: "Y" | "N" = "N"): "Y" | "N" {
+  return stringValue(row, key, fallback).toUpperCase() === "Y" ? "Y" : "N";
+}
+
+function nullableString(row: SqlRow, key: string): string | null {
+  const value = row[key];
+  return value === null || value === undefined ? null : String(value).trim();
+}
+
+function nullableNumber(row: SqlRow, key: string): number | null {
+  const value = row[key];
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function dateValue(row: SqlRow, key: string): Date {
+  const value = row[key];
+  const parsed = value instanceof Date ? value : new Date(String(value));
+  if (!Number.isFinite(parsed.getTime())) {
+    throw new Error(`Invalid SQL date in ${key}.`);
+  }
+  return parsed;
+}
+
+function nullableDate(row: SqlRow, key: string): Date | null {
+  const value = row[key];
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = value instanceof Date ? value : new Date(String(value));
+  if (!Number.isFinite(parsed.getTime())) {
+    throw new Error(`Invalid nullable SQL date in ${key}.`);
+  }
+  return parsed;
+}
+
+function safeJsonArray(value: unknown): unknown[] {
+  if (typeof value !== "string") return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export type MenuScope = "own" | "all";
+
+export async function getPrismMenuScope(
+  user: AuthUser,
+  menuCode: string,
+): Promise<MenuScope | null> {
+  if (user.AdminFlg === "Y") {
+    return "all";
+  }
+
+  const pool = requirePrismPool();
+  const result = await pool
+    .request()
+    .input("UserId", sql.BigInt, user.UserId)
+    .input("MenuCode", sql.NVarChar(80), menuCode)
+    .query<SqlRow>(`
+      SELECT [ScopeFlg]
+      FROM [mkt].[PRB_UserRights]
+      WHERE [fkUserId] = @UserId
+        AND [ClientCode] = N'DEFAULT'
+        AND [AllowFlg] = 'Y'
+        AND [MenuCode] = @MenuCode
+    `);
+  const scope = result.recordset[0]
+    ? stringValue(result.recordset[0], "ScopeFlg", "own").toLowerCase()
+    : null;
+  return scope === "all" ? "all" : scope ? "own" : null;
+}
+
+export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap> {
+  const pool = requirePrismPool();
+  await assertPrbSchema(pool);
+
+  const menus = new Map<string, MenuScope | null>();
+  for (const menu of ["clients", "contacts", "projects", "workspace"]) {
+    menus.set(menu, await getPrismMenuScope(user, menu));
+  }
+  const clientScope = menus.get("clients") ?? menus.get("contacts") ?? null;
+  const projectScope = menus.get("projects") ?? null;
+  const workspaceScope = menus.get("workspace") ?? null;
+  const today = new Date();
+  const fiscalStartYear =
+    today.getMonth() >= 3 ? today.getFullYear() : today.getFullYear() - 1;
+  const fiscalYear = `${String(fiscalStartYear).slice(-2)}-${String(fiscalStartYear + 1).slice(-2)}`;
+  const [userRows, lookupRows, counterRows] = await Promise.all([
+    pool.request().query<SqlRow>(`
+      SELECT [pkUserId] AS [UserId], [UserName], [AdminFlg]
+      FROM [dbo].[mUser]
+      WHERE [Active] = 'Y'
+      ORDER BY [UserName], [pkUserId]
+    `),
+    pool.request().query<SqlRow>(`
+      SELECT [Purpose], [Name], [Code], [SortOrder]
+      FROM [mkt].[PRB_Lookup]
+      WHERE [ClientCode] = N'DEFAULT' AND [Active] = 'Y'
+      ORDER BY [Purpose], [SortOrder], [Name]
+    `),
+    pool
+      .request()
+      .input("FiscalYear", sql.NVarChar(10), fiscalYear)
+      .query<SqlRow>(`
+        SELECT [SeriesCode], [LastNo]
+        FROM [mkt].[PRB_NumberSeries]
+        WHERE [ClientCode] = N'DEFAULT' AND [FaYear] = @FiscalYear
+          AND [SeriesCode] IN (N'ENQ', N'QUOTE')
+      `),
+  ]);
+
+  const users: MktUser[] = userRows.recordset.map((row) => {
+    const isAdmin = ynValue(row, "AdminFlg") === "Y";
+    return {
+      UserId: numberValue(row, "UserId"),
+      UserName: stringValue(row, "UserName"),
+      Role: isAdmin ? "Admin" : "Marketing Executive",
+    };
+  });
+
+  const lookupCollections: PrismBootstrap["lookups"] = {
+    ContType: [],
+    ProjType: [],
+    RoleCode: [],
+    AccServiceType: [],
+  };
+  for (const row of lookupRows.recordset) {
+    const purpose = stringValue(row, "Purpose");
+    const name = stringValue(row, "Name");
+    if (purpose === "ContType") lookupCollections.ContType.push(name);
+    if (purpose === "ProjType") lookupCollections.ProjType.push(name);
+    if (purpose === "RoleCode") lookupCollections.RoleCode.push(name);
+    if (purpose === "AccServiceType") lookupCollections.AccServiceType.push(name);
+  }
+
+  const seq = { enq: 0, quote: 0 };
+  for (const row of counterRows.recordset) {
+    const counterName = stringValue(row, "SeriesCode");
+    if (counterName === "ENQ") seq.enq = numberValue(row, "LastNo");
+    if (counterName === "QUOTE") seq.quote = numberValue(row, "LastNo");
+  }
+
+  let customers: Customer[] = [];
+  let contacts: Contact[] = [];
+  let projects: Project[] = [];
+  let enquiries: Enquiry[] = [];
+  let interactions: EnquiryInteraction[] = [];
+  let quotes: Quote[] = [];
+
+  if (clientScope) {
+    const [customerRows, contactRows] = await Promise.all([
+      pool.request().query<SqlRow>(`
+        SELECT [pkCustID] AS [CustId], [CustName], [CustAlias], [PanNum], [GstNum],
+               [CustAddress], [CustMail], [ContactPerson], [Mobile], [CustTele],
+               [Notes], [Active], [fkUserIDO], [fkUserID], [CreateDate], [ModifiedDate]
+        FROM [dbo].[mCustomer]
+        ORDER BY [CustName], [pkCustID]
+      `),
+      pool.request().query<SqlRow>(`
+        SELECT c.[pkContID] AS [ContId], cc.[cpkCustId] AS [fkCustId],
+               cc.[cpkSrno], c.[ContType], c.[ContPerson], c.[ContAddress],
+               c.[ContMobile1], c.[ContMobile2], c.[ContTele1], c.[ContTele2],
+               c.[ContMail1], c.[ContMail2], c.[Notes], c.[Active],
+               cc.[DefaultFlg], c.[fkUserIDO], c.[fkUserID],
+               c.[CreateDate], c.[ModifiedDate]
+        FROM [dbo].[mCustomer_Contact] AS cc
+        INNER JOIN [dbo].[mContact] AS c ON c.[pkContID] = cc.[fkContId]
+        ORDER BY cc.[cpkCustId], cc.[cpkSrno]
+      `),
+    ]);
+    customers = customerRows.recordset.map((row) => ({
+      CustId: numberValue(row, "CustId"),
+      CustName: stringValue(row, "CustName"),
+      CustAlias: stringValue(row, "CustAlias"),
+      PanNum: stringValue(row, "PanNum"),
+      GstNum: stringValue(row, "GstNum"),
+      CustAddress: stringValue(row, "CustAddress"),
+      CustMail: stringValue(row, "CustMail"),
+      ContactPerson: stringValue(row, "ContactPerson"),
+      Mobile: stringValue(row, "Mobile"),
+      CustTele: stringValue(row, "CustTele"),
+      Notes: stringValue(row, "Notes"),
+      Active: ynValue(row, "Active"),
+      fkUserIDO: numberValue(row, "fkUserIDO"),
+      fkUserID: numberValue(row, "fkUserID"),
+      CreateDate: dateValue(row, "CreateDate"),
+      ModifiedDate: dateValue(row, "ModifiedDate"),
+    }));
+    contacts = contactRows.recordset.map((row) => ({
+      ContId: numberValue(row, "ContId"),
+      fkCustId: numberValue(row, "fkCustId"),
+      cpkSrno: numberValue(row, "cpkSrno"),
+      ContType: stringValue(row, "ContType"),
+      ContPerson: stringValue(row, "ContPerson"),
+      ContAddress: stringValue(row, "ContAddress"),
+      ContMobile1: stringValue(row, "ContMobile1"),
+      ContMobile2: stringValue(row, "ContMobile2"),
+      ContTele1: stringValue(row, "ContTele1"),
+      ContTele2: stringValue(row, "ContTele2"),
+      ContMail1: stringValue(row, "ContMail1"),
+      ContMail2: stringValue(row, "ContMail2"),
+      Notes: stringValue(row, "Notes"),
+      Active: ynValue(row, "Active"),
+      DefaultFlg: ynValue(row, "DefaultFlg"),
+      fkUserIDO: numberValue(row, "fkUserIDO"),
+      fkUserID: numberValue(row, "fkUserID"),
+      CreateDate: dateValue(row, "CreateDate"),
+      ModifiedDate: dateValue(row, "ModifiedDate"),
+    }));
+    if (clientScope === "own") {
+      const ownClientIds = new Set(
+        customers
+          .filter((customer) => customer.fkUserIDO === user.UserId)
+          .map((customer) => customer.CustId),
+      );
+      customers = customers.filter((customer) => ownClientIds.has(customer.CustId));
+      contacts = contacts.filter((contact) => ownClientIds.has(contact.fkCustId));
+    }
+  }
+
+  if (projectScope) {
+    const [projectRows, estimateRows, roleRows, socialRows] = await Promise.all([
+      pool.request().query<SqlRow>(`
+        SELECT p.[pkProjId] AS [ProjId], p.[fkCustId], p.[fkContId],
+               p.[ProjName], p.[ProjAlias], p.[ProjType], p.[DealHrs], p.[DealMin],
+               p.[Notes], p.[Active], p.[fkUserIDO], p.[fkUserID],
+               p.[CreateDate], p.[ModifiedDate], ps.[ProjStatusCode] AS [DesktopStatus],
+               pm.[FullProjName], pm.[MktStatus], pm.[fkEnquiryId],
+               pm.[fkInChargeUserId], pm.[PackageFlg], pm.[DiscountGiven],
+               pm.[DiscountToAdjust], pm.[DiscountAdjusted], pm.[Credits],
+               sm.[AllowJobEntry], sm.[AllowChallan]
+        FROM [dbo].[mProject] AS p
+        LEFT JOIN [dbo].[mProjectStatus] AS ps ON ps.[pkProjStatusId] = p.[fkProjStatusId]
+        LEFT JOIN [mkt].[PRB_ProjectMkt] AS pm ON pm.[fkProjId] = p.[pkProjId]
+        LEFT JOIN [mkt].[PRB_StatusMap] AS sm
+          ON sm.[ClientCode] = N'DEFAULT' AND sm.[MktStatus] = pm.[MktStatus]
+        ORDER BY p.[ProjName], p.[pkProjId]
+      `),
+      pool.request().query<SqlRow>(`
+        SELECT [fkProjId], [cpkSrno] AS [EstId], [AccServiceType], [EstHrs],
+               [LimitValue], [AlertPct]
+        FROM [mkt].[PRB_ProjectEstimate]
+        ORDER BY [fkProjId], [cpkSrno]
+      `),
+      pool.request().query<SqlRow>(`
+        SELECT [fkProjId], [cpkSrno] AS [RoleId], [RoleCode], [PersonName], [fkContId]
+        FROM [mkt].[PRB_ProjectRole]
+        ORDER BY [fkProjId], [cpkSrno]
+      `),
+      pool.request().query<SqlRow>(`
+        SELECT [fkProjId], [cpkSrno] AS [LinkId], [LinkType], [Url], [Notes]
+        FROM [mkt].[PRB_ProjectSocial]
+        ORDER BY [fkProjId], [cpkSrno]
+      `),
+    ]);
+
+    const estimatesByProject = new Map<number, Project["Estimates"]>();
+    for (const row of estimateRows.recordset) {
+      const projectId = numberValue(row, "fkProjId");
+      const list = estimatesByProject.get(projectId) ?? [];
+      list.push({
+        EstId: numberValue(row, "EstId"),
+        AccServiceType: stringValue(row, "AccServiceType"),
+        EstHrs: numberValue(row, "EstHrs"),
+        LimitValue: numberValue(row, "LimitValue"),
+        AlertPct: numberValue(row, "AlertPct"),
+      });
+      estimatesByProject.set(projectId, list);
+    }
+    const rolesByProject = new Map<number, Project["Roles"]>();
+    for (const row of roleRows.recordset) {
+      const projectId = numberValue(row, "fkProjId");
+      const list = rolesByProject.get(projectId) ?? [];
+      list.push({
+        RoleId: numberValue(row, "RoleId"),
+        RoleCode: stringValue(row, "RoleCode"),
+        PersonName: stringValue(row, "PersonName"),
+        fkContId: numberValue(row, "fkContId"),
+      });
+      rolesByProject.set(projectId, list);
+    }
+    const linksByProject = new Map<number, Project["Links"]>();
+    for (const row of socialRows.recordset) {
+      const projectId = numberValue(row, "fkProjId");
+      const linkType = stringValue(row, "LinkType");
+      const list = linksByProject.get(projectId) ?? [];
+      list.push({
+        LinkId: numberValue(row, "LinkId"),
+        LinkType: ["Instagram", "YouTube", "Facebook"].includes(linkType)
+          ? (linkType as Project["Links"][number]["LinkType"])
+          : "Other",
+        Url: stringValue(row, "Url"),
+        Notes: stringValue(row, "Notes"),
+      });
+      linksByProject.set(projectId, list);
+    }
+
+    projects = projectRows.recordset.map((row) => {
+      const projectId = numberValue(row, "ProjId");
+      const rawDesktopStatus = nullableString(row, "DesktopStatus");
+      const desktopStatus: Project["fkProjStatusId"] =
+        rawDesktopStatus &&
+        ["WIP", "Complete", "ProfInv", "Invoice", "Paid", "Closed"].includes(
+          rawDesktopStatus,
+        )
+          ? (rawDesktopStatus as NonNullable<Project["fkProjStatusId"]>)
+          : null;
+      const mappedStatus = nullableString(row, "MktStatus");
+      const mktStatus: Project["MktStatus"] =
+        mappedStatus === "Discussion" ||
+        mappedStatus === "Project Approved" ||
+        mappedStatus === "Work In Progress" ||
+        mappedStatus === "Work Done" ||
+        mappedStatus === "Closed"
+          ? mappedStatus
+          : desktopStatus === "Complete"
+            ? "Work Done"
+            : desktopStatus === "Closed"
+              ? "Closed"
+              : "Project Approved";
+      return {
+        ProjId: projectId,
+        fkCustId: numberValue(row, "fkCustId"),
+        fkContId: numberValue(row, "fkContId"),
+        ProjName: stringValue(row, "ProjName"),
+        ProjAlias: stringValue(row, "ProjAlias"),
+        ProjType: stringValue(row, "ProjType"),
+        DealHrs: numberValue(row, "DealHrs"),
+        DealMin: numberValue(row, "DealMin"),
+        Notes: stringValue(row, "Notes"),
+        Active: ynValue(row, "Active"),
+        fkProjStatusId: desktopStatus,
+        FullProjName: stringValue(row, "FullProjName", stringValue(row, "ProjName")),
+        MktStatus: mktStatus,
+        fkInChargeUserId: numberValue(row, "fkInChargeUserId", numberValue(row, "fkUserID")),
+        fkEnquiryId: nullableNumber(row, "fkEnquiryId"),
+        PackageFlg: ynValue(row, "PackageFlg"),
+        DiscountGiven: numberValue(row, "DiscountGiven"),
+        DiscountToAdjust: numberValue(row, "DiscountToAdjust"),
+        DiscountAdjusted: numberValue(row, "DiscountAdjusted"),
+        AllowJobEntry: ynValue(row, "AllowJobEntry"),
+        AllowChallan: ynValue(row, "AllowChallan"),
+        Credits: stringValue(row, "Credits"),
+        Estimates: estimatesByProject.get(projectId) ?? [],
+        Roles: rolesByProject.get(projectId) ?? [],
+        Links: linksByProject.get(projectId) ?? [],
+        fkUserIDO: numberValue(row, "fkUserIDO"),
+        fkUserID: numberValue(row, "fkUserID"),
+        CreateDate: dateValue(row, "CreateDate"),
+        ModifiedDate: dateValue(row, "ModifiedDate"),
+      };
+    });
+    if (projectScope === "own") {
+      projects = projects.filter(
+        (project) =>
+          project.fkInChargeUserId === user.UserId ||
+          project.fkUserIDO === user.UserId,
+      );
+    }
+  }
+
+  if (workspaceScope) {
+    const [enquiryRows, interactionRows, quoteRows, quoteLineRows] = await Promise.all([
+      pool.request().query<SqlRow>(`
+        SELECT [pkEnquiryId] AS [EnquiryId], [EnqNo], [fkCustId], [fkContId],
+               [Source], [Requirement], [ExpectedValue], [ExpectedStartDate],
+               [fkOwnerUserId], [NextFollowUpDate], [FollowUpNote], [Stage],
+               [PrevStage], [LostReason], [LostNotes], [HoldResumeDate], [HoldNote],
+               [fkProjId], [UnreadFlg], [LastActivityDate], [fkUserIDO], [fkUserID],
+               [CreateDate], [ModifiedDate]
+        FROM [mkt].[PRB_Enquiry]
+        ORDER BY [LastActivityDate] DESC, [pkEnquiryId] DESC
+      `),
+      pool.request().query<SqlRow>(`
+        SELECT interaction.[pkInteractionId] AS [InteractionId],
+               interaction.[fkEnquiryId], interaction.[Kind], interaction.[Direction],
+               interaction.[Channel], interaction.[InteractionType], interaction.[Subject],
+               interaction.[Body], interaction.[fkUserId], interaction.[InteractionDate],
+               interaction.[DeliveryStatus], interaction.[fkQuoteId],
+               interaction.[fkCorrectsId],
+               CASE
+                 WHEN interaction.[CorrectedFlg] = 'Y' OR EXISTS (
+                   SELECT 1
+                   FROM [mkt].[PRB_EnquiryInteraction] AS correction
+                   WHERE correction.[fkCorrectsId] = interaction.[pkInteractionId]
+                 ) THEN 'Y' ELSE 'N'
+               END AS [CorrectedFlg],
+               interaction.[RateAsked], interaction.[RateOffered],
+               interaction.[DiscReqAmt], interaction.[DiscReqPct],
+               interaction.[DiscApprAmt], interaction.[DiscApprPct],
+               interaction.[NegotiationReason] AS [Reason], interaction.[NegApprovalStatus],
+               interaction.[CallDurationMin], interaction.[CallOutcome],
+               interaction.[AttachmentsJson]
+        FROM [mkt].[PRB_EnquiryInteraction] AS interaction
+        ORDER BY interaction.[fkEnquiryId], interaction.[InteractionDate],
+                 interaction.[cpkSrno]
+      `),
+      pool.request().query<SqlRow>(`
+        SELECT [pkQuoteId] AS [QuoteId], [fkEnquiryId], [QuoteNo], [VersionNo],
+               [QuoteDate], [ValidTill], [QuoteStatus], [ApprovalStatus],
+               [ScopeOfWork], [Terms], [DiscountAmt], [DiscountAdjustFlg],
+               [SubTotal], [TotalAmt], [fkUserIDO], [fkUserID],
+               [CreateDate], [ModifiedDate]
+        FROM [mkt].[PRB_QuoteMain]
+        ORDER BY [QuoteDate] DESC, [QuoteNo], [VersionNo] DESC
+      `),
+      pool.request().query<SqlRow>(`
+        SELECT [fkQuoteId] AS [QuoteId], [cpkSrno] AS [QuoteDetId],
+               [AccServiceType], [EstHrs], [EstMin], [Rate], [Amount],
+               [AmountManualFlg], [JobLimit]
+        FROM [mkt].[PRB_QuoteDet]
+        ORDER BY [fkQuoteId], [cpkSrno]
+      `),
+    ]);
+    enquiries = enquiryRows.recordset.map((row) => ({
+      EnquiryId: numberValue(row, "EnquiryId"),
+      EnqNo: stringValue(row, "EnqNo"),
+      fkCustId: numberValue(row, "fkCustId"),
+      fkContId: numberValue(row, "fkContId"),
+      Source: stringValue(row, "Source") as Enquiry["Source"],
+      Requirement: stringValue(row, "Requirement"),
+      ExpectedValue: numberValue(row, "ExpectedValue"),
+      ExpectedStartDate: nullableDate(row, "ExpectedStartDate"),
+      fkOwnerUserId: numberValue(row, "fkOwnerUserId"),
+      NextFollowUpDate: nullableDate(row, "NextFollowUpDate"),
+      FollowUpNote: stringValue(row, "FollowUpNote"),
+      Stage: stringValue(row, "Stage") as Enquiry["Stage"],
+      PrevStage: nullableString(row, "PrevStage") as Enquiry["PrevStage"],
+      LostReason: stringValue(row, "LostReason"),
+      LostNotes: stringValue(row, "LostNotes"),
+      HoldResumeDate: nullableDate(row, "HoldResumeDate"),
+      HoldNote: stringValue(row, "HoldNote"),
+      fkProjId: nullableNumber(row, "fkProjId"),
+      UnreadFlg: ynValue(row, "UnreadFlg"),
+      LastActivityDate: dateValue(row, "LastActivityDate"),
+      fkUserIDO: numberValue(row, "fkUserIDO"),
+      fkUserID: numberValue(row, "fkUserID"),
+      CreateDate: dateValue(row, "CreateDate"),
+      ModifiedDate: dateValue(row, "ModifiedDate"),
+    }));
+    interactions = interactionRows.recordset.map((row) => {
+      const attachmentRows = safeJsonArray(row["AttachmentsJson"]);
+      const attachments = attachmentRows.filter(
+        (entry): entry is EnquiryInteraction["Attachments"][number] =>
+          typeof entry === "object" &&
+          entry !== null &&
+          "FileId" in entry &&
+          typeof entry.FileId === "number" &&
+          "FileName" in entry &&
+          typeof entry.FileName === "string" &&
+          "FileSize" in entry &&
+          typeof entry.FileSize === "number" &&
+          "FileType" in entry &&
+          ["PDF", "Image", "Word", "Excel", "Other"].includes(
+            String(entry.FileType),
+          ) &&
+          (!("DataUrl" in entry) || typeof entry.DataUrl === "string"),
+      );
+      const interaction: EnquiryInteraction = {
+        InteractionId: numberValue(row, "InteractionId"),
+        fkEnquiryId: numberValue(row, "fkEnquiryId"),
+        Kind: stringValue(row, "Kind") as EnquiryInteraction["Kind"],
+        Direction: nullableString(row, "Direction") as EnquiryInteraction["Direction"],
+        Channel: nullableString(row, "Channel") as EnquiryInteraction["Channel"],
+        InteractionType: nullableString(row, "InteractionType") as EnquiryInteraction["InteractionType"],
+        Subject: stringValue(row, "Subject"),
+        Body: stringValue(row, "Body"),
+        fkUserId: numberValue(row, "fkUserId"),
+        InteractionDate: dateValue(row, "InteractionDate"),
+        DeliveryStatus: nullableString(row, "DeliveryStatus") as EnquiryInteraction["DeliveryStatus"],
+        fkQuoteId: nullableNumber(row, "fkQuoteId"),
+        fkCorrectsId: nullableNumber(row, "fkCorrectsId"),
+        CorrectedFlg: ynValue(row, "CorrectedFlg"),
+        Attachments: attachments,
+      };
+      const numericOptionalKeys = [
+        ["RateAsked", "RateAsked"],
+        ["RateOffered", "RateOffered"],
+        ["DiscReqAmt", "DiscReqAmt"],
+        ["DiscReqPct", "DiscReqPct"],
+        ["DiscApprAmt", "DiscApprAmt"],
+        ["DiscApprPct", "DiscApprPct"],
+        ["CallDurationMin", "CallDurationMin"],
+      ] as const;
+      for (const [sourceKey, targetKey] of numericOptionalKeys) {
+        const parsed = nullableNumber(row, sourceKey);
+        if (parsed !== null) {
+          (interaction as unknown as Record<string, unknown>)[targetKey] = parsed;
+        }
+      }
+      const reason = nullableString(row, "Reason");
+      const callOutcome = nullableString(row, "CallOutcome");
+      if (reason !== null) {
+        (interaction as unknown as Record<string, unknown>)["Reason"] = reason;
+      }
+      if (callOutcome !== null) {
+        (interaction as unknown as Record<string, unknown>)["CallOutcome"] = callOutcome;
+      }
+      const approvalStatus = nullableString(row, "NegApprovalStatus");
+      if (approvalStatus !== null) {
+        (interaction as unknown as Record<string, unknown>)["NegApprovalStatus"] =
+          approvalStatus;
+      }
+      return interaction;
+    });
+    const linesByQuote = new Map<number, Quote["Lines"]>();
+    for (const row of quoteLineRows.recordset) {
+      const quoteId = numberValue(row, "QuoteId");
+      const list = linesByQuote.get(quoteId) ?? [];
+      list.push({
+        QuoteDetId: numberValue(row, "QuoteDetId"),
+        AccServiceType: stringValue(row, "AccServiceType"),
+        EstHrs: numberValue(row, "EstHrs"),
+        EstMin: numberValue(row, "EstMin"),
+        Rate: numberValue(row, "Rate"),
+        Amount: numberValue(row, "Amount"),
+        AmountManualFlg: ynValue(row, "AmountManualFlg"),
+        JobLimit: numberValue(row, "JobLimit"),
+      });
+      linesByQuote.set(quoteId, list);
+    }
+    quotes = quoteRows.recordset.map((row) => {
+      const quoteId = numberValue(row, "QuoteId");
+      return {
+        QuoteId: quoteId,
+        fkEnquiryId: numberValue(row, "fkEnquiryId"),
+        QuoteNo: stringValue(row, "QuoteNo"),
+        VersionNo: numberValue(row, "VersionNo"),
+        QuoteDate: dateValue(row, "QuoteDate"),
+        ValidTill: dateValue(row, "ValidTill"),
+        QuoteStatus: stringValue(row, "QuoteStatus") as Quote["QuoteStatus"],
+        ApprovalStatus: stringValue(row, "ApprovalStatus") as Quote["ApprovalStatus"],
+        ScopeOfWork: stringValue(row, "ScopeOfWork"),
+        Terms: stringValue(row, "Terms"),
+        DiscountAmt: numberValue(row, "DiscountAmt"),
+        DiscountAdjustFlg: ynValue(row, "DiscountAdjustFlg"),
+        SubTotal: numberValue(row, "SubTotal"),
+        TotalAmt: numberValue(row, "TotalAmt"),
+        Lines: linesByQuote.get(quoteId) ?? [],
+        fkUserIDO: numberValue(row, "fkUserIDO"),
+        fkUserID: numberValue(row, "fkUserID"),
+        CreateDate: dateValue(row, "CreateDate"),
+        ModifiedDate: dateValue(row, "ModifiedDate"),
+      };
+    });
+    if (workspaceScope === "own") {
+      const ownEnquiryIds = new Set(
+        enquiries
+          .filter((enquiry) => enquiry.fkOwnerUserId === user.UserId)
+          .map((enquiry) => enquiry.EnquiryId),
+      );
+      enquiries = enquiries.filter((enquiry) => ownEnquiryIds.has(enquiry.EnquiryId));
+      interactions = interactions.filter((item) =>
+        ownEnquiryIds.has(item.fkEnquiryId),
+      );
+      quotes = quotes.filter((quote) => ownEnquiryIds.has(quote.fkEnquiryId));
+    }
+  }
+
+  return {
+    menus: [...menus.entries()]
+      .filter(([, scope]) => scope !== null)
+      .map(([menu]) => menu),
+    users,
+    customers,
+    contacts,
+    projects,
+    enquiries,
+    interactions,
+    quotes,
+    lookups: lookupCollections,
+    seq,
+  };
+}

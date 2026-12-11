@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation } from 'wouter';
-import { Briefcase, Building2, ChevronDown, Clapperboard, ContactRound, FilePlus2, FolderPlus, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, Search, Sun, UserPlus } from 'lucide-react';
+import { Briefcase, Building2, ChevronDown, Clapperboard, ContactRound, FilePlus2, FolderPlus, LogOut, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Sun, UserPlus, FileText, ListChecks } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -9,16 +9,16 @@ import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, C
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { UserAvatar, StageChip } from '@/components/common';
 import { NewEnquiryDialog } from '@/components/new-enquiry-dialog';
-import { useDb, useUi } from '@/mock/store';
-import { service, type UserRole } from '@/mock/data';
+import { useAuth, useDb, useUi } from '@/mock/store';
 
 const NAV = [
-  { href: '/', label: 'Workspace', icon: MessagesSquare, match: (p: string) => p === '/' },
-  { href: '/clients', label: 'Clients', icon: Building2, match: (p: string) => p.startsWith('/clients') },
-  { href: '/contacts', label: 'Contacts', icon: ContactRound, match: (p: string) => p.startsWith('/contacts') },
-  { href: '/projects', label: 'Projects', icon: Clapperboard, match: (p: string) => p.startsWith('/projects') },
+  { href: '/', label: 'Workspace', menu: 'workspace', icon: MessagesSquare, match: (p: string) => p === '/' },
+  { href: '/enquiries', label: 'Enquiries', menu: 'workspace', icon: ListChecks, match: (p: string) => p.startsWith('/enquiries') },
+  { href: '/quotes', label: 'Quotes', menu: 'workspace', icon: FileText, match: (p: string) => p.startsWith('/quotes') },
+  { href: '/clients', label: 'Clients', menu: 'clients', icon: Building2, match: (p: string) => p.startsWith('/clients') },
+  { href: '/contacts', label: 'Contacts', menu: 'contacts', icon: ContactRound, match: (p: string) => p.startsWith('/contacts') },
+  { href: '/projects', label: 'Projects', menu: 'projects', icon: Clapperboard, match: (p: string) => p.startsWith('/projects') },
 ];
-const ROLES: UserRole[] = ['Marketing Executive', 'Marketing Head', 'Admin'];
 
 export function useGuardedNavigate() {
   const [, navigate] = useLocation();
@@ -36,6 +36,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [loc] = useLocation();
   const db = useDb();
   const ui = useUi();
+  const auth = useAuth();
   const go = useGuardedNavigate();
   const [pending, setPending] = useState<null | (() => void)>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -69,7 +70,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </span>
         </button>
         <nav className="flex flex-col gap-1">
-          {NAV.map((n) => {
+          {NAV.filter((n) => db.menus.includes(n.menu)).map((n) => {
             const active = n.match(loc);
             return (
               <Tooltip key={n.href}>
@@ -95,16 +96,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           })}
         </nav>
         <div className="mt-auto hidden px-2 text-[10.5px] leading-snug text-muted-foreground xl:block">
-          Front desk for P.R.I.S.M. bookings. Demo data is stored in this browser.
-          <button
-            className="mt-2 flex items-center gap-1 font-semibold text-primary hover:underline"
-            onClick={() => {
-              service.reset();
-            }}
-            data-testid="button-reset-demo"
-          >
-            <RotateCcw className="h-3 w-3" /> Reset demo data
-          </button>
+          PRISM pre-booking workspace. Records are stored in the PRISM database.
         </div>
       </aside>
 
@@ -141,31 +133,21 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-48">
-                <DropdownMenuItem onClick={() => ui.setNewEnquiryOpen(true)} data-testid="menu-new-enquiry">
-                  <FilePlus2 className="mr-2 h-4 w-4" /> New Enquiry
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => nav('/clients/new')} data-testid="menu-new-client">
-                  <UserPlus className="mr-2 h-4 w-4" /> New Client
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => nav('/projects/new')} data-testid="menu-new-project">
-                  <FolderPlus className="mr-2 h-4 w-4" /> New Project
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button className="hidden h-9 items-center gap-1.5 rounded-lg border bg-background px-2.5 text-xs font-semibold lg:flex" data-testid="select-view-as">
-                  <span className="text-muted-foreground">View as:</span> {ui.role}
-                  <ChevronDown className="h-3.5 w-3.5 opacity-60" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuLabel className="text-xs">Demo role</DropdownMenuLabel>
-                {ROLES.map((r) => (
-                  <DropdownMenuItem key={r} onClick={() => ui.setRole(r)} data-testid={`menu-role-${r}`} className={cn(ui.role === r && 'font-semibold text-primary')}>
-                    {r}
+                {db.menus.includes('workspace') && (
+                  <DropdownMenuItem onClick={() => ui.setNewEnquiryOpen(true)} data-testid="menu-new-enquiry">
+                    <FilePlus2 className="mr-2 h-4 w-4" /> New Enquiry
                   </DropdownMenuItem>
-                ))}
+                )}
+                {db.menus.includes('clients') && (
+                  <DropdownMenuItem onClick={() => nav('/clients/new')} data-testid="menu-new-client">
+                    <UserPlus className="mr-2 h-4 w-4" /> New Client
+                  </DropdownMenuItem>
+                )}
+                {db.menus.includes('projects') && (
+                  <DropdownMenuItem onClick={() => nav('/projects/new')} data-testid="menu-new-project">
+                    <FolderPlus className="mr-2 h-4 w-4" /> New Project
+                  </DropdownMenuItem>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
             <Button variant="ghost" size="icon" className="h-9 w-9" onClick={() => ui.setDark(!ui.dark)} data-testid="button-theme">
@@ -174,22 +156,19 @@ export function AppShell({ children }: { children: ReactNode }) {
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button className="flex items-center gap-2 rounded-full border bg-background py-1 pl-1 pr-3" data-testid="chip-user">
-                  <UserAvatar userId={1} />
+                  <UserAvatar userId={auth.user?.UserId ?? 0} />
                   <span className="hidden text-left leading-tight sm:block">
-                    <span className="block text-xs font-bold">Shailesh Sharma</span>
+                    <span className="block text-xs font-bold">{auth.user?.UserName ?? auth.user?.UserLoginId}</span>
                     <span className="block text-[10px] text-muted-foreground">{ui.role}</span>
                   </span>
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
-                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Signed in as Shailesh Sharma (static demo user)</DropdownMenuLabel>
+                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Signed in as {auth.user?.UserName ?? auth.user?.UserLoginId}</DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                <DropdownMenuLabel className="text-xs">View as</DropdownMenuLabel>
-                {ROLES.map((r) => (
-                  <DropdownMenuItem key={r} onClick={() => ui.setRole(r)} className={cn(ui.role === r && 'font-semibold text-primary')}>
-                    {r}
-                  </DropdownMenuItem>
-                ))}
+                <DropdownMenuItem onClick={() => void auth.logout()} data-testid="button-sign-out">
+                  <LogOut className="mr-2 h-4 w-4" /> Sign out
+                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -199,7 +178,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         {/* Mobile bottom nav */}
         <nav className="fixed inset-x-0 bottom-0 z-40 flex h-14 border-t bg-card md:hidden">
-          {NAV.map((n) => (
+          {NAV.filter((n) => db.menus.includes(n.menu)).map((n) => (
             <button key={n.href} onClick={() => nav(n.href)} className={cn('flex flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold', n.match(loc) ? 'text-primary' : 'text-muted-foreground')}>
               <n.icon className="h-5 w-5" />
               {n.label}

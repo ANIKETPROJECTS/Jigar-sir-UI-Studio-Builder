@@ -3,13 +3,13 @@ import { AlarmClock, FileText, Handshake, MessageSquareQuote, Paperclip, Phone, 
 import { Button } from '@/components/ui/button';
 import { Chip, NativeSelect, inputCls } from '@/components/common';
 import { useDb } from '@/mock/store';
-import { CHANNELS, DISCOUNT_THRESHOLD_PCT, INTERACTION_TYPES, TEMPLATES, TEMPLATE_PLACEHOLDERS, service, type AttachmentFile, type Channel, type Direction, type InteractionType } from '@/mock/data';
+import { CHANNELS, DISCOUNT_THRESHOLD_PCT, INTERACTION_TYPES, TEMPLATES, TEMPLATE_PLACEHOLDERS, service, type AttachmentFile, type Channel, type Direction, type InteractionType } from '@/mock/live-data';
 import { fmtDateTime, fmtINR, fmtSize, fromLocalInput, toLocalInput } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
 import { ChannelIcon } from './timeline';
 import { FileIcon } from './cards';
-import { fileTypeOf, fillTemplate, moveStage, simulateDelivery, stageIdx, sys, templateCtx, useWs } from './helpers';
+import { fileTypeOf, fillTemplate, moveStage, runDbAction, simulateDelivery, stageIdx, sys, templateCtx, useWs } from './helpers';
 
 type Panel = null | 'note' | 'call' | 'message' | 'negotiation' | 'attach' | 'followup';
 const M2C: Direction = 'Marketing → Client';
@@ -98,10 +98,11 @@ export function Composer() {
     open(k.panel);
   };
 
-  const sendText = () => {
+  const sendText = async () => {
     const body = text.trim();
     if (!body) return;
-    const rec = service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'message', Direction: dir, Channel: channel, InteractionType: type, Body: body, Subject: '', DeliveryStatus: dir === M2C && channel !== 'Call' && channel !== 'Meeting' ? 'Queued' : null, fkQuoteId: null });
+    const rec = await runDbAction(() => service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'message', Direction: dir, Channel: channel, InteractionType: type, Body: body, Subject: '', DeliveryStatus: dir === M2C && channel !== 'Call' && channel !== 'Meeting' ? 'Queued' : null, fkQuoteId: null }), 'Message could not be saved');
+    if (!rec) return;
     if (rec.DeliveryStatus) simulateDelivery(rec.InteractionId, channel);
     if (e.Stage === 'New') moveStage(e, 'Contacted');
     setText('');
@@ -218,9 +219,10 @@ export function Composer() {
 function NotePanel({ onClose }: { onClose: () => void }) {
   const { enquiry: e } = useWs();
   const [t, setT] = useState('');
-  const save = () => {
+  const save = async () => {
     if (!t.trim()) return;
-    service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'note', Direction: null, Channel: null, InteractionType: null, Body: t.trim(), Subject: '', DeliveryStatus: null, fkQuoteId: null });
+    const saved = await runDbAction(() => service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'note', Direction: null, Channel: null, InteractionType: null, Body: t.trim(), Subject: '', DeliveryStatus: null, fkQuoteId: null }), 'Note could not be saved');
+    if (!saved) return;
     toast({ title: 'Internal note added' });
     onClose();
   };
@@ -234,9 +236,10 @@ function NotePanel({ onClose }: { onClose: () => void }) {
 function CallPanel({ onClose }: { onClose: () => void }) {
   const { enquiry: e } = useWs();
   const [f, setF] = useState({ ch: 'Call' as Channel, dir: M2C, dur: '10', outcome: 'Interested', type: 'Follow-up' as InteractionType, summary: '' });
-  const save = () => {
+  const save = async () => {
     if (!f.summary.trim()) return;
-    service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'call', Direction: f.dir, Channel: f.ch, InteractionType: f.type, Body: f.summary.trim(), CallDurationMin: Number(f.dur) || 0, CallOutcome: f.outcome, Subject: '', DeliveryStatus: null, fkQuoteId: null });
+    const saved = await runDbAction(() => service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'call', Direction: f.dir, Channel: f.ch, InteractionType: f.type, Body: f.summary.trim(), CallDurationMin: Number(f.dur) || 0, CallOutcome: f.outcome, Subject: '', DeliveryStatus: null, fkQuoteId: null }), 'Call could not be logged');
+    if (!saved) return;
     if (e.Stage === 'New') moveStage(e, 'Contacted');
     toast({ title: `${f.ch} logged` });
     onClose();
@@ -279,8 +282,9 @@ function MessagePanel({ onClose }: { onClose: () => void }) {
     setBody(fillTemplate(t.body, ctx));
     setSubject(fillTemplate(t.subject, ctx));
   }, [tpl]); // eslint-disable-line react-hooks/exhaustive-deps
-  const send = () => {
-    const rec = service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'message', Direction: M2C, Channel: ch, InteractionType: tpl as InteractionType, Body: body, Subject: ch === 'Email' ? subject : '', DeliveryStatus: 'Queued', fkQuoteId: latest?.QuoteId ?? null });
+  const send = async () => {
+    const rec = await runDbAction(() => service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'message', Direction: M2C, Channel: ch, InteractionType: tpl as InteractionType, Body: body, Subject: ch === 'Email' ? subject : '', DeliveryStatus: 'Queued', fkQuoteId: latest?.QuoteId ?? null }), 'Message could not be sent');
+    if (!rec) return;
     simulateDelivery(rec.InteractionId, ch);
     toast({ title: `Queued on ${ch}` });
     onClose();
@@ -324,13 +328,14 @@ function NegotiationPanel({ onClose }: { onClose: () => void }) {
   const pct = (amt: string) => (base ? ((Number(amt) / base) * 100).toFixed(1) : '');
   const amt = (p: string) => (base ? String(Math.round((Number(p) / 100) * base)) : '');
   const apprPctNum = Number(f.apprPct) || 0;
-  const save = () => {
+  const save = async () => {
     if (!asked && !offered && !f.reqAmt) return;
-    service.addInteraction({
+    const saved = await runDbAction(() => service.addInteraction({
       fkEnquiryId: e.EnquiryId, Kind: 'negotiation', Direction: f.dir, Channel: f.ch, InteractionType: 'Negotiation', Body: '', Subject: '', DeliveryStatus: null, fkQuoteId: latest?.QuoteId ?? null,
       RateAsked: asked, RateOffered: offered, DiscReqAmt: Number(f.reqAmt) || 0, DiscReqPct: Number(f.reqPct) || 0, DiscApprAmt: Number(f.apprAmt) || 0, DiscApprPct: apprPctNum, Reason: f.reason,
       NegApprovalStatus: apprPctNum > DISCOUNT_THRESHOLD_PCT ? 'Pending' : 'Not Required',
-    });
+    }), 'Negotiation could not be saved');
+    if (!saved) return;
     if (stageIdx(e.Stage) < stageIdx('Negotiation') || e.Stage === 'On Hold') moveStage(e, 'Negotiation');
     toast({ title: 'Negotiation logged' });
     onClose();
@@ -382,7 +387,8 @@ function AttachPanel({ onClose, initial }: { onClose: () => void; initial: File[
   const send = async () => {
     if (!files.length) return;
     const atts = await Promise.all(files.map(readFile));
-    const rec = service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'attachment', Direction: dir, Channel: 'WhatsApp', InteractionType: null, Body: caption.trim(), Attachments: atts, Subject: '', DeliveryStatus: dir === M2C ? 'Queued' : null, fkQuoteId: null });
+    const rec = await runDbAction(() => service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'attachment', Direction: dir, Channel: 'WhatsApp', InteractionType: null, Body: caption.trim(), Attachments: atts, Subject: '', DeliveryStatus: dir === M2C ? 'Queued' : null, fkQuoteId: null }), 'Attachment could not be saved');
+    if (!rec) return;
     if (rec.DeliveryStatus) simulateDelivery(rec.InteractionId, 'WhatsApp');
     toast({ title: `${atts.length} file(s) attached` });
     onClose();
@@ -433,10 +439,11 @@ function FollowUpPanel({ onClose }: { onClose: () => void }) {
     d.setHours(11, 0, 0, 0);
     setDt(toLocalInput(d.toISOString()));
   };
-  const save = () => {
+  const save = async () => {
     const iso = fromLocalInput(dt);
     if (!iso) return;
-    service.saveEnquiry({ ...e, NextFollowUpDate: iso, FollowUpNote: note });
+    const saved = await runDbAction(() => service.saveEnquiry({ ...e, NextFollowUpDate: iso, FollowUpNote: note }), 'Follow-up could not be saved');
+    if (!saved) return;
     sys(e.EnquiryId, `Follow-up set for ${fmtDateTime(iso)}${note ? `: ${note}` : ''}`);
     toast({ title: 'Follow-up set', description: fmtDateTime(iso) });
     onClose();

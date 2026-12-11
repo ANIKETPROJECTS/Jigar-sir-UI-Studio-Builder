@@ -7,12 +7,12 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { AuditFooter, Chip, EmptyState, FieldLabel, NativeSelect, TextField } from '@/components/common';
 import { useDb } from '@/mock/store';
-import { SOURCES, service, type AttachmentFile, type Enquiry, type Source } from '@/mock/data';
+import { SOURCES, service, type AttachmentFile, type Enquiry, type Source } from '@/mock/live-data';
 import { fmtDate, fmtINR, fmtSize, fromLocalInput, toLocalInput } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
 import { ApprovalBadge, FileIcon } from './cards';
-import { effectiveStatus, sys, useWs } from './helpers';
+import { effectiveStatus, runDbAction, sys, useWs } from './helpers';
 import { mktTone } from '@/pages/projects-list';
 
 export function RightPane() {
@@ -46,10 +46,11 @@ function DetailsTab() {
   const [f, setF] = useState(() => toForm(e));
   useEffect(() => setF(toForm(e)), [e.EnquiryId, e.ModifiedDate]); // eslint-disable-line react-hooks/exhaustive-deps
   const dirty = JSON.stringify(f) !== JSON.stringify(toForm(e));
-  const save = () => {
+  const save = async () => {
     if (!f.Requirement.trim()) return;
     const ownerChanged = Number(f.fkOwnerUserId) !== e.fkOwnerUserId;
-    service.saveEnquiry({ ...e, Source: f.Source as Source, Requirement: f.Requirement, ExpectedValue: Number(f.ExpectedValue) || 0, ExpectedStartDate: fromLocalInput(f.ExpectedStartDate), fkOwnerUserId: Number(f.fkOwnerUserId), NextFollowUpDate: fromLocalInput(f.NextFollowUpDate), fkContId: Number(f.fkContId) });
+    const saved = await runDbAction(() => service.saveEnquiry({ ...e, Source: f.Source as Source, Requirement: f.Requirement, ExpectedValue: Number(f.ExpectedValue) || 0, ExpectedStartDate: fromLocalInput(f.ExpectedStartDate), fkOwnerUserId: Number(f.fkOwnerUserId), NextFollowUpDate: fromLocalInput(f.NextFollowUpDate), fkContId: Number(f.fkContId) }), 'Enquiry could not be saved');
+    if (!saved) return;
     if (ownerChanged) sys(e.EnquiryId, `Owner changed to ${db.users.find((u) => u.UserId === Number(f.fkOwnerUserId))?.UserName}`);
     toast({ title: 'Enquiry saved' });
   };

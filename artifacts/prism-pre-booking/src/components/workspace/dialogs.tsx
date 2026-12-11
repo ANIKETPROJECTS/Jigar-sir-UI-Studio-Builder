@@ -4,11 +4,12 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from '@/components/ui/button';
 import { NativeSelect, inputCls } from '@/components/common';
 import { useDb } from '@/mock/store';
-import { service, type AttachmentFile, type EnquiryInteraction, type Quote } from '@/mock/data';
+import { service, type AttachmentFile, type EnquiryInteraction, type Quote } from '@/mock/live-data';
 import { fmtDate, fmtDateTime, fmtINR, fmtSize } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
 import { FileIcon, downloadFile } from './cards';
+import { runDbAction } from './helpers';
 
 function Delta({ a, b, money = true }: { a: number; b: number; money?: boolean }) {
   const d = b - a;
@@ -160,7 +161,7 @@ export function QuotePreviewDialog({ quote, onClose }: { quote: Quote | null; on
           </div>
           {quote.ScopeOfWork && <div className="mt-5"><div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Scope of work</div><p className="whitespace-pre-wrap">{quote.ScopeOfWork}</p></div>}
           {quote.Terms && <div className="mt-3"><div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Terms</div><p className="whitespace-pre-wrap">{quote.Terms}</p></div>}
-          <div className="mt-6 text-[11px] text-slate-500">Shailesh Sharma · Marketing, PRISM Studios</div>
+          <div className="mt-6 text-[11px] text-slate-500">{db.users.find((user) => user.UserId === quote.fkUserIDO)?.UserName ?? 'PRISM Studios'} · Marketing, PRISM Studios</div>
         </div>
         <DialogFooter>
           <Button variant="outline" className="gap-1.5" onClick={() => toast({ title: 'PDF generation is simulated', description: 'Connect the document service to export real PDFs.' })} data-testid="button-download-pdf"><Download className="h-4 w-4" /> Download</Button>
@@ -202,11 +203,12 @@ export function CorrectionDialog({ entry, onClose }: { entry: EnquiryInteraction
   const [t, setT] = useState('');
   useEffect(() => setT(entry?.Body ?? ''), [entry]);
   if (!entry) return null;
-  const save = () => {
+  const save = async () => {
     if (!t.trim()) return;
-    service.addInteraction({
+    const saved = await runDbAction(() => service.addInteraction({
       fkEnquiryId: entry.fkEnquiryId, Kind: entry.Kind === 'note' ? 'note' : 'message', Direction: entry.Direction, Channel: entry.Channel, InteractionType: entry.InteractionType, Body: t.trim(), Subject: '', DeliveryStatus: null, fkQuoteId: entry.fkQuoteId, fkCorrectsId: entry.InteractionId,
-    });
+    }), 'Correction could not be saved');
+    if (!saved) return;
     toast({ title: 'Correction added', description: 'Original entry kept and tagged Corrected.' });
     onClose();
   };

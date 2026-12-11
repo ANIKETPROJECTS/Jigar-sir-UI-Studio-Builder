@@ -4,13 +4,13 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Button } from '@/components/ui/button';
 import { Chip, EditableList, YNToggle, inputCls } from '@/components/common';
 import { useDb } from '@/mock/store';
-import { DISCOUNT_THRESHOLD_PCT, TEMPLATES, calcLineAmount, quoteTotals, service, type Channel, type Enquiry, type Quote, type QuoteDet } from '@/mock/data';
+import { DISCOUNT_THRESHOLD_PCT, TEMPLATES, calcLineAmount, quoteTotals, service, type Channel, type Enquiry, type Quote, type QuoteDet } from '@/mock/live-data';
 import { fmtINR, fromLocalInput, toLocalInput } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
 import { ApprovalBadge } from './cards';
 import { ChannelIcon } from './timeline';
-import { approvalFor, fillTemplate, sendQuote, sys, templateCtx, type QuoteMode } from './helpers';
+import { approvalFor, fillTemplate, runDbAction, sendQuote, sys, templateCtx, type QuoteMode } from './helpers';
 
 const addDays = (d: number) => new Date(Date.now() + d * 86400000).toISOString();
 let tmp = -1;
@@ -88,42 +88,47 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
   const prevLine = (l: QuoteDet) => prev?.Lines.find((p) => p.AccServiceType === l.AccServiceType);
   const valid = q.Lines.length > 0 && q.Lines.every((l) => l.AccServiceType.trim()) && totals.SubTotal > 0;
 
-  const persist = (): Quote | null => {
+  const persist = async (): Promise<Quote | null> => {
     if (!valid) {
       toast({ title: 'Add at least one line with an amount', variant: 'destructive' });
       return null;
     }
     const isNewVersion = !q.QuoteId;
     const rec: Quote = { ...q, SubTotal: totals.SubTotal, TotalAmt: totals.TotalAmt, ApprovalStatus: approvalFor(totals.pct, q.QuoteId ? db.quotes.find((x) => x.QuoteId === q.QuoteId) : undefined, q.DiscountAmt) };
-    const saved = service.saveQuote(rec);
-    q.Lines.forEach((l) => service.addLookup('AccServiceType', l.AccServiceType));
+    const saved = await runDbAction(() => service.saveQuote(rec), 'Quote could not be saved');
+    if (!saved) return null;
     if (isNewVersion) {
       if (prev && saved.VersionNo > 1) {
-        service.getQuotes(enquiry.EnquiryId)
+        for (const oldQuote of service.getQuotes(enquiry.EnquiryId)
           .filter((x) => x.QuoteNo === saved.QuoteNo && x.VersionNo < saved.VersionNo && !['Revised', 'Accepted', 'Rejected'].includes(x.QuoteStatus))
-          .forEach((x) => {
-            service.saveQuote({ ...x, QuoteStatus: 'Revised' });
-            sys(enquiry.EnquiryId, `${x.QuoteNo} V${x.VersionNo} marked Revised`);
-          });
+        ) {
+          const revised = await runDbAction(() => service.saveQuote({ ...oldQuote, QuoteStatus: 'Revised' }), 'Previous quote version could not be updated');
+          if (!revised) break;
+          await sys(enquiry.EnquiryId, `${oldQuote.QuoteNo} V${oldQuote.VersionNo} marked Revised`);
+        }
       }
-      service.addInteraction({ fkEnquiryId: enquiry.EnquiryId, Kind: 'quote', Direction: 'Marketing → Client', Channel: null, InteractionType: saved.VersionNo > 1 ? 'Revised Quote' : 'Quote Sent', Body: '', Subject: '', DeliveryStatus: null, fkQuoteId: saved.QuoteId });
+      await runDbAction(
+        () => service.addInteraction({ fkEnquiryId: enquiry.EnquiryId, Kind: 'quote', Direction: 'Marketing → Client', Channel: null, InteractionType: saved.VersionNo > 1 ? 'Revised Quote' : 'Quote Sent', Body: '', Subject: '', DeliveryStatus: null, fkQuoteId: saved.QuoteId }),
+        'Quote activity could not be saved',
+      );
     }
     if (saved.ApprovalStatus === 'Pending' && rec.ApprovalStatus !== db.quotes.find((x) => x.QuoteId === q.QuoteId)?.ApprovalStatus) sys(enquiry.EnquiryId, `Discount ${totals.pct.toFixed(1)}% on ${saved.QuoteNo} V${saved.VersionNo} needs approval`);
     setQ(saved);
     return saved;
   };
-  const saveDraft = () => {
-    const s = persist();
+  const saveDraft = async () => {
+    const s = await persist();
     if (s) {
       toast({ title: 'Draft saved', description: `${s.QuoteNo} V${s.VersionNo}` });
       onClose();
     }
   };
-  const send = () => {
-    const s = persist();
+  const send = async () => {
+    const s = await persist();
     if (!s) return;
     const cur = service.getEnquiries().find((x) => x.EnquiryId === enquiry.EnquiryId) ?? enquiry;
-    sendQuote(s, cur, ch, msg, subject);
+    const sent = await sendQuote(s, cur, ch, msg, subject);
+    if (!sent) return;
     toast({ title: `Quote sent on ${ch}`, description: `${s.QuoteNo} V${s.VersionNo} · ${fmtINR(s.TotalAmt)}` });
     onClose();
   };

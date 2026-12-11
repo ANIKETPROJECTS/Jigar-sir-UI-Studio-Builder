@@ -1,0 +1,1239 @@
+import sql, { type Transaction } from "mssql";
+import type {
+  ClientInput,
+  EnquiryInput,
+  InteractionInput,
+  PrismCommandInput,
+  ProjectInput,
+  QuoteInput,
+} from "@workspace/api-zod";
+import {
+  ApiError,
+  assertPrbSchema,
+  insertPrbAudit,
+  nextPrbId,
+  requirePrismPool,
+} from "./prism-database";
+import type { AuthUser } from "@workspace/api-zod";
+
+type SqlRow = Record<string, unknown>;
+
+function setLegacyCustomerFields(
+  request: sql.Request,
+  value: ClientInput,
+  actorId: number,
+): sql.Request {
+  return request
+    .input("CustName", sql.VarChar(50), value.CustName.trim())
+    .input("CustAlias", sql.VarChar(15), value.CustAlias.trim())
+    .input("PanNum", sql.VarChar(20), value.PanNum.trim())
+    .input("GstNum", sql.VarChar(20), value.GstNum.trim())
+    .input("CustAddress", sql.VarChar(250), value.CustAddress.trim())
+    .input("CustTele", sql.VarChar(30), value.CustTele.trim())
+    .input("CustMail", sql.VarChar(35), value.CustMail.trim())
+    .input("ContactPerson", sql.VarChar(30), value.ContactPerson.trim())
+    .input("Mobile", sql.VarChar(20), value.Mobile.trim())
+    .input("Notes", sql.VarChar(500), value.Notes.trim())
+    .input("Active", sql.VarChar(2), value.Active)
+    .input("UserId", sql.BigInt, actorId)
+    .input("Now", sql.DateTime, new Date());
+}
+
+function setLegacyContactFields(
+  request: sql.Request,
+  value: ClientInput["contacts"][number],
+  actorId: number,
+): sql.Request {
+  return request
+    .input("ContType", sql.VarChar(15), value.ContType.trim())
+    .input("ContPerson", sql.VarChar(30), value.ContPerson.trim())
+    .input("ContAddress", sql.VarChar(250), value.ContAddress.trim())
+    .input("ContMobile1", sql.VarChar(30), value.ContMobile1.trim())
+    .input("ContMobile2", sql.VarChar(30), value.ContMobile2.trim())
+    .input("ContTele1", sql.VarChar(30), value.ContTele1.trim())
+    .input("ContTele2", sql.VarChar(30), value.ContTele2.trim())
+    .input("ContMail1", sql.VarChar(35), value.ContMail1.trim())
+    .input("ContMail2", sql.VarChar(35), value.ContMail2.trim())
+    .input("Notes", sql.VarChar(500), value.Notes.trim())
+    .input("Active", sql.VarChar(2), value.Active)
+    .input("UserId", sql.BigInt, actorId)
+    .input("Now", sql.DateTime, new Date());
+}
+
+async function nextLegacyId(
+  transaction: Transaction,
+  serialKey: string,
+): Promise<number> {
+  const result = await transaction
+    .request()
+    .input("SerialKey", sql.VarChar(100), serialKey)
+    .query<{ LastId: number | string }>(`
+      UPDATE [dbo].[IdSerial] WITH (UPDLOCK, ROWLOCK)
+      SET [LastId] = [LastId] + 1
+      OUTPUT INSERTED.[LastId]
+      WHERE [pkSerialId] = @SerialKey
+    `);
+  const id = result.recordset[0]?.LastId;
+  if (id === undefined) {
+    throw new ApiError(503, `The Prism ID serial "${serialKey}" is unavailable.`);
+  }
+  return Number(id);
+}
+
+async function saveClient(
+  transaction: Transaction,
+  actorId: number,
+  input: ClientInput,
+): Promise<number> {
+  if (input.contacts.filter((contact) => contact.DefaultFlg === "Y").length > 1) {
+    throw new ApiError(400, "Choose no more than one default contact.");
+  }
+
+  const isNew = input.CustId <= 0;
+  const customerId = isNew
+    ? await nextLegacyId(transaction, "MCUSTOMER!PKCUSTID")
+    : input.CustId;
+  const current = await transaction
+    .request()
+    .input("CustId", sql.BigInt, customerId)
+    .query<{ CustId: number }>(`
+      SELECT [pkCustID] AS [CustId]
+      FROM [dbo].[mCustomer] WITH (UPDLOCK, HOLDLOCK)
+      WHERE [pkCustID] = @CustId
+    `);
+
+  if (isNew && current.recordset.length > 0) {
+    throw new ApiError(409, "The generated Prism customer ID is already in use.");
+  }
+  if (!isNew && current.recordset.length === 0) {
+    throw new ApiError(404, "The requested client no longer exists.");
+  }
+
+  const customerRequest = setLegacyCustomerFields(
+    transaction.request().input("CustId", sql.BigInt, customerId),
+    input,
+    actorId,
+  );
+  if (isNew) {
+    await customerRequest.query(`
+      INSERT INTO [dbo].[mCustomer]
+        ([pkCustID], [CustName], [CustAlias], [PanNum], [GstNum], [CustAddress],
+         [CustTele], [CustMail], [ContactPerson], [Mobile], [Notes], [Active],
+         [fkUserIDO], [fkUserID], [CreateDate], [ModifiedDate])
+      VALUES
+        (@CustId, @CustName, @CustAlias, @PanNum, @GstNum, @CustAddress,
+         @CustTele, @CustMail, @ContactPerson, @Mobile, @Notes, @Active,
+         @UserId, @UserId, @Now, @Now)
+    `);
+  } else {
+    await customerRequest.query(`
+      UPDATE [dbo].[mCustomer]
+      SET [CustName] = @CustName, [CustAlias] = @CustAlias, [PanNum] = @PanNum,
+          [GstNum] = @GstNum, [CustAddress] = @CustAddress, [CustTele] = @CustTele,
+          [CustMail] = @CustMail, [ContactPerson] = @ContactPerson, [Mobile] = @Mobile,
+          [Notes] = @Notes, [Active] = @Active, [fkUserID] = @UserId, [ModifiedDate] = @Now
+      WHERE [pkCustID] = @CustId
+    `);
+  }
+
+  const associationResult = await transaction
+    .request()
+    .input("CustId", sql.BigInt, customerId)
+    .query<{ fkContId: number; cpkSrno: number }>(`
+      SELECT [fkContId], [cpkSrno]
+      FROM [dbo].[mCustomer_Contact] WITH (UPDLOCK, HOLDLOCK)
+      WHERE [cpkCustId] = @CustId
+    `);
+  const existingByContact = new Map(
+    associationResult.recordset.map((row) => [
+      Number(row.fkContId),
+      Number(row.cpkSrno),
+    ]),
+  );
+  let nextContactSequence = associationResult.recordset.reduce(
+    (maximum, row) => Math.max(maximum, Number(row.cpkSrno) || 0),
+    0,
+  );
+  const retainedContactIds = new Set<number>();
+  const resolvedContactIds: number[] = [];
+
+  for (const contact of input.contacts) {
+    await addLookup(transaction, actorId, "ContType", contact.ContType);
+    const isNewContact = contact.ContId <= 0;
+    const contactId = isNewContact
+      ? await nextLegacyId(transaction, "MCONTACT!PKCONTID")
+      : contact.ContId;
+    if (retainedContactIds.has(contactId)) {
+      throw new ApiError(400, "A contact cannot appear more than once on a client.");
+    }
+    retainedContactIds.add(contactId);
+    resolvedContactIds.push(contactId);
+    const contactCurrent = await transaction
+      .request()
+      .input("ContId", sql.BigInt, contactId)
+      .query<{ ContId: number }>(`
+        SELECT [pkContID] AS [ContId]
+        FROM [dbo].[mContact] WITH (UPDLOCK, HOLDLOCK)
+        WHERE [pkContID] = @ContId
+      `);
+
+    if (isNewContact && contactCurrent.recordset.length > 0) {
+      throw new ApiError(409, "The generated Prism contact ID is already in use.");
+    }
+    if (!isNewContact && contactCurrent.recordset.length === 0) {
+      throw new ApiError(404, "A selected contact no longer exists.");
+    }
+
+    const contactRequest = setLegacyContactFields(
+      transaction.request().input("ContId", sql.BigInt, contactId),
+      contact,
+      actorId,
+    );
+    if (isNewContact) {
+      await contactRequest.query(`
+        INSERT INTO [dbo].[mContact]
+          ([pkContID], [ContType], [ContPerson], [ContAddress], [ContMobile1],
+           [ContMobile2], [ContTele1], [ContTele2], [ContMail1], [ContMail2],
+           [Notes], [Active], [fkUserIDO], [fkUserID], [CreateDate], [ModifiedDate])
+        VALUES
+          (@ContId, @ContType, @ContPerson, @ContAddress, @ContMobile1,
+           @ContMobile2, @ContTele1, @ContTele2, @ContMail1, @ContMail2,
+           @Notes, @Active, @UserId, @UserId, @Now, @Now)
+      `);
+    } else {
+      await contactRequest.query(`
+        UPDATE [dbo].[mContact]
+        SET [ContType] = @ContType, [ContPerson] = @ContPerson,
+            [ContAddress] = @ContAddress, [ContMobile1] = @ContMobile1,
+            [ContMobile2] = @ContMobile2, [ContTele1] = @ContTele1,
+            [ContTele2] = @ContTele2, [ContMail1] = @ContMail1,
+            [ContMail2] = @ContMail2, [Notes] = @Notes, [Active] = @Active,
+            [fkUserID] = @UserId, [ModifiedDate] = @Now
+        WHERE [pkContID] = @ContId
+      `);
+    }
+
+    const linkedSequence = existingByContact.get(contactId);
+    if (linkedSequence === undefined) {
+      nextContactSequence += 1;
+      await transaction
+        .request()
+        .input("CustId", sql.BigInt, customerId)
+        .input("Sequence", sql.Int, nextContactSequence)
+        .input("ContId", sql.BigInt, contactId)
+        .input("DefaultFlg", sql.VarChar(2), contact.DefaultFlg)
+        .input("UserId", sql.BigInt, actorId)
+        .input("Now", sql.DateTime, new Date())
+        .query(`
+          INSERT INTO [dbo].[mCustomer_Contact]
+            ([cpkCustId], [cpkSrno], [fkContId], [DefaultFlg],
+             [fkUserIDO], [fkUserID], [CreateDate], [ModifiedDate])
+          VALUES
+            (@CustId, @Sequence, @ContId, @DefaultFlg, @UserId, @UserId, @Now, @Now)
+        `);
+    } else {
+      await transaction
+        .request()
+        .input("CustId", sql.BigInt, customerId)
+        .input("ContId", sql.BigInt, contactId)
+        .input("DefaultFlg", sql.VarChar(2), contact.DefaultFlg)
+        .input("UserId", sql.BigInt, actorId)
+        .input("Now", sql.DateTime, new Date())
+        .query(`
+          UPDATE [dbo].[mCustomer_Contact]
+          SET [DefaultFlg] = @DefaultFlg, [fkUserID] = @UserId, [ModifiedDate] = @Now
+          WHERE [cpkCustId] = @CustId AND [fkContId] = @ContId
+        `);
+    }
+  }
+
+  for (const currentContactId of existingByContact.keys()) {
+    if (retainedContactIds.has(currentContactId)) continue;
+    await transaction
+      .request()
+      .input("CustId", sql.BigInt, customerId)
+      .input("ContId", sql.BigInt, currentContactId)
+      .query(`
+        DELETE FROM [dbo].[mCustomer_Contact]
+        WHERE [cpkCustId] = @CustId AND [fkContId] = @ContId
+      `);
+  }
+
+  const defaultIndex = input.contacts.findIndex(
+    (contact) => contact.DefaultFlg === "Y",
+  );
+  const defaultId = defaultIndex >= 0 ? resolvedContactIds[defaultIndex] : null;
+  if (defaultId !== null && defaultId !== undefined) {
+    await transaction
+      .request()
+      .input("CustId", sql.BigInt, customerId)
+      .input("ContId", sql.BigInt, defaultId)
+      .input("Now", sql.DateTime, new Date())
+      .query(`
+        UPDATE [dbo].[mCustomer_Contact]
+        SET [DefaultFlg] = CASE WHEN [fkContId] = @ContId THEN 'Y' ELSE 'N' END,
+            [ModifiedDate] = @Now
+        WHERE [cpkCustId] = @CustId
+      `);
+  }
+
+  await insertPrbAudit(transaction, {
+    userId: actorId,
+    tableName: "dbo.mCustomer",
+    recordId: String(customerId),
+    action: isNew ? "INSERT" : "UPDATE",
+    newValue: JSON.stringify({ changedFields: ["customer", "contacts"] }),
+  });
+  return customerId;
+}
+
+async function saveProject(
+  transaction: Transaction,
+  actorId: number,
+  input: ProjectInput,
+): Promise<number> {
+  await addLookup(transaction, actorId, "ProjType", input.ProjType);
+  for (const estimate of input.Estimates) {
+    await addLookup(transaction, actorId, "AccServiceType", estimate.AccServiceType);
+  }
+  for (const role of input.Roles) {
+    await addLookup(transaction, actorId, "RoleCode", role.RoleCode);
+  }
+  const isNew = input.ProjId <= 0;
+  const projectId = isNew
+    ? await nextLegacyId(transaction, "MPROJECT!PKPROJECTID")
+    : input.ProjId;
+  const customerResult = await transaction
+    .request()
+    .input("CustId", sql.BigInt, input.fkCustId)
+    .query<{ CustId: number }>(`
+      SELECT [pkCustID] AS [CustId]
+      FROM [dbo].[mCustomer] WITH (UPDLOCK, HOLDLOCK)
+      WHERE [pkCustID] = @CustId
+    `);
+  if (customerResult.recordset.length === 0) {
+    throw new ApiError(400, "Select an existing client for the project.");
+  }
+
+  const statusResult = await transaction
+    .request()
+    .input("MktStatus", sql.NVarChar(40), input.MktStatus)
+    .query<{ fkProjStatusId: number | string | null }>(`
+      SELECT [fkProjStatusId]
+      FROM [mkt].[PRB_StatusMap] WITH (UPDLOCK, HOLDLOCK)
+      WHERE [ClientCode] = N'DEFAULT' AND [MktStatus] = @MktStatus AND [Active] = 'Y'
+    `);
+  const legacyStatusId = statusResult.recordset[0]?.fkProjStatusId;
+  if (legacyStatusId === null || legacyStatusId === undefined) {
+    throw new ApiError(400, "The selected project status has no desktop mapping.");
+  }
+
+  const current = await transaction
+    .request()
+    .input("ProjId", sql.BigInt, projectId)
+    .query<{ ProjId: number }>(`
+      SELECT [pkProjId] AS [ProjId]
+      FROM [dbo].[mProject] WITH (UPDLOCK, HOLDLOCK)
+      WHERE [pkProjId] = @ProjId
+    `);
+  if (isNew && current.recordset.length > 0) {
+    throw new ApiError(409, "The generated Prism project ID is already in use.");
+  }
+  if (!isNew && current.recordset.length === 0) {
+    throw new ApiError(404, "The requested project no longer exists.");
+  }
+
+  const now = new Date();
+  const legacyRequest = transaction
+    .request()
+    .input("ProjId", sql.BigInt, projectId)
+    .input("CustId", sql.BigInt, input.fkCustId)
+    .input("ContId", sql.BigInt, input.fkContId)
+    .input("ProjName", sql.VarChar(30), input.ProjName.trim())
+    .input("ProjAlias", sql.VarChar(15), input.ProjAlias.trim())
+    .input("ProjType", sql.VarChar(10), input.ProjType.trim())
+    .input("DealHrs", sql.Int, input.DealHrs)
+    .input("DealMin", sql.Int, input.DealMin)
+    .input("Notes", sql.VarChar(500), input.Notes.trim())
+    .input("Active", sql.VarChar(2), input.Active)
+    .input("StatusId", sql.BigInt, Number(legacyStatusId))
+    .input("UserId", sql.BigInt, actorId)
+    .input("Now", sql.DateTime, now);
+
+  if (isNew) {
+    await legacyRequest.query(`
+      INSERT INTO [dbo].[mProject]
+        ([pkProjId], [fkCustId], [fkContId], [ProjName], [ProjAlias], [ProjType],
+         [DealHrs], [DealMin], [Notes], [Active], [fkUserIDO], [fkUserID],
+         [CreateDate], [ModifiedDate], [fkProjStatusId])
+      VALUES
+        (@ProjId, @CustId, @ContId, @ProjName, @ProjAlias, @ProjType,
+         @DealHrs, @DealMin, @Notes, @Active, @UserId, @UserId,
+         @Now, @Now, @StatusId)
+    `);
+  } else {
+    await legacyRequest.query(`
+      UPDATE [dbo].[mProject]
+      SET [fkCustId] = @CustId, [fkContId] = @ContId, [ProjName] = @ProjName,
+          [ProjAlias] = @ProjAlias, [ProjType] = @ProjType, [DealHrs] = @DealHrs,
+          [DealMin] = @DealMin, [Notes] = @Notes, [Active] = @Active,
+          [fkUserID] = @UserId, [ModifiedDate] = @Now, [fkProjStatusId] = @StatusId
+      WHERE [pkProjId] = @ProjId
+    `);
+  }
+
+  const extensionExists = await transaction
+    .request()
+    .input("ProjId", sql.BigInt, projectId)
+    .query<{ ProjId: number }>(`
+      SELECT [fkProjId] AS [ProjId]
+      FROM [mkt].[PRB_ProjectMkt] WITH (UPDLOCK, HOLDLOCK)
+      WHERE [fkProjId] = @ProjId
+    `);
+  const extensionRequest = transaction
+    .request()
+    .input("ProjId", sql.BigInt, projectId)
+    .input("EnquiryId", sql.BigInt, input.fkEnquiryId)
+    .input("MktStatus", sql.NVarChar(40), input.MktStatus)
+    .input("FullProjName", sql.NVarChar(200), input.FullProjName.trim() || input.ProjName.trim())
+    .input("InChargeUserId", sql.BigInt, input.fkInChargeUserId)
+    .input("PackageFlg", sql.VarChar(2), input.PackageFlg)
+    .input("DiscountGiven", sql.Decimal(18, 2), input.DiscountGiven)
+    .input("DiscountToAdjust", sql.Decimal(18, 2), input.DiscountToAdjust)
+    .input("DiscountAdjusted", sql.Decimal(18, 2), input.DiscountAdjusted)
+    .input("Credits", sql.NVarChar(sql.MAX), input.Credits)
+    .input("UserId", sql.BigInt, actorId)
+    .input("Now", sql.DateTime2(3), now);
+  if (extensionExists.recordset.length === 0) {
+    await extensionRequest.query(`
+      INSERT INTO [mkt].[PRB_ProjectMkt]
+        ([fkProjId], [fkEnquiryId], [MktStatus], [FullProjName], [fkInChargeUserId],
+         [PackageFlg], [DiscountGiven], [DiscountToAdjust], [DiscountAdjusted], [Credits],
+         [fkUserIDO], [fkUserID], [CreateDate], [ModifiedDate])
+      VALUES
+        (@ProjId, @EnquiryId, @MktStatus, @FullProjName, @InChargeUserId,
+         @PackageFlg, @DiscountGiven, @DiscountToAdjust, @DiscountAdjusted, @Credits,
+         @UserId, @UserId, @Now, @Now)
+    `);
+  } else {
+    await extensionRequest.query(`
+      UPDATE [mkt].[PRB_ProjectMkt]
+      SET [fkEnquiryId] = @EnquiryId, [MktStatus] = @MktStatus,
+          [FullProjName] = @FullProjName, [fkInChargeUserId] = @InChargeUserId,
+          [PackageFlg] = @PackageFlg, [DiscountGiven] = @DiscountGiven,
+          [DiscountToAdjust] = @DiscountToAdjust, [DiscountAdjusted] = @DiscountAdjusted,
+          [Credits] = @Credits, [fkUserID] = @UserId, [ModifiedDate] = @Now
+      WHERE [fkProjId] = @ProjId
+    `);
+  }
+
+  for (const [tableName, rows] of [
+    ["PRB_ProjectEstimate", input.Estimates],
+    ["PRB_ProjectRole", input.Roles],
+    ["PRB_ProjectSocial", input.Links],
+  ] as const) {
+    await transaction
+      .request()
+      .input("ProjId", sql.BigInt, projectId)
+      .query(`DELETE FROM [mkt].[${tableName}] WHERE [fkProjId] = @ProjId`);
+    if (tableName === "PRB_ProjectEstimate") {
+      for (const [index, estimate] of input.Estimates.entries()) {
+        await transaction
+          .request()
+          .input("ProjId", sql.BigInt, projectId)
+          .input("Sequence", sql.Int, index + 1)
+          .input("ServiceType", sql.NVarChar(80), estimate.AccServiceType)
+          .input("Hours", sql.Decimal(10, 2), estimate.EstHrs)
+          .input("LimitValue", sql.Decimal(18, 2), estimate.LimitValue)
+          .input("PackageFlg", sql.VarChar(2), input.PackageFlg)
+          .input("AlertPct", sql.Decimal(5, 2), estimate.AlertPct)
+          .input("UserId", sql.BigInt, actorId)
+          .input("Now", sql.DateTime2(3), now)
+          .query(`
+            INSERT INTO [mkt].[PRB_ProjectEstimate]
+              ([fkProjId], [cpkSrno], [AccServiceType], [EstHrs], [LimitValue],
+               [PackageFlg], [AlertPct], [fkUserIDO], [fkUserID], [CreateDate], [ModifiedDate])
+            VALUES
+              (@ProjId, @Sequence, @ServiceType, @Hours, @LimitValue,
+               @PackageFlg, @AlertPct, @UserId, @UserId, @Now, @Now)
+          `);
+      }
+    } else if (tableName === "PRB_ProjectRole") {
+      for (const [index, role] of input.Roles.entries()) {
+        await transaction
+          .request()
+          .input("ProjId", sql.BigInt, projectId)
+          .input("Sequence", sql.Int, index + 1)
+          .input("RoleCode", sql.NVarChar(80), role.RoleCode)
+          .input("PersonName", sql.NVarChar(120), role.PersonName)
+          .input("ContId", sql.BigInt, role.fkContId > 0 ? role.fkContId : null)
+          .input("UserId", sql.BigInt, actorId)
+          .input("Now", sql.DateTime2(3), now)
+          .query(`
+            INSERT INTO [mkt].[PRB_ProjectRole]
+              ([fkProjId], [cpkSrno], [RoleCode], [PersonName], [fkContId],
+               [fkUserIDO], [fkUserID], [CreateDate], [ModifiedDate])
+            VALUES
+              (@ProjId, @Sequence, @RoleCode, @PersonName, @ContId,
+               @UserId, @UserId, @Now, @Now)
+          `);
+      }
+    } else {
+      for (const [index, link] of input.Links.entries()) {
+        await transaction
+          .request()
+          .input("ProjId", sql.BigInt, projectId)
+          .input("Sequence", sql.Int, index + 1)
+          .input("LinkType", sql.NVarChar(40), link.LinkType)
+          .input("Url", sql.NVarChar(2048), link.Url.trim())
+          .input("Notes", sql.NVarChar(1000), link.Notes.trim())
+          .input("UserId", sql.BigInt, actorId)
+          .input("Now", sql.DateTime2(3), now)
+          .query(`
+            INSERT INTO [mkt].[PRB_ProjectSocial]
+              ([fkProjId], [cpkSrno], [LinkType], [Url], [Notes],
+               [fkUserIDO], [fkUserID], [CreateDate], [ModifiedDate])
+            VALUES
+              (@ProjId, @Sequence, @LinkType, @Url, @Notes,
+               @UserId, @UserId, @Now, @Now)
+          `);
+      }
+    }
+  }
+
+  await insertPrbAudit(transaction, {
+    userId: actorId,
+    tableName: "dbo.mProject + mkt.PRB_ProjectMkt",
+    recordId: String(projectId),
+    action: isNew ? "INSERT" : "UPDATE",
+    newValue: JSON.stringify({
+      changedFields: ["project", "estimates", "roles", "socialLinks"],
+      MktStatus: input.MktStatus,
+    }),
+  });
+  return projectId;
+}
+
+async function nextBusinessNumber(
+  transaction: Transaction,
+  seriesCode: "ENQ" | "QUOTE",
+  actorId: number,
+): Promise<string> {
+  const fyResult = await transaction.request().query<{ FaYear: string }>(`
+    DECLARE @Year int = YEAR(GETDATE());
+    DECLARE @StartYear int = @Year - CASE WHEN MONTH(GETDATE()) < 4 THEN 1 ELSE 0 END;
+    SELECT CONCAT(
+      RIGHT(CONVERT(varchar(4), @StartYear), 2),
+      '-',
+      RIGHT(CONVERT(varchar(4), @StartYear + 1), 2)
+    ) AS [FaYear]
+  `);
+  const faYear = fyResult.recordset[0]?.FaYear;
+  if (!faYear) throw new ApiError(503, "The financial-year number series is unavailable.");
+
+  const format = seriesCode === "ENQ" ? "ENQ/{FY}/{0000}" : "QT/{FY}/{0000}";
+  await transaction
+    .request()
+    .input("SeriesCode", sql.NVarChar(40), seriesCode)
+    .input("FaYear", sql.NVarChar(12), faYear)
+    .input("FormatStr", sql.NVarChar(100), format)
+    .input("UserId", sql.BigInt, actorId)
+    .input("Now", sql.DateTime2(3), new Date())
+    .query(`
+      IF NOT EXISTS (
+        SELECT 1 FROM [mkt].[PRB_NumberSeries] WITH (UPDLOCK, HOLDLOCK)
+        WHERE [ClientCode] = N'DEFAULT'
+          AND [SeriesCode] = @SeriesCode AND [FaYear] = @FaYear
+      )
+      BEGIN
+        INSERT INTO [mkt].[PRB_NumberSeries]
+          ([ClientCode], [SeriesCode], [FaYear], [LastNo], [FormatStr],
+           [fkUserIDO], [fkUserID], [CreateDate], [ModifiedDate])
+        VALUES
+          (N'DEFAULT', @SeriesCode, @FaYear, 0, @FormatStr,
+           @UserId, @UserId, @Now, @Now)
+      END
+    `);
+  const result = await transaction
+    .request()
+    .input("SeriesCode", sql.NVarChar(40), seriesCode)
+    .input("FaYear", sql.NVarChar(12), faYear)
+    .input("UserId", sql.BigInt, actorId)
+    .query<{ LastNo: number | string; FormatStr: string }>(`
+      UPDATE [mkt].[PRB_NumberSeries] WITH (UPDLOCK, ROWLOCK)
+      SET [LastNo] = [LastNo] + 1, [ModifiedDate] = SYSUTCDATETIME(), [fkUserID] = @UserId
+      OUTPUT INSERTED.[LastNo], INSERTED.[FormatStr]
+      WHERE [ClientCode] = N'DEFAULT'
+        AND [SeriesCode] = @SeriesCode AND [FaYear] = @FaYear
+    `);
+  const row = result.recordset[0];
+  if (!row) throw new ApiError(503, `The ${seriesCode} number series could not be advanced.`);
+  const number = String(Number(row.LastNo));
+  return row.FormatStr.replace("{FY}", faYear).replace(/\{(0+)\}/g, (_match, zeros: string) =>
+    number.padStart(zeros.length, "0"),
+  );
+}
+
+async function saveEnquiry(
+  transaction: Transaction,
+  actorId: number,
+  input: EnquiryInput,
+): Promise<number> {
+  const customer = await transaction
+    .request()
+    .input("CustId", sql.BigInt, input.fkCustId)
+    .query<{ CustId: number }>(`
+      SELECT [pkCustID] AS [CustId]
+      FROM [dbo].[mCustomer] WITH (UPDLOCK, HOLDLOCK)
+      WHERE [pkCustID] = @CustId AND [Active] = 'Y'
+    `);
+  if (!customer.recordset[0]) {
+    throw new ApiError(400, "Select an active client for the enquiry.");
+  }
+  if (input.fkContId > 0) {
+    const contact = await transaction
+      .request()
+      .input("CustId", sql.BigInt, input.fkCustId)
+      .input("ContId", sql.BigInt, input.fkContId)
+      .query<{ ContactId: number }>(`
+        SELECT [fkContId] AS [ContactId]
+        FROM [dbo].[mCustomer_Contact]
+        WHERE [cpkCustId] = @CustId AND [fkContId] = @ContId
+      `);
+    if (!contact.recordset[0]) {
+      throw new ApiError(400, "The selected contact is not linked to this client.");
+    }
+  }
+  const owner = await transaction
+    .request()
+    .input("UserId", sql.BigInt, input.fkOwnerUserId)
+    .query<{ UserId: number }>(`
+      SELECT [pkUserId] AS [UserId]
+      FROM [dbo].[mUser]
+      WHERE [pkUserId] = @UserId AND [Active] = 'Y'
+    `);
+  if (!owner.recordset[0]) {
+    throw new ApiError(400, "Select an active PRISM user to own the enquiry.");
+  }
+
+  const isNew = input.EnquiryId <= 0;
+  const enquiryId = isNew ? await nextPrbId(transaction, "Enquiry") : input.EnquiryId;
+  const current = await transaction
+    .request()
+    .input("EnquiryId", sql.BigInt, enquiryId)
+    .query<{ EnqNo: string }>(`
+      SELECT [EnqNo]
+      FROM [mkt].[PRB_Enquiry] WITH (UPDLOCK, HOLDLOCK)
+      WHERE [pkEnquiryId] = @EnquiryId
+    `);
+  if (isNew && current.recordset.length > 0) {
+    throw new ApiError(409, "The generated PRB_ enquiry ID is already in use.");
+  }
+  if (!isNew && !current.recordset[0]) {
+    throw new ApiError(404, "The requested enquiry no longer exists.");
+  }
+  const enqNo = isNew
+    ? await nextBusinessNumber(transaction, "ENQ", actorId)
+    : current.recordset[0]!.EnqNo;
+  const now = new Date();
+  const outcome =
+    input.Stage === "Won" || input.Stage === "Lost" ? input.Stage : null;
+
+  const request = transaction
+    .request()
+    .input("EnquiryId", sql.BigInt, enquiryId)
+    .input("CustId", sql.BigInt, input.fkCustId)
+    .input("ContId", sql.BigInt, input.fkContId > 0 ? input.fkContId : null)
+    .input("EnqNo", sql.NVarChar(40), enqNo)
+    .input("EnqDate", sql.DateTime2(3), now)
+    .input("Source", sql.NVarChar(40), input.Source.trim())
+    .input("Requirement", sql.NVarChar(sql.MAX), input.Requirement.trim())
+    .input("ExpectedValue", sql.Decimal(18, 2), input.ExpectedValue)
+    .input("ExpectedStartDate", sql.Date, input.ExpectedStartDate)
+    .input("Stage", sql.NVarChar(40), input.Stage.trim())
+    .input("PrevStage", sql.NVarChar(40), input.PrevStage)
+    .input("OutcomeFlg", sql.NVarChar(12), outcome)
+    .input("OwnerUserId", sql.BigInt, input.fkOwnerUserId)
+    .input("NextFollowUpDate", sql.DateTime2(3), input.NextFollowUpDate)
+    .input("FollowUpNote", sql.NVarChar(2000), input.FollowUpNote.trim())
+    .input("LostReason", sql.NVarChar(100), input.LostReason.trim())
+    .input("LostNotes", sql.NVarChar(2000), input.LostNotes.trim())
+    .input("HoldResumeDate", sql.DateTime2(3), input.HoldResumeDate)
+    .input("HoldNote", sql.NVarChar(2000), input.HoldNote.trim())
+    .input("ProjectId", sql.BigInt, input.fkProjId)
+    .input("UnreadFlg", sql.VarChar(2), input.UnreadFlg)
+    .input("UserId", sql.BigInt, actorId)
+    .input("Now", sql.DateTime2(3), now);
+
+  if (isNew) {
+    await request.query(`
+      INSERT INTO [mkt].[PRB_Enquiry]
+        ([pkEnquiryId], [fkCustId], [fkContId], [EnqNo], [EnqDate], [Source],
+         [Requirement], [ExpectedValue], [ExpectedStartDate], [Stage], [PrevStage],
+         [OutcomeFlg], [fkOwnerUserId], [NextFollowUpDate], [FollowUpNote], [LostReason], [LostNotes],
+         [HoldResumeDate], [HoldNote], [fkProjId], [UnreadFlg], [LastActivityDate],
+         [fkUserIDO], [fkUserID], [CreateDate], [ModifiedDate])
+      VALUES
+        (@EnquiryId, @CustId, @ContId, @EnqNo, @EnqDate, @Source, @Requirement,
+         @ExpectedValue, @ExpectedStartDate, @Stage, @PrevStage, @OutcomeFlg, @OwnerUserId,
+         @NextFollowUpDate, @FollowUpNote, @LostReason, @LostNotes, @HoldResumeDate,
+         @HoldNote, @ProjectId, @UnreadFlg, @Now, @UserId, @UserId, @Now, @Now)
+    `);
+  } else {
+    await request.query(`
+      UPDATE [mkt].[PRB_Enquiry]
+      SET [fkCustId] = @CustId, [fkContId] = @ContId, [Source] = @Source,
+          [Requirement] = @Requirement, [ExpectedValue] = @ExpectedValue,
+          [ExpectedStartDate] = @ExpectedStartDate, [Stage] = @Stage,
+          [PrevStage] = @PrevStage, [OutcomeFlg] = @OutcomeFlg,
+          [fkOwnerUserId] = @OwnerUserId,
+          [NextFollowUpDate] = @NextFollowUpDate, [FollowUpNote] = @FollowUpNote,
+          [LostReason] = @LostReason, [LostNotes] = @LostNotes,
+          [HoldResumeDate] = @HoldResumeDate, [HoldNote] = @HoldNote,
+          [fkProjId] = @ProjectId, [UnreadFlg] = @UnreadFlg,
+          [LastActivityDate] = @Now, [fkUserID] = @UserId, [ModifiedDate] = @Now
+      WHERE [pkEnquiryId] = @EnquiryId
+    `);
+  }
+
+  await insertPrbAudit(transaction, {
+    userId: actorId,
+    tableName: "mkt.PRB_Enquiry",
+    recordId: String(enquiryId),
+    action: isNew ? "INSERT" : "UPDATE",
+    newValue: JSON.stringify({ changedFields: ["enquiry"] }),
+  });
+  if (isNew) {
+    await appendInteraction(transaction, actorId, {
+      fkEnquiryId: enquiryId,
+      Kind: "system",
+      Direction: null,
+      Channel: null,
+      InteractionType: null,
+      Subject: "Enquiry created",
+      Body: `Enquiry ${enqNo} created from ${input.Source.trim()}`,
+      Attachments: [],
+      DeliveryStatus: null,
+      fkQuoteId: null,
+      fkCorrectsId: null,
+      RateAsked: null,
+      RateOffered: null,
+      DiscReqAmt: null,
+      DiscReqPct: null,
+      DiscApprAmt: null,
+      DiscApprPct: null,
+      Reason: null,
+      NegApprovalStatus: null,
+      CallDurationMin: null,
+      CallOutcome: null,
+    });
+  }
+  return enquiryId;
+}
+
+async function appendInteraction(
+  transaction: Transaction,
+  actorId: number,
+  input: InteractionInput,
+): Promise<number> {
+  const parent = await transaction
+    .request()
+    .input("EnquiryId", sql.BigInt, input.fkEnquiryId)
+    .query<{ EnquiryId: number }>(`
+      SELECT [pkEnquiryId] AS [EnquiryId]
+      FROM [mkt].[PRB_Enquiry] WITH (UPDLOCK, HOLDLOCK)
+      WHERE [pkEnquiryId] = @EnquiryId
+    `);
+  if (!parent.recordset[0]) {
+    throw new ApiError(404, "The enquiry no longer exists.");
+  }
+
+  const attachmentJson = JSON.stringify(input.Attachments);
+  if (Buffer.byteLength(attachmentJson, "utf8") > 6 * 1024 * 1024) {
+    throw new ApiError(
+      413,
+      "These attachments are too large to store in PRISM. Use smaller files.",
+    );
+  }
+  const interactionId = await nextPrbId(transaction, "Interaction");
+  const sequenceResult = await transaction
+    .request()
+    .input("EnquiryId", sql.BigInt, input.fkEnquiryId)
+    .query<{ NextSequence: number }>(`
+      SELECT COALESCE(MAX([cpkSrno]), 0) + 1 AS [NextSequence]
+      FROM [mkt].[PRB_EnquiryInteraction] WITH (UPDLOCK, HOLDLOCK)
+      WHERE [fkEnquiryId] = @EnquiryId
+    `);
+  const sequence = Number(sequenceResult.recordset[0]?.NextSequence ?? 1);
+  const now = new Date();
+
+  await transaction
+    .request()
+    .input("InteractionId", sql.BigInt, interactionId)
+    .input("EnquiryId", sql.BigInt, input.fkEnquiryId)
+    .input("Sequence", sql.Int, sequence)
+    .input("Kind", sql.NVarChar(24), input.Kind)
+    .input("Direction", sql.NVarChar(32), input.Direction)
+    .input("Channel", sql.NVarChar(24), input.Channel)
+    .input("InteractionType", sql.NVarChar(40), input.InteractionType)
+    .input("Subject", sql.NVarChar(500), input.Subject.trim())
+    .input("Body", sql.NVarChar(sql.MAX), input.Body)
+    .input("AttachmentsJson", sql.NVarChar(sql.MAX), attachmentJson)
+    .input("UserId", sql.BigInt, actorId)
+    .input("Now", sql.DateTime2(3), now)
+    .input("DeliveryStatus", sql.NVarChar(24), input.DeliveryStatus)
+    .input("QuoteId", sql.BigInt, input.fkQuoteId)
+    .input("CorrectsId", sql.BigInt, input.fkCorrectsId)
+    .input("RateAsked", sql.Decimal(18, 2), input.RateAsked ?? null)
+    .input("RateOffered", sql.Decimal(18, 2), input.RateOffered ?? null)
+    .input("DiscReqAmt", sql.Decimal(18, 2), input.DiscReqAmt ?? null)
+    .input("DiscReqPct", sql.Decimal(9, 4), input.DiscReqPct ?? null)
+    .input("DiscApprAmt", sql.Decimal(18, 2), input.DiscApprAmt ?? null)
+    .input("DiscApprPct", sql.Decimal(9, 4), input.DiscApprPct ?? null)
+    .input("Reason", sql.NVarChar(2000), input.Reason ?? null)
+    .input("NegApprovalStatus", sql.NVarChar(24), input.NegApprovalStatus ?? null)
+    .input("CallDurationMin", sql.Int, input.CallDurationMin ?? null)
+    .input("CallOutcome", sql.NVarChar(100), input.CallOutcome ?? null)
+    .query(`
+      INSERT INTO [mkt].[PRB_EnquiryInteraction]
+        ([pkInteractionId], [fkEnquiryId], [cpkSrno], [Kind], [Direction], [Channel],
+         [InteractionType], [Subject], [Body], [AttachmentsJson], [fkUserId],
+         [InteractionDate], [DeliveryStatus], [fkQuoteId], [fkCorrectsId],
+         [CorrectedFlg], [RateAsked], [RateOffered], [DiscReqAmt], [DiscReqPct],
+         [DiscApprAmt], [DiscApprPct], [NegotiationReason], [NegApprovalStatus],
+         [CallDurationMin], [CallOutcome], [fkUserIDO], [fkUserID], [CreateDate], [ModifiedDate])
+      VALUES
+        (@InteractionId, @EnquiryId, @Sequence, @Kind, @Direction, @Channel,
+         @InteractionType, @Subject, @Body, @AttachmentsJson, @UserId, @Now,
+         @DeliveryStatus, @QuoteId, @CorrectsId, 'N', @RateAsked, @RateOffered,
+         @DiscReqAmt, @DiscReqPct, @DiscApprAmt, @DiscApprPct, @Reason,
+         @NegApprovalStatus, @CallDurationMin, @CallOutcome, @UserId, @UserId, @Now, @Now)
+    `);
+
+  await transaction
+    .request()
+    .input("EnquiryId", sql.BigInt, input.fkEnquiryId)
+    .input("UserId", sql.BigInt, actorId)
+    .input("Now", sql.DateTime2(3), now)
+    .query(`
+      UPDATE [mkt].[PRB_Enquiry]
+      SET [LastActivityDate] = @Now, [fkUserID] = @UserId, [ModifiedDate] = @Now
+      WHERE [pkEnquiryId] = @EnquiryId
+    `);
+
+  await insertPrbAudit(transaction, {
+    userId: actorId,
+    tableName: "mkt.PRB_EnquiryInteraction",
+    recordId: String(interactionId),
+    action: "INSERT",
+    newValue: JSON.stringify({
+      EnquiryId: input.fkEnquiryId,
+      Kind: input.Kind,
+      Channel: input.Channel,
+    }),
+  });
+  return interactionId;
+}
+
+async function updateInteractionStatus(
+  transaction: Transaction,
+  actorId: number,
+  interactionId: number,
+  field: "DeliveryStatus" | "NegApprovalStatus",
+  value: string,
+): Promise<number> {
+  const result = await transaction
+    .request()
+    .input("InteractionId", sql.BigInt, interactionId)
+    .query<{ EnquiryId: number; CurrentValue: string | null }>(`
+      SELECT [fkEnquiryId] AS [EnquiryId], [${field}] AS [CurrentValue]
+      FROM [mkt].[PRB_EnquiryInteraction] WITH (UPDLOCK, HOLDLOCK)
+      WHERE [pkInteractionId] = @InteractionId
+    `);
+  const row = result.recordset[0];
+  if (!row) throw new ApiError(404, "The interaction no longer exists.");
+  await transaction
+    .request()
+    .input("InteractionId", sql.BigInt, interactionId)
+    .input("Value", sql.NVarChar(24), value)
+    .input("UserId", sql.BigInt, actorId)
+    .input("Now", sql.DateTime2(3), new Date())
+    .query(`
+      UPDATE [mkt].[PRB_EnquiryInteraction]
+      SET [${field}] = @Value, [fkUserID] = @UserId, [ModifiedDate] = @Now
+      WHERE [pkInteractionId] = @InteractionId
+    `);
+  await insertPrbAudit(transaction, {
+    userId: actorId,
+    tableName: "mkt.PRB_EnquiryInteraction",
+    recordId: String(interactionId),
+    action: "UPDATE",
+    oldValue: JSON.stringify({ [field]: row.CurrentValue }),
+    newValue: JSON.stringify({ [field]: value }),
+  });
+  return Number(row.EnquiryId);
+}
+
+async function saveQuote(
+  transaction: Transaction,
+  actorId: number,
+  input: QuoteInput,
+): Promise<number> {
+  for (const line of input.Lines) {
+    await addLookup(transaction, actorId, "AccServiceType", line.AccServiceType);
+  }
+  const enquiry = await transaction
+    .request()
+    .input("EnquiryId", sql.BigInt, input.fkEnquiryId)
+    .query<{ EnquiryId: number }>(`
+      SELECT [pkEnquiryId] AS [EnquiryId]
+      FROM [mkt].[PRB_Enquiry] WITH (UPDLOCK, HOLDLOCK)
+      WHERE [pkEnquiryId] = @EnquiryId
+    `);
+  if (!enquiry.recordset[0]) throw new ApiError(404, "The enquiry no longer exists.");
+
+  const existingResult =
+    input.QuoteId > 0
+      ? await transaction
+          .request()
+          .input("QuoteId", sql.BigInt, input.QuoteId)
+          .query<SqlRow>(`
+            SELECT [pkQuoteId] AS [QuoteId], [fkEnquiryId], [QuoteNo], [VersionNo],
+                   [QuoteDate], [ValidTill], [QuoteStatus], [ApprovalStatus],
+                   [ScopeOfWork], [Terms], [DiscountAmt], [DiscountAdjustFlg],
+                   [SubTotal], [TotalAmt]
+            FROM [mkt].[PRB_QuoteMain] WITH (UPDLOCK, HOLDLOCK)
+            WHERE [pkQuoteId] = @QuoteId
+          `)
+      : { recordset: [] as SqlRow[] };
+  let existing = existingResult.recordset[0];
+  if (input.QuoteId > 0 && !existing) {
+    throw new ApiError(404, "The requested quote no longer exists.");
+  }
+
+  if (!existing && input.QuoteNo.trim()) {
+    const latest = await transaction
+      .request()
+      .input("EnquiryId", sql.BigInt, input.fkEnquiryId)
+      .input("QuoteNo", sql.NVarChar(40), input.QuoteNo.trim())
+      .query<SqlRow>(`
+        SELECT TOP (1) [pkQuoteId] AS [QuoteId], [fkEnquiryId], [QuoteNo], [VersionNo],
+               [QuoteDate], [ValidTill], [QuoteStatus], [ApprovalStatus],
+               [ScopeOfWork], [Terms], [DiscountAmt], [DiscountAdjustFlg],
+               [SubTotal], [TotalAmt]
+        FROM [mkt].[PRB_QuoteMain] WITH (UPDLOCK, HOLDLOCK)
+        WHERE [fkEnquiryId] = @EnquiryId AND [QuoteNo] = @QuoteNo
+        ORDER BY [VersionNo] DESC
+      `);
+    existing = latest.recordset[0];
+  }
+
+  if (existing && Number(existing["fkEnquiryId"]) !== input.fkEnquiryId) {
+    throw new ApiError(400, "The quote does not belong to this enquiry.");
+  }
+
+  if (existing) {
+    const existingLines = await transaction
+      .request()
+      .input("QuoteId", sql.BigInt, Number(existing["QuoteId"]))
+      .query<SqlRow>(`
+        SELECT [AccServiceType], [EstHrs], [EstMin], [Rate], [Amount],
+               [AmountManualFlg], [JobLimit]
+        FROM [mkt].[PRB_QuoteDet]
+        WHERE [fkQuoteId] = @QuoteId ORDER BY [cpkSrno]
+      `);
+    const sameLines =
+      existingLines.recordset.length === input.Lines.length &&
+      existingLines.recordset.every((line, index) => {
+        const candidate = input.Lines[index];
+        return (
+          candidate !== undefined &&
+          String(line["AccServiceType"]) === candidate.AccServiceType &&
+          Number(line["EstHrs"]) === candidate.EstHrs &&
+          Number(line["EstMin"]) === candidate.EstMin &&
+          Number(line["Rate"]) === candidate.Rate &&
+          Number(line["Amount"]) === candidate.Amount &&
+          String(line["AmountManualFlg"]) === candidate.AmountManualFlg &&
+          Number(line["JobLimit"]) === candidate.JobLimit
+        );
+      });
+    const sameContent =
+      sameLines &&
+      new Date(String(existing["QuoteDate"])).toISOString().slice(0, 10) ===
+        input.QuoteDate.toISOString().slice(0, 10) &&
+      String(existing["ScopeOfWork"]) === input.ScopeOfWork &&
+      String(existing["Terms"]) === input.Terms &&
+      Number(existing["DiscountAmt"]) === input.DiscountAmt &&
+      String(existing["DiscountAdjustFlg"]) === input.DiscountAdjustFlg &&
+      Number(existing["SubTotal"]) === input.SubTotal &&
+      Number(existing["TotalAmt"]) === input.TotalAmt &&
+      new Date(String(existing["ValidTill"])).toISOString().slice(0, 10) ===
+        input.ValidTill.toISOString().slice(0, 10);
+
+    if (sameContent) {
+      const quoteId = Number(existing["QuoteId"]);
+      await transaction
+        .request()
+        .input("QuoteId", sql.BigInt, quoteId)
+        .input("QuoteStatus", sql.NVarChar(24), input.QuoteStatus)
+        .input("ApprovalStatus", sql.NVarChar(24), input.ApprovalStatus)
+        .input("UserId", sql.BigInt, actorId)
+        .input("Now", sql.DateTime2(3), new Date())
+        .query(`
+          UPDATE [mkt].[PRB_QuoteMain]
+          SET [QuoteStatus] = @QuoteStatus, [ApprovalStatus] = @ApprovalStatus,
+              [fkUserID] = @UserId, [ModifiedDate] = @Now
+          WHERE [pkQuoteId] = @QuoteId
+        `);
+      await insertPrbAudit(transaction, {
+        userId: actorId,
+        tableName: "mkt.PRB_QuoteMain",
+        recordId: String(quoteId),
+        action: "UPDATE",
+        oldValue: JSON.stringify({
+          QuoteStatus: existing["QuoteStatus"],
+          ApprovalStatus: existing["ApprovalStatus"],
+        }),
+        newValue: JSON.stringify({
+          QuoteStatus: input.QuoteStatus,
+          ApprovalStatus: input.ApprovalStatus,
+        }),
+      });
+      return quoteId;
+    }
+  }
+
+  const quoteNo = existing
+    ? String(existing["QuoteNo"])
+    : await nextBusinessNumber(transaction, "QUOTE", actorId);
+  const versionResult = await transaction
+    .request()
+    .input("EnquiryId", sql.BigInt, input.fkEnquiryId)
+    .input("QuoteNo", sql.NVarChar(40), quoteNo)
+    .query<{ NextVersion: number }>(`
+      SELECT COALESCE(MAX([VersionNo]), 0) + 1 AS [NextVersion]
+      FROM [mkt].[PRB_QuoteMain] WITH (UPDLOCK, HOLDLOCK)
+      WHERE [fkEnquiryId] = @EnquiryId AND [QuoteNo] = @QuoteNo
+    `);
+  const versionNo = Number(versionResult.recordset[0]?.NextVersion ?? 1);
+  const quoteId = await nextPrbId(transaction, "Quote");
+  const now = new Date();
+
+  await transaction
+    .request()
+    .input("QuoteId", sql.BigInt, quoteId)
+    .input("EnquiryId", sql.BigInt, input.fkEnquiryId)
+    .input("QuoteNo", sql.NVarChar(40), quoteNo)
+    .input("VersionNo", sql.Int, versionNo)
+    .input("QuoteDate", sql.DateTime2(3), input.QuoteDate)
+    .input("ValidTill", sql.Date, input.ValidTill)
+    .input("QuoteStatus", sql.NVarChar(24), input.QuoteStatus)
+    .input("ApprovalStatus", sql.NVarChar(24), input.ApprovalStatus)
+    .input("ScopeOfWork", sql.NVarChar(sql.MAX), input.ScopeOfWork)
+    .input("Terms", sql.NVarChar(sql.MAX), input.Terms)
+    .input("DiscountAmt", sql.Decimal(18, 2), input.DiscountAmt)
+    .input("DiscountAdjustFlg", sql.VarChar(2), input.DiscountAdjustFlg)
+    .input("SubTotal", sql.Decimal(18, 2), input.SubTotal)
+    .input("TotalAmt", sql.Decimal(18, 2), input.TotalAmt)
+    .input("UserId", sql.BigInt, actorId)
+    .input("Now", sql.DateTime2(3), now)
+    .query(`
+      INSERT INTO [mkt].[PRB_QuoteMain]
+        ([pkQuoteId], [fkEnquiryId], [QuoteNo], [VersionNo], [QuoteDate], [ValidTill],
+         [QuoteStatus], [ApprovalStatus], [ScopeOfWork], [Terms], [DiscountAmt],
+         [DiscountAdjustFlg], [SubTotal], [TotalAmt], [fkUserIDO], [fkUserID],
+         [CreateDate], [ModifiedDate])
+      VALUES
+        (@QuoteId, @EnquiryId, @QuoteNo, @VersionNo, @QuoteDate, @ValidTill,
+         @QuoteStatus, @ApprovalStatus, @ScopeOfWork, @Terms, @DiscountAmt,
+         @DiscountAdjustFlg, @SubTotal, @TotalAmt, @UserId, @UserId, @Now, @Now)
+    `);
+  for (const [index, line] of input.Lines.entries()) {
+    await transaction
+      .request()
+      .input("QuoteId", sql.BigInt, quoteId)
+      .input("Sequence", sql.Int, index + 1)
+      .input("ServiceType", sql.NVarChar(80), line.AccServiceType)
+      .input("EstHrs", sql.Int, line.EstHrs)
+      .input("EstMin", sql.Int, line.EstMin)
+      .input("Rate", sql.Decimal(18, 2), line.Rate)
+      .input("Amount", sql.Decimal(18, 2), line.Amount)
+      .input("AmountManualFlg", sql.VarChar(2), line.AmountManualFlg)
+      .input("JobLimit", sql.Decimal(18, 2), line.JobLimit)
+      .input("UserId", sql.BigInt, actorId)
+      .input("Now", sql.DateTime2(3), now)
+      .query(`
+        INSERT INTO [mkt].[PRB_QuoteDet]
+          ([fkQuoteId], [cpkSrno], [AccServiceType], [EstHrs], [EstMin], [Rate],
+           [Amount], [AmountManualFlg], [JobLimit], [fkUserIDO], [fkUserID],
+           [CreateDate], [ModifiedDate])
+        VALUES
+          (@QuoteId, @Sequence, @ServiceType, @EstHrs, @EstMin, @Rate,
+           @Amount, @AmountManualFlg, @JobLimit, @UserId, @UserId, @Now, @Now)
+      `);
+  }
+  if (existing) {
+    await transaction
+      .request()
+      .input("QuoteId", sql.BigInt, Number(existing["QuoteId"]))
+      .input("UserId", sql.BigInt, actorId)
+      .input("Now", sql.DateTime2(3), now)
+      .query(`
+        UPDATE [mkt].[PRB_QuoteMain]
+        SET [QuoteStatus] = N'Revised', [fkUserID] = @UserId, [ModifiedDate] = @Now
+        WHERE [pkQuoteId] = @QuoteId
+      `);
+  }
+  await insertPrbAudit(transaction, {
+    userId: actorId,
+    tableName: "mkt.PRB_QuoteMain + mkt.PRB_QuoteDet",
+    recordId: String(quoteId),
+    action: "INSERT",
+    newValue: JSON.stringify({ fkEnquiryId: input.fkEnquiryId, QuoteNo: quoteNo, VersionNo: versionNo }),
+  });
+  return quoteId;
+}
+
+async function addLookup(
+  transaction: Transaction,
+  actorId: number,
+  lookupType: "ContType" | "ProjType" | "RoleCode" | "AccServiceType",
+  value: string,
+): Promise<number> {
+  const name = value.trim();
+  if (!name) throw new ApiError(400, "Enter a lookup value.");
+  const result = await transaction
+    .request()
+    .input("Purpose", sql.NVarChar(80), lookupType)
+    .input("Code", sql.NVarChar(80), name)
+    .query<{ Exists: number }>(`
+      SELECT CASE WHEN EXISTS (
+        SELECT 1 FROM [mkt].[PRB_Lookup] WITH (UPDLOCK, HOLDLOCK)
+        WHERE [ClientCode] = N'DEFAULT' AND [Purpose] = @Purpose AND [Code] = @Code
+      ) THEN 1 ELSE 0 END AS [Exists]
+    `);
+  if (result.recordset[0]?.Exists === 1) return 0;
+  const now = new Date();
+  await transaction
+    .request()
+    .input("Purpose", sql.NVarChar(80), lookupType)
+    .input("Code", sql.NVarChar(80), name)
+    .input("Name", sql.NVarChar(120), name)
+    .input("UserId", sql.BigInt, actorId)
+    .input("Now", sql.DateTime2(3), now)
+    .query(`
+      INSERT INTO [mkt].[PRB_Lookup]
+        ([ClientCode], [Purpose], [Code], [Name], [SortOrder], [Active],
+         [fkUserIDO], [fkUserID], [CreateDate], [ModifiedDate])
+      VALUES
+        (N'DEFAULT', @Purpose, @Code, @Name, 999, 'Y', @UserId, @UserId, @Now, @Now)
+    `);
+  await insertPrbAudit(transaction, {
+    userId: actorId,
+    tableName: "mkt.PRB_Lookup",
+    recordId: `${lookupType}:${name}`,
+    action: "INSERT",
+    newValue: JSON.stringify({ Purpose: lookupType, Code: name }),
+  });
+  return 0;
+}
+
+async function runTransaction<T>(
+  callback: (transaction: Transaction) => Promise<T>,
+): Promise<T> {
+  const pool = requirePrismPool();
+  await assertPrbSchema(pool);
+  const transaction = new sql.Transaction(pool);
+  await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  try {
+    const result = await callback(transaction);
+    await transaction.commit();
+    return result;
+  } catch (error) {
+    await transaction.rollback().catch(() => undefined);
+    throw error;
+  }
+}
+
+export async function executePrismCommand(
+  user: AuthUser,
+  command: PrismCommandInput,
+): Promise<number> {
+  return runTransaction(async (transaction) => {
+    switch (command.action) {
+      case "saveClient":
+        return saveClient(transaction, user.UserId, command.client);
+      case "saveProject":
+        return saveProject(transaction, user.UserId, command.project);
+      case "saveEnquiry":
+        return saveEnquiry(transaction, user.UserId, command.enquiry);
+      case "appendInteraction":
+        return appendInteraction(transaction, user.UserId, command.interaction);
+      case "saveQuote":
+        return saveQuote(transaction, user.UserId, command.quote);
+      case "updateQuoteStatus": {
+        const result = await transaction
+          .request()
+          .input("QuoteId", sql.BigInt, command.QuoteId)
+          .query<{ QuoteStatus: string; ApprovalStatus: string }>(`
+            SELECT [QuoteStatus], [ApprovalStatus]
+            FROM [mkt].[PRB_QuoteMain] WITH (UPDLOCK, HOLDLOCK)
+            WHERE [pkQuoteId] = @QuoteId
+          `);
+        const current = result.recordset[0];
+        if (!current) throw new ApiError(404, "The quote no longer exists.");
+        await transaction
+          .request()
+          .input("QuoteId", sql.BigInt, command.QuoteId)
+          .input("QuoteStatus", sql.NVarChar(24), command.QuoteStatus)
+          .input("ApprovalStatus", sql.NVarChar(24), command.ApprovalStatus)
+          .input("UserId", sql.BigInt, user.UserId)
+          .input("Now", sql.DateTime2(3), new Date())
+          .query(`
+            UPDATE [mkt].[PRB_QuoteMain]
+            SET [QuoteStatus] = @QuoteStatus, [ApprovalStatus] = @ApprovalStatus,
+                [fkUserID] = @UserId, [ModifiedDate] = @Now
+            WHERE [pkQuoteId] = @QuoteId
+          `);
+        await insertPrbAudit(transaction, {
+          userId: user.UserId,
+          tableName: "mkt.PRB_QuoteMain",
+          recordId: String(command.QuoteId),
+          action: "UPDATE",
+          oldValue: JSON.stringify({
+            QuoteStatus: current.QuoteStatus,
+            ApprovalStatus: current.ApprovalStatus,
+          }),
+          newValue: JSON.stringify({
+            QuoteStatus: command.QuoteStatus,
+            ApprovalStatus: command.ApprovalStatus,
+          }),
+        });
+        return command.QuoteId;
+      }
+      case "updateDeliveryStatus":
+        return updateInteractionStatus(
+          transaction,
+          user.UserId,
+          command.InteractionId,
+          "DeliveryStatus",
+          command.DeliveryStatus,
+        );
+      case "updateNegotiationApproval":
+        return updateInteractionStatus(
+          transaction,
+          user.UserId,
+          command.InteractionId,
+          "NegApprovalStatus",
+          command.ApprovalStatus,
+        );
+      case "addLookup":
+        return addLookup(
+          transaction,
+          user.UserId,
+          command.LookupType,
+          command.Value,
+        );
+    }
+  });
+}

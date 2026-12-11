@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, Building2, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Chip, EmptyState, inputCls } from '@/components/common';
 import { useDb } from '@/mock/store';
-import type { Customer } from '@/mock/data';
+import type { Customer } from '@/mock/live-data';
 import { cn } from '@/lib/utils';
 
 type SortKey = 'CustName' | 'CustAlias' | 'ContactPerson' | 'Mobile' | 'CustMail' | 'GstNum' | 'open';

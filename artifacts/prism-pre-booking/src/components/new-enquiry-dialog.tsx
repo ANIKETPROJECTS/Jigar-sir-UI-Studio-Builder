@@ -6,7 +6,7 @@ import { FieldLabel, NativeSelect, TextField } from '@/components/common';
 import { CustomerPicker } from '@/components/customer-picker';
 import { QuickClientDialog } from '@/components/quick-client-dialog';
 import { useDb, useUi } from '@/mock/store';
-import { CURRENT_USER_ID, SOURCES, service, type Source } from '@/mock/data';
+import { CURRENT_USER_ID, SOURCES, service, type Source } from '@/mock/live-data';
 import { fromLocalInput } from '@/lib/format';
 import { toast } from '@/hooks/use-toast';
 
@@ -31,20 +31,23 @@ export function NewEnquiryDialog() {
     setF((p) => ({ ...p, fkCustId: id, fkContId: def?.ContId ?? -1 }));
   };
   const errs = { cust: !f.fkCustId ? 'Select a customer' : '', req: !f.Requirement.trim() ? 'Describe the requirement' : '' };
-  const save = () => {
+  const save = async () => {
     setTried(true);
     if (errs.cust || errs.req) return;
     const now = new Date().toISOString();
-    const e = service.saveEnquiry({
+    try {
+      const e = await service.saveEnquiry({
       EnquiryId: 0, EnqNo: '', fkCustId: f.fkCustId, fkContId: Number(f.fkContId), Source: f.Source, Requirement: f.Requirement.trim(), ExpectedValue: Number(f.ExpectedValue) || 0,
       ExpectedStartDate: fromLocalInput(f.ExpectedStartDate), fkOwnerUserId: Number(f.fkOwnerUserId), NextFollowUpDate: fromLocalInput(f.NextFollowUpDate), FollowUpNote: '',
       Stage: 'New', PrevStage: null, LostReason: '', LostNotes: '', HoldResumeDate: null, HoldNote: '', fkProjId: null, UnreadFlg: 'N', LastActivityDate: now,
       fkUserIDO: 1, fkUserID: 1, CreateDate: now, ModifiedDate: now,
-    });
-    service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'system', Direction: null, Channel: null, InteractionType: null, Body: `Enquiry ${e.EnqNo} created from ${e.Source}`, DeliveryStatus: null, fkQuoteId: null, Subject: '' });
-    toast({ title: 'Enquiry created', description: e.EnqNo });
-    setNewEnquiryOpen(false);
-    navigate(`/?enq=${e.EnquiryId}`);
+      });
+      toast({ title: 'Enquiry created', description: e.EnqNo });
+      setNewEnquiryOpen(false);
+      navigate(`/?enq=${e.EnquiryId}`);
+    } catch (error) {
+      toast({ title: 'Enquiry could not be saved', description: error instanceof Error ? error.message : 'Check your connection and try again.', variant: 'destructive' });
+    }
   };
   return (
     <>

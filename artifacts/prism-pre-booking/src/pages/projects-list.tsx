@@ -4,7 +4,7 @@ import { Clapperboard, Package, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Chip, EmptyState, NativeSelect, UserAvatar, inputCls } from '@/components/common';
 import { useDb } from '@/mock/store';
-import { MKT_STATUSES, type MktStatus } from '@/mock/data';
+import { MKT_STATUSES, type MktStatus } from '@/mock/live-data';
 import { cn } from '@/lib/utils';
 
 export const mktTone = (s: MktStatus) => (({ Discussion: 'muted', 'Project Approved': 'primary', 'Work In Progress': 'amber', 'Work Done': 'teal', Closed: 'muted' }) as const)[s];

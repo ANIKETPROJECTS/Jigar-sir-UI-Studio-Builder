@@ -3,7 +3,7 @@ import { AlarmClock, Inbox, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { EmptyState, StageChip, UserAvatar, inputCls } from '@/components/common';
 import { useDb, useUi } from '@/mock/store';
-import { CURRENT_USER_ID, STAGES } from '@/mock/data';
+import { CURRENT_USER_ID, STAGES } from '@/mock/live-data';
 import { fmtINR, isOverdue, relTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 

@@ -5,10 +5,10 @@ import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Chip, inputCls } from '@/components/common';
 import { useDb } from '@/mock/store';
-import { service, type Stage } from '@/mock/data';
+import { service, type Stage } from '@/mock/live-data';
 import { daysBetween, fmtDateTime, fmtINR, fromLocalInput, isOverdue, toLocalInput } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { effectiveStatus, moveStage, sys, useWs } from './helpers';
+import { effectiveStatus, moveStage, runDbAction, sys, useWs } from './helpers';
 
 const FLOW: Stage[] = ['New', 'Contacted', 'Quote Sent', 'Negotiation'];
 
@@ -159,9 +159,11 @@ function PinnedStrip() {
                 size="sm"
                 onClick={() => {
                   const iso = fromLocalInput(fu);
-                  service.saveEnquiry({ ...e, NextFollowUpDate: iso });
+                  void runDbAction(() => service.saveEnquiry({ ...e, NextFollowUpDate: iso }), 'Follow-up could not be saved').then((saved) => {
+                    if (!saved) return;
                   sys(e.EnquiryId, iso ? `Follow-up set for ${fmtDateTime(iso)}` : 'Follow-up cleared');
                   setOpen(false);
+                  });
                 }}
                 data-testid="button-save-pinned-followup"
               >

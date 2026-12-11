@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { TextField } from '@/components/common';
 import { DuplicateBanner, findDuplicates } from '@/components/duplicate-banner';
 import { useDb } from '@/mock/store';
-import { service, type Customer } from '@/mock/data';
+import { service, type Customer } from '@/mock/live-data';
 import { toast } from '@/hooks/use-toast';
 
 export function QuickClientDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (b: boolean) => void; onCreated: (c: Customer) => void }) {
@@ -17,19 +17,23 @@ export function QuickClientDialog({ open, onOpenChange, onCreated }: { open: boo
     CustName: !f.CustName.trim() ? 'Customer Name is required' : f.CustName.length > 50 ? 'Max 50 characters' : '',
     CustAlias: !f.CustAlias.trim() ? 'Short Name is required' : f.CustAlias.length > 15 ? 'Max 15 characters' : '',
   };
-  const save = () => {
+  const save = async () => {
     setTried(true);
     if (errs.CustName || errs.CustAlias) return;
-    const c = service.saveClient(
+    try {
+      const c = await service.saveClient(
       { CustId: 0, CustName: f.CustName.trim(), CustAlias: f.CustAlias.trim(), ContactPerson: f.ContactPerson, Mobile: f.Mobile, GstNum: f.GstNum, PanNum: '', CustAddress: '', CustMail: '', CustTele: '', Notes: '', Active: 'Y', fkUserIDO: 1, fkUserID: 1, CreateDate: '', ModifiedDate: '' },
       f.ContactPerson ? [{ ContId: -1, fkCustId: 0, cpkSrno: 1, ContType: 'Manager', ContPerson: f.ContactPerson, ContAddress: '', ContMobile1: f.Mobile, ContMobile2: '', ContTele1: '', ContTele2: '', ContMail1: '', ContMail2: '', Notes: '', Active: 'Y', DefaultFlg: 'Y', fkUserIDO: 1, fkUserID: 1, CreateDate: '', ModifiedDate: '' }] : [],
-    );
-    toast({ title: 'Client saved', description: c.CustName });
-    onCreated(c);
-    setF({ CustName: '', CustAlias: '', ContactPerson: '', Mobile: '', GstNum: '' });
-    setTried(false);
-    setIgnore(false);
-    onOpenChange(false);
+      );
+      toast({ title: 'Client saved', description: c.CustName });
+      onCreated(c);
+      setF({ CustName: '', CustAlias: '', ContactPerson: '', Mobile: '', GstNum: '' });
+      setTried(false);
+      setIgnore(false);
+      onOpenChange(false);
+    } catch (error) {
+      toast({ title: 'Client could not be saved', description: error instanceof Error ? error.message : 'Check your connection and try again.', variant: 'destructive' });
+    }
   };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

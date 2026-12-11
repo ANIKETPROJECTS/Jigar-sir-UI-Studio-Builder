@@ -24,6 +24,106 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /prism/bootstrap:
+    get:
+      operationId: getPrismBootstrap
+      tags: [prism]
+      summary: Load PRISM workspace data
+      responses:
+        "200":
+          description: PRISM workspace snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrismBootstrap"
+        "401":
+          description: Sign-in required
+  /prism/commands:
+    post:
+      operationId: executePrismCommand
+      tags: [prism]
+      summary: Save a user-requested PRISM change
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PrismCommandInput"
+      responses:
+        "200":
+          description: Saved result and refreshed workspace snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrismCommandResult"
+        "400":
+          description: Invalid command
+        "401":
+          description: Sign-in required
+        "409":
+          description: Conflicting or stale record
+  /auth/session:
+    get:
+      operationId: getAuthSession
+      tags: [auth]
+      summary: Get the current web session
+      responses:
+        "200":
+          description: Current session state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSession"
+  /auth/login:
+    post:
+      operationId: loginPrismUser
+      tags: [auth]
+      summary: Sign in with a PRISM web account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthLoginInput"
+      responses:
+        "200":
+          description: Signed-in user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSession"
+        "401":
+          description: Invalid sign-in details
+  /auth/bootstrap:
+    post:
+      operationId: bootstrapPrismAdmin
+      tags: [auth]
+      summary: Create the first PRISM web administrator
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthBootstrapInput"
+      responses:
+        "201":
+          description: First administrator created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSession"
+        "403":
+          description: Bootstrap is disabled or the token is invalid
+        "409":
+          description: An administrator is already configured
+  /auth/logout:
+    post:
+      operationId: logoutPrismUser
+      tags: [auth]
+      summary: End the current PRISM web session
+      responses:
+        "204":
+          description: Signed out
 components:
   schemas:
     HealthStatus:
@@ -33,4 +133,519 @@ components:
           type: string
       required:
         - status
+    Audit:
+      type: object
+      required: [fkUserIDO, fkUserID, CreateDate, ModifiedDate]
+      properties:
+        fkUserIDO: { type: integer }
+        fkUserID: { type: integer }
+        CreateDate: { type: string, format: date-time }
+        ModifiedDate: { type: string, format: date-time }
+    MktUser:
+      type: object
+      required: [UserId, UserName, Role]
+      properties:
+        UserId: { type: integer }
+        UserName: { type: string }
+        Role:
+          type: string
+          enum: [Marketing Executive, Marketing Head, Admin]
+    Customer:
+      allOf:
+        - $ref: "#/components/schemas/Audit"
+        - type: object
+          required: [CustId, CustName, CustAlias, PanNum, GstNum, CustAddress, CustMail, ContactPerson, Mobile, CustTele, Notes, Active]
+          properties:
+            CustId: { type: integer }
+            CustName: { type: string }
+            CustAlias: { type: string }
+            PanNum: { type: string }
+            GstNum: { type: string }
+            CustAddress: { type: string }
+            CustMail: { type: string }
+            ContactPerson: { type: string }
+            Mobile: { type: string }
+            CustTele: { type: string }
+            Notes: { type: string }
+            Active: { type: string, enum: [Y, N] }
+    Contact:
+      allOf:
+        - $ref: "#/components/schemas/Audit"
+        - type: object
+          required: [ContId, fkCustId, cpkSrno, ContType, ContPerson, ContAddress, ContMobile1, ContMobile2, ContTele1, ContTele2, ContMail1, ContMail2, Notes, Active, DefaultFlg]
+          properties:
+            ContId: { type: integer }
+            fkCustId: { type: integer }
+            cpkSrno: { type: integer }
+            ContType: { type: string }
+            ContPerson: { type: string }
+            ContAddress: { type: string }
+            ContMobile1: { type: string }
+            ContMobile2: { type: string }
+            ContTele1: { type: string }
+            ContTele2: { type: string }
+            ContMail1: { type: string }
+            ContMail2: { type: string }
+            Notes: { type: string }
+            Active: { type: string, enum: [Y, N] }
+            DefaultFlg: { type: string, enum: [Y, N] }
+    ProjectEstimate:
+      type: object
+      required: [EstId, AccServiceType, EstHrs, LimitValue, AlertPct]
+      properties:
+        EstId: { type: integer }
+        AccServiceType: { type: string }
+        EstHrs: { type: number }
+        LimitValue: { type: number }
+        AlertPct: { type: number }
+    ProjectRole:
+      type: object
+      required: [RoleId, RoleCode, PersonName, fkContId]
+      properties:
+        RoleId: { type: integer }
+        RoleCode: { type: string }
+        PersonName: { type: string }
+        fkContId: { type: integer }
+    ProjectLink:
+      type: object
+      required: [LinkId, LinkType, Url, Notes]
+      properties:
+        LinkId: { type: integer }
+        LinkType: { type: string, enum: [Instagram, YouTube, Facebook, Other] }
+        Url: { type: string }
+        Notes: { type: string }
+    Project:
+      allOf:
+        - $ref: "#/components/schemas/Audit"
+        - type: object
+          required: [ProjId, fkCustId, fkContId, ProjName, ProjAlias, ProjType, DealHrs, DealMin, Notes, Active, fkProjStatusId, FullProjName, MktStatus, fkInChargeUserId, fkEnquiryId, PackageFlg, DiscountGiven, DiscountToAdjust, DiscountAdjusted, AllowJobEntry, AllowChallan, Credits, Estimates, Roles, Links]
+          properties:
+            ProjId: { type: integer }
+            fkCustId: { type: integer }
+            fkContId: { type: integer }
+            ProjName: { type: string }
+            ProjAlias: { type: string }
+            ProjType: { type: string }
+            DealHrs: { type: integer }
+            DealMin: { type: integer }
+            Notes: { type: string }
+            Active: { type: string, enum: [Y, N] }
+            fkProjStatusId: { type: ["string", "null"], enum: [WIP, Complete, ProfInv, Invoice, Paid, Closed, null] }
+            FullProjName: { type: string }
+            MktStatus:
+              type: string
+              enum: [Discussion, Project Approved, Work In Progress, Work Done, Closed]
+            fkInChargeUserId: { type: integer }
+            fkEnquiryId: { type: ["integer", "null"] }
+            PackageFlg: { type: string, enum: [Y, N] }
+            DiscountGiven: { type: number }
+            DiscountToAdjust: { type: number }
+            DiscountAdjusted: { type: number }
+            AllowJobEntry: { type: string, enum: [Y, N] }
+            AllowChallan: { type: string, enum: [Y, N] }
+            Credits: { type: string }
+            Estimates:
+              type: array
+              items: { $ref: "#/components/schemas/ProjectEstimate" }
+            Roles:
+              type: array
+              items: { $ref: "#/components/schemas/ProjectRole" }
+            Links:
+              type: array
+              items: { $ref: "#/components/schemas/ProjectLink" }
+    Enquiry:
+      allOf:
+        - $ref: "#/components/schemas/Audit"
+        - type: object
+          required: [EnquiryId, EnqNo, fkCustId, fkContId, Source, Requirement, ExpectedValue, ExpectedStartDate, fkOwnerUserId, NextFollowUpDate, FollowUpNote, Stage, PrevStage, LostReason, LostNotes, HoldResumeDate, HoldNote, fkProjId, UnreadFlg, LastActivityDate]
+          properties:
+            EnquiryId: { type: integer }
+            EnqNo: { type: string }
+            fkCustId: { type: integer }
+            fkContId: { type: integer }
+            Source: { type: string, enum: [Call, WhatsApp, Email, Walk-in, Reference] }
+            Requirement: { type: string }
+            ExpectedValue: { type: number }
+            ExpectedStartDate: { type: ["string", "null"], format: date-time }
+            fkOwnerUserId: { type: integer }
+            NextFollowUpDate: { type: ["string", "null"], format: date-time }
+            FollowUpNote: { type: string }
+            Stage: { type: string, enum: [New, Contacted, Quote Sent, Negotiation, Won, Lost, On Hold] }
+            PrevStage: { type: ["string", "null"], enum: [New, Contacted, Quote Sent, Negotiation, Won, Lost, On Hold, null] }
+            LostReason: { type: string }
+            LostNotes: { type: string }
+            HoldResumeDate: { type: ["string", "null"], format: date-time }
+            HoldNote: { type: string }
+            fkProjId: { type: ["integer", "null"] }
+            UnreadFlg: { type: string, enum: [Y, N] }
+            LastActivityDate: { type: string, format: date-time }
+    AttachmentFile:
+      type: object
+      required: [FileId, FileName, FileSize, FileType]
+      properties:
+        FileId: { type: integer }
+        FileName: { type: string }
+        FileSize: { type: integer }
+        FileType: { type: string, enum: [PDF, Image, Word, Excel, Other] }
+        DataUrl: { type: string }
+    EnquiryInteraction:
+      type: object
+      required: [InteractionId, fkEnquiryId, Kind, Direction, Channel, InteractionType, Subject, Body, fkUserId, InteractionDate, DeliveryStatus, fkQuoteId, fkCorrectsId, CorrectedFlg, Attachments]
+      properties:
+        InteractionId: { type: integer }
+        fkEnquiryId: { type: integer }
+        Kind: { type: string, enum: [message, note, system, quote, negotiation, attachment, call] }
+        Direction: { type: ["string", "null"], enum: [Marketing → Client, Client → Marketing, null] }
+        Channel: { type: ["string", "null"], enum: [Call, WhatsApp, Email, SMS, Meeting, null] }
+        InteractionType: { type: ["string", "null"], enum: [Pitch, Client Feedback, Quote Sent, Negotiation, Revised Quote, Follow-up, Confirmation, Rejection, null] }
+        Subject: { type: string }
+        Body: { type: string }
+        fkUserId: { type: integer }
+        InteractionDate: { type: string, format: date-time }
+        DeliveryStatus: { type: ["string", "null"], enum: [Queued, Sent, Delivered, Read, Failed, null] }
+        fkQuoteId: { type: ["integer", "null"] }
+        fkCorrectsId: { type: ["integer", "null"] }
+        CorrectedFlg: { type: string, enum: [Y, N] }
+        RateAsked: { type: number }
+        RateOffered: { type: number }
+        DiscReqAmt: { type: number }
+        DiscReqPct: { type: number }
+        DiscApprAmt: { type: number }
+        DiscApprPct: { type: number }
+        Reason: { type: string }
+        NegApprovalStatus: { type: ["string", "null"], enum: [Not Required, Pending, Approved, Rejected, null] }
+        CallDurationMin: { type: integer }
+        CallOutcome: { type: string }
+        Attachments:
+          type: array
+          items: { $ref: "#/components/schemas/AttachmentFile" }
+    QuoteDet:
+      type: object
+      required: [QuoteDetId, AccServiceType, EstHrs, EstMin, Rate, Amount, AmountManualFlg, JobLimit]
+      properties:
+        QuoteDetId: { type: integer }
+        AccServiceType: { type: string }
+        EstHrs: { type: integer }
+        EstMin: { type: integer }
+        Rate: { type: number }
+        Amount: { type: number }
+        AmountManualFlg: { type: string, enum: [Y, N] }
+        JobLimit: { type: number }
+    Quote:
+      allOf:
+        - $ref: "#/components/schemas/Audit"
+        - type: object
+          required: [QuoteId, fkEnquiryId, QuoteNo, VersionNo, QuoteDate, ValidTill, QuoteStatus, ApprovalStatus, ScopeOfWork, Terms, DiscountAmt, DiscountAdjustFlg, SubTotal, TotalAmt, Lines]
+          properties:
+            QuoteId: { type: integer }
+            fkEnquiryId: { type: integer }
+            QuoteNo: { type: string }
+            VersionNo: { type: integer }
+            QuoteDate: { type: string, format: date-time }
+            ValidTill: { type: string, format: date-time }
+            QuoteStatus: { type: string, enum: [Draft, Sent, Revised, Accepted, Rejected, Expired] }
+            ApprovalStatus: { type: string, enum: [Not Required, Pending, Approved, Rejected] }
+            ScopeOfWork: { type: string }
+            Terms: { type: string }
+            DiscountAmt: { type: number }
+            DiscountAdjustFlg: { type: string, enum: [Y, N] }
+            SubTotal: { type: number }
+            TotalAmt: { type: number }
+            Lines:
+              type: array
+              items: { $ref: "#/components/schemas/QuoteDet" }
+    LookupCollections:
+      type: object
+      required: [ContType, ProjType, RoleCode, AccServiceType]
+      properties:
+        ContType: { type: array, items: { type: string } }
+        ProjType: { type: array, items: { type: string } }
+        RoleCode: { type: array, items: { type: string } }
+        AccServiceType: { type: array, items: { type: string } }
+    SequenceState:
+      type: object
+      required: [enq, quote]
+      properties:
+        enq: { type: integer }
+        quote: { type: integer }
+    PrismBootstrap:
+      type: object
+      required: [menus, users, customers, contacts, projects, enquiries, interactions, quotes, lookups, seq]
+      properties:
+        menus: { type: array, items: { type: string } }
+        users: { type: array, items: { $ref: "#/components/schemas/MktUser" } }
+        customers: { type: array, items: { $ref: "#/components/schemas/Customer" } }
+        contacts: { type: array, items: { $ref: "#/components/schemas/Contact" } }
+        projects: { type: array, items: { $ref: "#/components/schemas/Project" } }
+        enquiries: { type: array, items: { $ref: "#/components/schemas/Enquiry" } }
+        interactions: { type: array, items: { $ref: "#/components/schemas/EnquiryInteraction" } }
+        quotes: { type: array, items: { $ref: "#/components/schemas/Quote" } }
+        lookups: { $ref: "#/components/schemas/LookupCollections" }
+        seq: { $ref: "#/components/schemas/SequenceState" }
+    AuthUser:
+      type: object
+      required: [UserId, UserName, UserLoginId, Role, AdminFlg]
+      properties:
+        UserId: { type: integer }
+        UserName: { type: string }
+        UserLoginId: { type: string }
+        Role: { type: string, enum: [Marketing Executive, Marketing Head, Admin] }
+        AdminFlg: { type: string, enum: [Y, N] }
+    AuthSession:
+      type: object
+      required: [authenticated, user, setupRequired]
+      properties:
+        authenticated: { type: boolean }
+        user: { oneOf: [{ $ref: "#/components/schemas/AuthUser" }, { type: "null" }] }
+        setupRequired: { type: boolean }
+    AuthLoginInput:
+      type: object
+      required: [UserLoginId, password]
+      properties:
+        UserLoginId: { type: string, minLength: 1, maxLength: 20 }
+        password: { type: string, minLength: 12, maxLength: 128 }
+    AuthBootstrapInput:
+      type: object
+      required: [UserLoginId, password, bootstrapToken]
+      properties:
+        UserLoginId: { type: string, minLength: 1, maxLength: 20 }
+        password: { type: string, minLength: 12, maxLength: 128 }
+        bootstrapToken: { type: string, minLength: 32, maxLength: 512 }
+    ClientInput:
+      type: object
+      required: [CustId, CustName, CustAlias, PanNum, GstNum, CustAddress, CustMail, ContactPerson, Mobile, CustTele, Notes, Active, contacts]
+      properties:
+        CustId: { type: integer }
+        CustName: { type: string, minLength: 1, maxLength: 50 }
+        CustAlias: { type: string, minLength: 1, maxLength: 15 }
+        PanNum: { type: string, maxLength: 20 }
+        GstNum: { type: string, maxLength: 20 }
+        CustAddress: { type: string, maxLength: 250 }
+        CustMail: { type: string, maxLength: 35 }
+        ContactPerson: { type: string, maxLength: 30 }
+        Mobile: { type: string, maxLength: 20 }
+        CustTele: { type: string, maxLength: 30 }
+        Notes: { type: string, maxLength: 500 }
+        Active: { type: string, enum: [Y, N] }
+        contacts: { type: array, items: { $ref: "#/components/schemas/ContactInput" } }
+    ContactInput:
+      type: object
+      required: [ContId, ContType, ContPerson, ContAddress, ContMobile1, ContMobile2, ContTele1, ContTele2, ContMail1, ContMail2, Notes, Active, DefaultFlg]
+      properties:
+        ContId: { type: integer }
+        ContType: { type: string, maxLength: 15 }
+        ContPerson: { type: string, minLength: 1, maxLength: 30 }
+        ContAddress: { type: string, maxLength: 250 }
+        ContMobile1: { type: string, maxLength: 30 }
+        ContMobile2: { type: string, maxLength: 30 }
+        ContTele1: { type: string, maxLength: 30 }
+        ContTele2: { type: string, maxLength: 30 }
+        ContMail1: { type: string, maxLength: 35 }
+        ContMail2: { type: string, maxLength: 35 }
+        Notes: { type: string, maxLength: 500 }
+        Active: { type: string, enum: [Y, N] }
+        DefaultFlg: { type: string, enum: [Y, N] }
+    ProjectInput:
+      type: object
+      required: [ProjId, fkCustId, fkContId, ProjName, ProjAlias, ProjType, DealHrs, DealMin, Notes, Active, FullProjName, MktStatus, fkInChargeUserId, fkEnquiryId, PackageFlg, DiscountGiven, DiscountToAdjust, DiscountAdjusted, Credits, Estimates, Roles, Links]
+      properties:
+        ProjId: { type: integer }
+        fkCustId: { type: integer }
+        fkContId: { type: integer }
+        ProjName: { type: string, minLength: 1, maxLength: 30 }
+        ProjAlias: { type: string, maxLength: 15 }
+        ProjType: { type: string, maxLength: 10 }
+        DealHrs: { type: integer }
+        DealMin: { type: integer }
+        Notes: { type: string, maxLength: 500 }
+        Active: { type: string, enum: [Y, N] }
+        FullProjName: { type: string, maxLength: 200 }
+        MktStatus: { type: string, enum: [Discussion, Project Approved, Work In Progress, Work Done, Closed] }
+        fkInChargeUserId: { type: integer }
+        fkEnquiryId: { type: ["integer", "null"] }
+        PackageFlg: { type: string, enum: [Y, N] }
+        DiscountGiven: { type: number }
+        DiscountToAdjust: { type: number }
+        DiscountAdjusted: { type: number }
+        Credits: { type: string }
+        Estimates: { type: array, items: { $ref: "#/components/schemas/ProjectEstimateInput" } }
+        Roles: { type: array, items: { $ref: "#/components/schemas/ProjectRoleInput" } }
+        Links: { type: array, items: { $ref: "#/components/schemas/ProjectLinkInput" } }
+    ProjectEstimateInput:
+      type: object
+      required: [AccServiceType, EstHrs, LimitValue, AlertPct]
+      properties:
+        AccServiceType: { type: string, maxLength: 80 }
+        EstHrs: { type: number }
+        LimitValue: { type: number }
+        AlertPct: { type: number }
+    ProjectRoleInput:
+      type: object
+      required: [RoleCode, PersonName, fkContId]
+      properties:
+        RoleCode: { type: string, maxLength: 80 }
+        PersonName: { type: string, maxLength: 120 }
+        fkContId: { type: integer }
+    ProjectLinkInput:
+      type: object
+      required: [LinkType, Url, Notes]
+      properties:
+        LinkType: { type: string, enum: [Instagram, YouTube, Facebook, Other] }
+        Url: { type: string, maxLength: 2048 }
+        Notes: { type: string, maxLength: 1000 }
+    EnquiryInput:
+      type: object
+      required: [EnquiryId, fkCustId, fkContId, Source, Requirement, ExpectedValue, ExpectedStartDate, fkOwnerUserId, NextFollowUpDate, FollowUpNote, Stage, PrevStage, LostReason, LostNotes, HoldResumeDate, HoldNote, fkProjId, UnreadFlg]
+      properties:
+        EnquiryId: { type: integer }
+        fkCustId: { type: integer }
+        fkContId: { type: integer }
+        Source: { type: string, enum: [Call, WhatsApp, Email, Walk-in, Reference] }
+        Requirement: { type: string }
+        ExpectedValue: { type: number }
+        ExpectedStartDate: { type: ["string", "null"], format: date-time }
+        fkOwnerUserId: { type: integer }
+        NextFollowUpDate: { type: ["string", "null"], format: date-time }
+        FollowUpNote: { type: string }
+        Stage: { type: string, enum: [New, Contacted, Quote Sent, Negotiation, Won, Lost, On Hold] }
+        PrevStage: { type: ["string", "null"], enum: [New, Contacted, Quote Sent, Negotiation, Won, Lost, On Hold, null] }
+        LostReason: { type: string }
+        LostNotes: { type: string }
+        HoldResumeDate: { type: ["string", "null"], format: date-time }
+        HoldNote: { type: string }
+        fkProjId: { type: ["integer", "null"] }
+        UnreadFlg: { type: string, enum: [Y, N] }
+    InteractionInput:
+      type: object
+      required: [fkEnquiryId, Kind, Direction, Channel, InteractionType, Subject, Body, DeliveryStatus, fkQuoteId, fkCorrectsId, Attachments]
+      properties:
+        fkEnquiryId: { type: integer }
+        Kind: { type: string, enum: [message, note, system, quote, negotiation, attachment, call] }
+        Direction: { type: ["string", "null"], enum: [Marketing → Client, Client → Marketing, null] }
+        Channel: { type: ["string", "null"], enum: [Call, WhatsApp, Email, SMS, Meeting, null] }
+        InteractionType: { type: ["string", "null"], enum: [Pitch, Client Feedback, Quote Sent, Negotiation, Revised Quote, Follow-up, Confirmation, Rejection, null] }
+        Subject: { type: string }
+        Body: { type: string }
+        DeliveryStatus: { type: ["string", "null"], enum: [Queued, Sent, Delivered, Read, Failed, null] }
+        fkQuoteId: { type: ["integer", "null"] }
+        fkCorrectsId: { type: ["integer", "null"] }
+        RateAsked: { type: ["number", "null"] }
+        RateOffered: { type: ["number", "null"] }
+        DiscReqAmt: { type: ["number", "null"] }
+        DiscReqPct: { type: ["number", "null"] }
+        DiscApprAmt: { type: ["number", "null"] }
+        DiscApprPct: { type: ["number", "null"] }
+        Reason: { type: ["string", "null"] }
+        NegApprovalStatus: { type: ["string", "null"], enum: [Not Required, Pending, Approved, Rejected, null] }
+        CallDurationMin: { type: ["integer", "null"] }
+        CallOutcome: { type: ["string", "null"] }
+        Attachments: { type: array, items: { $ref: "#/components/schemas/AttachmentFile" } }
+    QuoteInput:
+      type: object
+      required: [QuoteId, fkEnquiryId, QuoteNo, VersionNo, QuoteDate, ValidTill, QuoteStatus, ApprovalStatus, ScopeOfWork, Terms, DiscountAmt, DiscountAdjustFlg, SubTotal, TotalAmt, Lines]
+      properties:
+        QuoteId: { type: integer }
+        fkEnquiryId: { type: integer }
+        QuoteNo: { type: string }
+        VersionNo: { type: integer }
+        QuoteDate: { type: string, format: date-time }
+        ValidTill: { type: string, format: date-time }
+        QuoteStatus: { type: string, enum: [Draft, Sent, Revised, Accepted, Rejected, Expired] }
+        ApprovalStatus: { type: string, enum: [Not Required, Pending, Approved, Rejected] }
+        ScopeOfWork: { type: string }
+        Terms: { type: string }
+        DiscountAmt: { type: number }
+        DiscountAdjustFlg: { type: string, enum: [Y, N] }
+        SubTotal: { type: number }
+        TotalAmt: { type: number }
+        Lines: { type: array, items: { $ref: "#/components/schemas/QuoteDetInput" } }
+    QuoteDetInput:
+      type: object
+      required: [AccServiceType, EstHrs, EstMin, Rate, Amount, AmountManualFlg, JobLimit]
+      properties:
+        AccServiceType: { type: string }
+        EstHrs: { type: integer }
+        EstMin: { type: integer }
+        Rate: { type: number }
+        Amount: { type: number }
+        AmountManualFlg: { type: string, enum: [Y, N] }
+        JobLimit: { type: number }
+    ClientCommand:
+      type: object
+      required: [action, client]
+      properties:
+        action: { type: string, enum: [saveClient] }
+        client: { $ref: "#/components/schemas/ClientInput" }
+    ProjectCommand:
+      type: object
+      required: [action, project]
+      properties:
+        action: { type: string, enum: [saveProject] }
+        project: { $ref: "#/components/schemas/ProjectInput" }
+    EnquiryCommand:
+      type: object
+      required: [action, enquiry]
+      properties:
+        action: { type: string, enum: [saveEnquiry] }
+        enquiry: { $ref: "#/components/schemas/EnquiryInput" }
+    InteractionCommand:
+      type: object
+      required: [action, interaction]
+      properties:
+        action: { type: string, enum: [appendInteraction] }
+        interaction: { $ref: "#/components/schemas/InteractionInput" }
+    QuoteCommand:
+      type: object
+      required: [action, quote]
+      properties:
+        action: { type: string, enum: [saveQuote] }
+        quote: { $ref: "#/components/schemas/QuoteInput" }
+    QuoteStatusCommand:
+      type: object
+      required: [action, QuoteId, QuoteStatus, ApprovalStatus]
+      properties:
+        action: { type: string, enum: [updateQuoteStatus] }
+        QuoteId: { type: integer }
+        QuoteStatus: { type: string, enum: [Draft, Sent, Revised, Accepted, Rejected, Expired] }
+        ApprovalStatus: { type: string, enum: [Not Required, Pending, Approved, Rejected] }
+    DeliveryStatusCommand:
+      type: object
+      required: [action, InteractionId, DeliveryStatus]
+      properties:
+        action: { type: string, enum: [updateDeliveryStatus] }
+        InteractionId: { type: integer }
+        DeliveryStatus: { type: string, enum: [Queued, Sent, Delivered, Read, Failed] }
+    NegotiationApprovalCommand:
+      type: object
+      required: [action, InteractionId, ApprovalStatus]
+      properties:
+        action: { type: string, enum: [updateNegotiationApproval] }
+        InteractionId: { type: integer }
+        ApprovalStatus: { type: string, enum: [Not Required, Pending, Approved, Rejected] }
+    AddLookupCommand:
+      type: object
+      required: [action, LookupType, Value]
+      properties:
+        action: { type: string, enum: [addLookup] }
+        LookupType: { type: string, enum: [ContType, ProjType, RoleCode, AccServiceType] }
+        Value: { type: string, minLength: 1, maxLength: 120 }
+    PrismCommandInput:
+      oneOf:
+        - $ref: "#/components/schemas/ClientCommand"
+        - $ref: "#/components/schemas/ProjectCommand"
+        - $ref: "#/components/schemas/EnquiryCommand"
+        - $ref: "#/components/schemas/InteractionCommand"
+        - $ref: "#/components/schemas/QuoteCommand"
+        - $ref: "#/components/schemas/QuoteStatusCommand"
+        - $ref: "#/components/schemas/DeliveryStatusCommand"
+        - $ref: "#/components/schemas/NegotiationApprovalCommand"
+        - $ref: "#/components/schemas/AddLookupCommand"
+      discriminator:
+        propertyName: action
+    PrismCommandResult:
+      type: object
+      required: [affectedId, snapshot]
+      properties:
+        affectedId: { type: integer }
+        snapshot: { $ref: "#/components/schemas/PrismBootstrap" }
 

@@ -3,7 +3,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Button } from '@/components/ui/button';
 import { EditableList, TextField, YNToggle } from '@/components/common';
 import { useDb } from '@/mock/store';
-import { service, type Contact } from '@/mock/data';
+import { service, type Contact } from '@/mock/live-data';
 
 export const blankContact = (fkCustId: number): Contact => ({
   ContId: 0, fkCustId, cpkSrno: 0, ContType: 'Manager', ContPerson: '', ContAddress: '', ContMobile1: '', ContMobile2: '', ContTele1: '', ContTele2: '', ContMail1: '', ContMail2: '', Notes: '', Active: 'Y', DefaultFlg: 'N',
@@ -26,7 +26,6 @@ export function ContactSheet({ open, onOpenChange, initial, onOk }: { open: bool
   const ok = () => {
     setTried(true);
     if (err || lenErr) return;
-    if (c.ContType.trim()) service.addLookup('ContType', c.ContType);
     onOk(c);
     onOpenChange(false);
   };

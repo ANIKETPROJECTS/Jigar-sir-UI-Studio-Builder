@@ -8,7 +8,7 @@ import { AuditFooter, Chip, EditableList, EmptyState, FieldLabel, NativeSelect, 
 import { CustomerPicker } from '@/components/customer-picker';
 import { QuickClientDialog } from '@/components/quick-client-dialog';
 import { useDb, useUi } from '@/mock/store';
-import { MKT_STATUSES, entryFlags, mktToDesktop, service, type Project, type ProjectLink } from '@/mock/data';
+import { MKT_STATUSES, entryFlags, mktToDesktop, service, type Project, type ProjectLink } from '@/mock/live-data';
 import { blankProject } from '@/lib/blank';
 import { fmtINR } from '@/lib/format';
 import { toast } from '@/hooks/use-toast';
@@ -50,22 +50,23 @@ export default function ProjectForm() {
     Notes: p.Notes.length > 500 ? 'Max 500' : '',
   };
   const hasErr = Object.values(errs).some(Boolean);
-  const save = () => {
+  const save = async () => {
     setTried(true);
     if (hasErr) {
       setTab('Basic');
       toast({ title: 'Please fix the Basic tab', variant: 'destructive' });
       return;
     }
-    service.addLookup('ProjType', p.ProjType);
-    p.Estimates.forEach((e) => service.addLookup('AccServiceType', e.AccServiceType));
-    p.Roles.forEach((r) => service.addLookup('RoleCode', r.RoleCode));
-    const saved = service.saveProject({ ...p, FullProjName: p.FullProjName || p.ProjName });
-    initial.current = JSON.stringify(saved);
-    setP(saved);
-    ui.setDirty(false);
-    toast({ title: isNew ? 'Project created' : 'Project saved', description: saved.ProjName });
-    if (isNew) navigate(`/projects/${saved.ProjId}`, { replace: true });
+    try {
+      const saved = await service.saveProject({ ...p, FullProjName: p.FullProjName || p.ProjName });
+      initial.current = JSON.stringify(saved);
+      setP(saved);
+      ui.setDirty(false);
+      toast({ title: isNew ? 'Project created' : 'Project saved', description: saved.ProjName });
+      if (isNew) navigate(`/projects/${saved.ProjId}`, { replace: true });
+    } catch (error) {
+      toast({ title: 'Project could not be saved', description: error instanceof Error ? error.message : 'Check your connection and try again.', variant: 'destructive' });
+    }
   };
   const cancel = () => (dirty ? setConfirmLeave(true) : navigate('/projects'));
   const balance = (Number(p.DiscountToAdjust) || 0) - (Number(p.DiscountAdjusted) || 0);

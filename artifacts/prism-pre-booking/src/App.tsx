@@ -1,11 +1,12 @@
 import { type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AuthGate } from '@/components/auth-gate';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import NotFound from '@/pages/not-found';
 import { Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
-import { UiProvider } from '@/mock/store';
+import { PrismDataProvider, UiProvider } from '@/mock/store';
 import { AppShell } from '@/components/app-shell';
 import Workspace from '@/pages/workspace';
 import ClientsList from '@/pages/clients-list';
@@ -13,6 +14,8 @@ import ContactsList from '@/pages/contacts-list';
 import ClientForm from '@/pages/client-form';
 import ProjectsList from '@/pages/projects-list';
 import ProjectForm from '@/pages/project-form';
+import EnquiriesList from '@/pages/enquiries-list';
+import QuotesList from '@/pages/quotes-list';
 
 const queryClient = new QueryClient();
 
@@ -22,6 +25,8 @@ function Router() {
       <RoutedErrorBoundary>
         <Switch>
           <Route path="/" component={Workspace} />
+          <Route path="/enquiries" component={EnquiriesList} />
+          <Route path="/quotes" component={QuotesList} />
           <Route path="/clients" component={ClientsList} />
           <Route path="/contacts" component={ContactsList} />
           <Route path="/clients/new">{() => <ClientForm key="new" />}</Route>
@@ -45,12 +50,16 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <UiProvider>
-          <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
-            <Router />
-          </WouterRouter>
-          <Toaster />
-        </UiProvider>
+        <PrismDataProvider>
+          <UiProvider>
+            <AuthGate>
+              <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
+                <Router />
+              </WouterRouter>
+            </AuthGate>
+            <Toaster />
+          </UiProvider>
+        </PrismDataProvider>
       </TooltipProvider>
     </QueryClientProvider>
   );

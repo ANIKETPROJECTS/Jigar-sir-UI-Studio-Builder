@@ -4,7 +4,7 @@ import { MessagesSquare } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/common';
 import { useDb, useUi } from '@/mock/store';
-import { service, type AttachmentFile, type EnquiryInteraction, type Quote } from '@/mock/data';
+import { service, type AttachmentFile, type EnquiryInteraction, type Quote } from '@/mock/live-data';
 import { cn } from '@/lib/utils';
 import { EnquiryList } from '@/components/workspace/enquiry-list';
 import { ChatHeader } from '@/components/workspace/chat-header';
@@ -14,7 +14,7 @@ import { RightPane } from '@/components/workspace/right-pane';
 import { QuoteBuilder } from '@/components/workspace/quote-builder';
 import { CompareDialog, CorrectionDialog, FilePreviewDialog, HistoryDialog, QuotePreviewDialog } from '@/components/workspace/dialogs';
 import { HoldDialog, LostDialog, WonDialog } from '@/components/workspace/outcome-dialogs';
-import { WsContext, type QuoteMode, type WsApi } from '@/components/workspace/helpers';
+import { runDbAction, WsContext, type QuoteMode, type WsApi } from '@/components/workspace/helpers';
 
 export default function Workspace() {
   const db = useDb();
@@ -47,7 +47,7 @@ export default function Workspace() {
 
   useEffect(() => {
     if (enquiry && enquiry.UnreadFlg === 'Y') {
-      const t = setTimeout(() => service.saveEnquiry({ ...enquiry, UnreadFlg: 'N' }), 1200);
+      const t = setTimeout(() => void runDbAction(() => service.saveEnquiry({ ...enquiry, UnreadFlg: 'N' }), 'Enquiry could not be updated'), 1200);
       return () => clearTimeout(t);
     }
     return undefined;

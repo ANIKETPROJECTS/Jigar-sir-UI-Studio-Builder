@@ -3,7 +3,7 @@ import { AlertCircle, ArrowDown, Check, CheckCheck, Clock, History, Mail, Messag
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { EmptyState, UserAvatar, inputCls } from '@/components/common';
 import { useDb } from '@/mock/store';
-import type { Channel, EnquiryInteraction } from '@/mock/data';
+import type { Channel, EnquiryInteraction } from '@/mock/live-data';
 import { fmtDay, fmtTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { AttachmentCard, CallCard, NegotiationCard, QuoteCard } from './cards';

@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils';
 import { Switch } from '@/components/ui/switch';
 import { fmtDateTime, initials } from '@/lib/format';
 import { useDb } from '@/mock/store';
-import type { Audit, Stage, YN } from '@/mock/data';
+import type { Audit, Stage, YN } from '@/mock/live-data';
 import { AlertCircle } from 'lucide-react';
 
 export const inputCls =

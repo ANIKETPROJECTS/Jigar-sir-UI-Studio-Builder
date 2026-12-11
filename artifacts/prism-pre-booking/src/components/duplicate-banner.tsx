@@ -1,6 +1,6 @@
 import { Link } from 'wouter';
 import { AlertTriangle, X } from 'lucide-react';
-import type { Customer } from '@/mock/data';
+import type { Customer } from '@/mock/live-data';
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 const digits = (s: string) => s.replace(/\D/g, '').slice(-10);

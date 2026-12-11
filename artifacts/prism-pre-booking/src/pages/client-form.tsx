@@ -7,7 +7,7 @@ import { AuditFooter, Chip, EmptyState, SectionCard, StageChip, TextField, YNTog
 import { DuplicateBanner, findDuplicates } from '@/components/duplicate-banner';
 import { ContactSheet } from '@/components/contact-sheet';
 import { useDb, useUi } from '@/mock/store';
-import { service, type Contact, type Customer } from '@/mock/data';
+import { service, type Contact, type Customer } from '@/mock/live-data';
 import { fmtINR } from '@/lib/format';
 import { toast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
@@ -55,7 +55,7 @@ export default function ClientForm() {
   const hasErr = Object.values(errs).some(Boolean);
   const E = (k: keyof Customer) => (tried || (k !== 'CustName' && k !== 'CustAlias') ? errs[k] : '');
 
-  const save = () => {
+  const save = async () => {
     setTried(true);
     if (hasErr) {
       toast({ title: 'Please fix the highlighted fields', variant: 'destructive' });
@@ -63,14 +63,18 @@ export default function ClientForm() {
     }
     const def = contacts.find((c) => c.DefaultFlg === 'Y');
     const rec = { ...f, ContactPerson: f.ContactPerson || def?.ContPerson || '', Mobile: f.Mobile || def?.ContMobile1 || '' };
-    const saved = service.saveClient(rec, contacts);
-    const savedContacts = service.getContacts(saved.CustId);
-    initial.current = JSON.stringify({ f: saved, contacts: savedContacts });
-    setF(saved);
-    setContacts(savedContacts);
-    ui.setDirty(false);
-    toast({ title: isNew ? 'Client created' : 'Client saved', description: `${saved.CustName} · ${savedContacts.length} contact(s)` });
-    if (isNew) navigate(`/clients/${saved.CustId}`, { replace: true });
+    try {
+      const saved = await service.saveClient(rec, contacts);
+      const savedContacts = service.getContacts(saved.CustId);
+      initial.current = JSON.stringify({ f: saved, contacts: savedContacts });
+      setF(saved);
+      setContacts(savedContacts);
+      ui.setDirty(false);
+      toast({ title: isNew ? 'Client created' : 'Client saved', description: `${saved.CustName} · ${savedContacts.length} contact(s)` });
+      if (isNew) navigate(`/clients/${saved.CustId}`, { replace: true });
+    } catch (error) {
+      toast({ title: 'Client could not be saved', description: error instanceof Error ? error.message : 'Check your connection and try again.', variant: 'destructive' });
+    }
   };
   const cancel = () => (dirty ? setConfirmLeave(true) : navigate('/clients'));
 

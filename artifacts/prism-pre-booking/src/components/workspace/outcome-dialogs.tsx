@@ -5,11 +5,11 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from '@/components/ui/button';
 import { Chip, EditableList, FieldLabel, NativeSelect, TextField, YNToggle, inputCls } from '@/components/common';
 import { useDb } from '@/mock/store';
-import { LOST_REASONS, service, type Enquiry, type Project, type ProjectEstimate, type YN } from '@/mock/data';
+import { LOST_REASONS, service, type Enquiry, type Project, type ProjectEstimate, type YN } from '@/mock/live-data';
 import { blankProject } from '@/lib/blank';
 import { fmtDateTime, fmtINR, fromLocalInput } from '@/lib/format';
 import { toast } from '@/hooks/use-toast';
-import { moveStage, sys } from './helpers';
+import { moveStage, runDbAction, sys } from './helpers';
 
 export function WonDialog({ open, onOpenChange, enquiry }: { open: boolean; onOpenChange: (b: boolean) => void; enquiry: Enquiry }) {
   const db = useDb();
@@ -63,17 +63,20 @@ export function WonDialog({ open, onOpenChange, enquiry }: { open: boolean; onOp
     ProjAlias: !p.ProjAlias.trim() ? 'Required' : p.ProjAlias.length > 15 ? 'Max 15 characters' : '',
     ProjType: p.ProjType.length > 10 ? 'Max 10 characters' : '',
   };
-  const create = () => {
+  const create = async () => {
     setTried(true);
     if (errs.ProjName || errs.ProjAlias || errs.ProjType) return;
     const notes = [scope && `Scope: ${scope}`, terms && `Terms: ${terms}`].filter(Boolean).join('\n').slice(0, 500);
-    const saved = service.saveProject({ ...p, Notes: notes });
+    const saved = await runDbAction(() => service.saveProject({ ...p, Notes: notes }), 'Project could not be created');
+    if (!saved) return;
     if (source && source.QuoteStatus !== 'Accepted') {
-      service.saveQuote({ ...source, QuoteStatus: 'Accepted' });
+      const accepted = await runDbAction(() => service.saveQuote({ ...source, QuoteStatus: 'Accepted' }), 'Quote status could not be updated');
+      if (!accepted) return;
       sys(enquiry.EnquiryId, `${source.QuoteNo} V${source.VersionNo} accepted`);
     }
     const cur = service.getEnquiries().find((x) => x.EnquiryId === enquiry.EnquiryId) ?? enquiry;
-    moveStage(cur, 'Won', { fkProjId: saved.ProjId, NextFollowUpDate: null });
+    const won = await moveStage(cur, 'Won', { fkProjId: saved.ProjId, NextFollowUpDate: null });
+    if (!won) return;
     sys(enquiry.EnquiryId, `Project created: ${saved.ProjName} (${saved.ProjAlias})`);
     setCreated(saved);
     toast({ title: 'Project created', description: saved.ProjName });
@@ -169,10 +172,11 @@ export function LostDialog({ open, onOpenChange, enquiry }: { open: boolean; onO
   useEffect(() => {
     if (open) { setReason(''); setNotes(''); setTried(false); }
   }, [open]);
-  const save = () => {
+  const save = async () => {
     setTried(true);
     if (!reason || (reason === 'Other' && !notes.trim())) return;
-    moveStage(enquiry, 'Lost', { LostReason: reason, LostNotes: notes, NextFollowUpDate: null });
+    const saved = await moveStage(enquiry, 'Lost', { LostReason: reason, LostNotes: notes, NextFollowUpDate: null });
+    if (!saved) return;
     sys(enquiry.EnquiryId, `Marked Lost – ${reason}${notes ? `: ${notes}` : ''}`);
     toast({ title: 'Enquiry marked Lost' });
     onOpenChange(false);
@@ -211,9 +215,10 @@ export function HoldDialog({ open, onOpenChange, enquiry }: { open: boolean; onO
   useEffect(() => {
     if (open) { setDate(''); setNote(''); }
   }, [open]);
-  const save = () => {
+  const save = async () => {
     const iso = fromLocalInput(date);
-    moveStage(enquiry, 'On Hold', { HoldResumeDate: iso, HoldNote: note, NextFollowUpDate: iso ?? enquiry.NextFollowUpDate });
+    const saved = await moveStage(enquiry, 'On Hold', { HoldResumeDate: iso, HoldNote: note, NextFollowUpDate: iso ?? enquiry.NextFollowUpDate });
+    if (!saved) return;
     sys(enquiry.EnquiryId, `On Hold${iso ? ` until ${fmtDateTime(iso)}` : ''}${note ? ` – ${note}` : ''}`);
     toast({ title: 'Enquiry put on hold' });
     onOpenChange(false);
