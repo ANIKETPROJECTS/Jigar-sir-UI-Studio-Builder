@@ -78,7 +78,7 @@ async function assertRecordScope(
           FROM [mkt].[PRB_WebClient]
           WHERE [WebClientId] = @CustId
         `);
-      if (result.recordset[0]?.CreatedBy !== user.UserId) {
+      if (Number(result.recordset[0]?.CreatedBy) !== user.UserId) {
         throw new ApiError(403, "You can only edit clients you created.");
       }
       return;
@@ -92,7 +92,7 @@ async function assertRecordScope(
         WHERE [pkCustID] = @CustId
       `);
     const row = result.recordset[0];
-    if (!row || row.CreatedBy !== user.UserId) {
+    if (!row || Number(row.CreatedBy) !== user.UserId) {
       throw new ApiError(403, "You can only edit clients you created.");
     }
     return;
@@ -115,7 +115,7 @@ async function assertRecordScope(
         WHERE p.[pkProjId] = @ProjId
       `);
     const row = result.recordset[0];
-    if (!row || row.CreatedBy !== user.UserId) {
+    if (!row || Number(row.CreatedBy) !== user.UserId) {
       throw new ApiError(403, "You can only edit projects you created.");
     }
     return;
@@ -173,7 +173,17 @@ async function assertRecordScope(
       FROM [mkt].[PRB_Enquiry]
       WHERE [pkEnquiryId] = @EnquiryId
     `);
-  if (ownerResult.recordset[0]?.CreatedBy !== user.UserId) {
+  const createdBy = ownerResult.recordset[0]?.CreatedBy;
+  if (createdBy === undefined || Number(createdBy) !== user.UserId) {
+    logger.warn(
+      {
+        action: command.action,
+        actorUserId: user.UserId,
+        recordId: enquiryId,
+        creatorUserId: createdBy === undefined ? null : Number(createdBy),
+      },
+      "PRISM workspace ownership check denied",
+    );
     throw new ApiError(403, "You can only change enquiries you created.");
   }
 }
