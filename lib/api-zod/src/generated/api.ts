@@ -9,6 +9,55 @@ import * as zod from 'zod';
 
 
 /**
+ * @summary List web users and their section access
+ */
+export const ListPrismUsersResponseItem = zod.object({
+  "id": zod.int(),
+  "loginId": zod.string(),
+  "name": zod.string(),
+  "admin": zod.boolean(),
+  "marketing": zod.boolean(),
+  "active": zod.boolean(),
+  "sections": zod.array(zod.string())
+})
+export const ListPrismUsersResponse = zod.array(ListPrismUsersResponseItem)
+
+
+/**
+ * @summary Create or update a web user
+ */
+export const savePrismUserBodyLoginIdMax = 80;
+
+export const savePrismUserBodyNameMax = 200;
+
+export const savePrismUserBodyPasswordMin = 12;
+export const savePrismUserBodyPasswordMax = 256;
+
+
+
+export const SavePrismUserBody = zod.object({
+  "id": zod.int(),
+  "loginId": zod.string().min(1).max(savePrismUserBodyLoginIdMax),
+  "name": zod.string().min(1).max(savePrismUserBodyNameMax),
+  "admin": zod.boolean(),
+  "marketing": zod.boolean(),
+  "active": zod.boolean(),
+  "sections": zod.array(zod.string()),
+  "password": zod.string().min(savePrismUserBodyPasswordMin).max(savePrismUserBodyPasswordMax).optional()
+})
+
+export const SavePrismUserResponse = zod.object({
+  "id": zod.int(),
+  "loginId": zod.string(),
+  "name": zod.string(),
+  "admin": zod.boolean(),
+  "marketing": zod.boolean(),
+  "active": zod.boolean(),
+  "sections": zod.array(zod.string())
+})
+
+
+/**
  * Returns server health status
  * @summary Health check
  */
@@ -678,10 +727,10 @@ export const GetAuthSessionResponse = zod.object({
 /**
  * @summary Sign in with a PRISM web account
  */
-export const loginPrismUserBodyUserLoginIdMax = 20;
+export const loginPrismUserBodyUserLoginIdMax = 80;
 
 export const loginPrismUserBodyPasswordMin = 12;
-export const loginPrismUserBodyPasswordMax = 128;
+export const loginPrismUserBodyPasswordMax = 256;
 
 
 
@@ -739,4 +788,5 @@ export const BootstrapPrismAdminResponse = zod.object({
  * @summary End the current PRISM web session
  */
 export const LogoutPrismUserResponse = zod.void()
+
 

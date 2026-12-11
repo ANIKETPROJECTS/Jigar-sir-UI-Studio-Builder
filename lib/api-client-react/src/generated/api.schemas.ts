@@ -5,6 +5,39 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+export interface ManagedWebUser {
+  id: number;
+  loginId: string;
+  name: string;
+  admin: boolean;
+  marketing: boolean;
+  active: boolean;
+  sections: string[];
+}
+
+export interface ManagedWebUserInput {
+  id: number;
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  loginId: string;
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  name: string;
+  admin: boolean;
+  marketing: boolean;
+  active: boolean;
+  sections: string[];
+  /**
+     * @minLength 12
+     * @maxLength 256
+     */
+  password?: string;
+}
+
 export interface HealthStatus {
   status: string;
 }
@@ -554,12 +587,12 @@ export interface AuthSession {
 export interface AuthLoginInput {
   /**
      * @minLength 1
-     * @maxLength 20
+     * @maxLength 80
      */
   UserLoginId: string;
   /**
      * @minLength 12
-     * @maxLength 128
+     * @maxLength 256
      */
   password: string;
 }
@@ -1200,3 +1233,4 @@ export interface PrismCommandResult {
   affectedId: number;
   snapshot: PrismBootstrap;
 }
+

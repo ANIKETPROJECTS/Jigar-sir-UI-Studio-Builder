@@ -11,6 +11,7 @@ import type {
 } from "@workspace/api-zod";
 import type { AuthUser } from "@workspace/api-zod";
 import { assertPrbSchema, requirePrismPool } from "./prism-database";
+import { webUserManagementInstalled } from "./prism-web-users";
 
 type SqlRow = Record<string, unknown>;
 
@@ -77,7 +78,7 @@ export async function getPrismMenuScope(
   user: AuthUser,
   menuCode: string,
 ): Promise<MenuScope | null> {
-  if (user.AdminFlg === "Y") {
+  if (user.AdminFlg === "Y" && !(await webUserManagementInstalled())) {
     return "all";
   }
 
@@ -105,7 +106,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
   await assertPrbSchema(pool);
 
   const menus = new Map<string, MenuScope | null>();
-  for (const menu of ["clients", "contacts", "projects", "workspace"]) {
+  for (const menu of ["clients", "contacts", "projects", "workspace", "enquiries", "quotes", "users"]) {
     menus.set(menu, await getPrismMenuScope(user, menu));
   }
   const clientScope = menus.get("clients") ?? menus.get("contacts") ?? null;
@@ -115,11 +116,16 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
   const fiscalStartYear =
     today.getMonth() >= 3 ? today.getFullYear() : today.getFullYear() - 1;
   const fiscalYear = `${String(fiscalStartYear).slice(-2)}-${String(fiscalStartYear + 1).slice(-2)}`;
+  const userManagementInstalled = await webUserManagementInstalled();
   const [userRows, lookupRows, counterRows] = await Promise.all([
-    pool.request().query<SqlRow>(`
+    pool.request().query<SqlRow>(userManagementInstalled ? `
+      SELECT WebUserId AS UserId, DisplayName AS UserName, AdminFlg
+      FROM mkt.PRB_WebUser WHERE ActiveFlg = 'Y' AND MarketingFlg = 'Y'
+      ORDER BY DisplayName, WebUserId
+    ` : `
       SELECT [pkUserId] AS [UserId], [UserName], [AdminFlg]
       FROM [dbo].[mUser]
-      WHERE [Active] = 'Y'
+      WHERE [Active] = 'Y' AND [AdminFlg] <> 'Y'
       ORDER BY [UserName], [pkUserId]
     `),
     pool.request().query<SqlRow>(`
@@ -584,6 +590,10 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
         ownEnquiryIds.has(item.fkEnquiryId),
       );
       quotes = quotes.filter((quote) => ownEnquiryIds.has(quote.fkEnquiryId));
+    }
+    if (!menus.get("quotes")) {
+      quotes = [];
+      interactions = interactions.filter((interaction) => interaction.fkQuoteId === null);
     }
   }
 

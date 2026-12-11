@@ -95,7 +95,7 @@ function SignInPanel() {
           <Input
             id="prism-login"
             autoComplete="username"
-            maxLength={20}
+            maxLength={setup ? 20 : 80}
             value={userLoginId}
             onChange={(event) => setUserLoginId(event.target.value)}
             required
@@ -108,7 +108,7 @@ function SignInPanel() {
             type="password"
             autoComplete={setup ? "new-password" : "current-password"}
             minLength={12}
-            maxLength={128}
+            maxLength={setup ? 128 : 256}
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             required

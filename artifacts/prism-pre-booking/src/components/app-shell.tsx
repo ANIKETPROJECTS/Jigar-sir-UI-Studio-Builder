@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation } from 'wouter';
-import { Briefcase, Building2, ChevronDown, Clapperboard, ContactRound, FilePlus2, FolderPlus, LogOut, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Sun, UserPlus, FileText, ListChecks } from 'lucide-react';
+import { Briefcase, Building2, ChevronDown, Clapperboard, ContactRound, FilePlus2, FolderPlus, LogOut, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Sun, UserPlus, FileText, ListChecks, UsersRound } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -13,11 +13,12 @@ import { useAuth, useDb, useUi } from '@/mock/store';
 
 const NAV = [
   { href: '/', label: 'Workspace', menu: 'workspace', icon: MessagesSquare, match: (p: string) => p === '/' },
-  { href: '/enquiries', label: 'Enquiries', menu: 'workspace', icon: ListChecks, match: (p: string) => p.startsWith('/enquiries') },
-  { href: '/quotes', label: 'Quotes', menu: 'workspace', icon: FileText, match: (p: string) => p.startsWith('/quotes') },
+  { href: '/enquiries', label: 'Enquiries', menu: 'enquiries', icon: ListChecks, match: (p: string) => p.startsWith('/enquiries') },
+  { href: '/quotes', label: 'Quotes', menu: 'quotes', icon: FileText, match: (p: string) => p.startsWith('/quotes') },
   { href: '/clients', label: 'Clients', menu: 'clients', icon: Building2, match: (p: string) => p.startsWith('/clients') },
   { href: '/contacts', label: 'Contacts', menu: 'contacts', icon: ContactRound, match: (p: string) => p.startsWith('/contacts') },
   { href: '/projects', label: 'Projects', menu: 'projects', icon: Clapperboard, match: (p: string) => p.startsWith('/projects') },
+  { href: '/users', label: 'User Management', menu: 'users', icon: UsersRound, match: (p: string) => p.startsWith('/users') },
 ];
 
 export function useGuardedNavigate() {

@@ -15,6 +15,7 @@ import {
   requirePrismPool,
 } from "./prism-database";
 import type { AuthUser } from "@workspace/api-zod";
+import { webUserManagementInstalled } from "./prism-web-users";
 
 type SqlRow = Record<string, unknown>;
 
@@ -601,13 +602,17 @@ async function saveEnquiry(
       throw new ApiError(400, "The selected contact is not linked to this client.");
     }
   }
+  const managedUsers = await webUserManagementInstalled();
   const owner = await transaction
     .request()
     .input("UserId", sql.BigInt, input.fkOwnerUserId)
-    .query<{ UserId: number }>(`
+    .query<{ UserId: number }>(managedUsers ? `
+      SELECT WebUserId AS UserId FROM mkt.PRB_WebUser
+      WHERE WebUserId = @UserId AND ActiveFlg = 'Y' AND MarketingFlg = 'Y'
+    ` : `
       SELECT [pkUserId] AS [UserId]
       FROM [dbo].[mUser]
-      WHERE [pkUserId] = @UserId AND [Active] = 'Y'
+      WHERE [pkUserId] = @UserId AND [Active] = 'Y' AND [AdminFlg] <> 'Y'
     `);
   if (!owner.recordset[0]) {
     throw new ApiError(400, "Select an active PRISM user to own the enquiry.");

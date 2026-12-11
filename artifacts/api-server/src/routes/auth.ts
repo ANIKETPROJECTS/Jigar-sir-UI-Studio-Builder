@@ -22,6 +22,7 @@ import {
   requirePrismPool,
 } from "../lib/prism-database";
 import { logger } from "../lib/logger";
+import { loadCurrentWebUser, webUserManagementInstalled } from "../lib/prism-web-users";
 
 const router: IRouter = Router();
 const minimumPasswordLength = 12;
@@ -80,21 +81,13 @@ router.get("/auth/session", async (request, response) => {
       return;
     }
 
-    const result = await pool
-      .request()
-      .input("UserId", sql.BigInt, sessionUser.UserId)
-      .query<{ UserId: number; UserName: string; UserLoginId: string; AdminFlg: string }>(`
-        SELECT [pkUserId] AS [UserId], [UserName], [UserLoginId], [AdminFlg]
-        FROM [dbo].[mUser]
-        WHERE [pkUserId] = @UserId AND [Active] = 'Y'
-      `);
-    const row = result.recordset[0];
-    if (!row) {
+    const user = await loadCurrentWebUser(sessionUser.UserId);
+    if (!user) {
       clearSessionCookie(response);
       response.json(authSession(null, setupRequired));
       return;
     }
-    response.json(authSession(toAuthUser(row), setupRequired));
+    response.json(authSession(user, setupRequired));
   } catch (error) {
     sendAuthError(response, error);
   }
@@ -198,10 +191,15 @@ router.post("/auth/login", async (request, response) => {
   try {
     const pool = requirePrismPool();
     await assertPrbSchema(pool);
+    const userManagementInstalled = await webUserManagementInstalled();
     const userResult = await pool
       .request()
-      .input("UserLoginId", sql.VarChar(20), UserLoginId.trim())
-      .query<{ UserId: number; UserName: string; UserLoginId: string; AdminFlg: string }>(`
+      .input("UserLoginId", sql.NVarChar(80), UserLoginId.trim())
+      .query<{ UserId: number; UserName: string; UserLoginId: string; AdminFlg: string }>(userManagementInstalled ? `
+        SELECT WebUserId AS UserId, DisplayName AS UserName, LoginId AS UserLoginId, AdminFlg
+        FROM mkt.PRB_WebUser
+        WHERE LoginId = @UserLoginId AND ActiveFlg = 'Y'
+      ` : `
         SELECT [pkUserId] AS [UserId], [UserName], [UserLoginId], [AdminFlg]
         FROM [dbo].[mUser]
         WHERE [UserLoginId] = @UserLoginId AND [Active] = 'Y'

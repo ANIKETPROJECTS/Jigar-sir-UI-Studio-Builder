@@ -14,6 +14,7 @@ import {
   loadPrismSnapshot,
 } from "../lib/prism-repository";
 import { executePrismCommand } from "../lib/prism-mutations";
+import { loadCurrentWebUser } from "../lib/prism-web-users";
 
 const router: IRouter = Router();
 
@@ -35,32 +36,18 @@ async function requireUser(
 ): Promise<AuthUser | null> {
   const sessionUser = getSessionUser(request);
   if (!sessionUser) return null;
-  const result = await requirePrismPool()
-    .request()
-    .input("UserId", sql.BigInt, sessionUser.UserId)
-    .query<{ UserId: number; UserName: string; UserLoginId: string; AdminFlg: string }>(`
-      SELECT [pkUserId] AS [UserId], [UserName], [UserLoginId], [AdminFlg]
-      FROM [dbo].[mUser]
-      WHERE [pkUserId] = @UserId AND [Active] = 'Y'
-    `);
-  const row = result.recordset[0];
-  if (!row) {
+  const user = await loadCurrentWebUser(sessionUser.UserId);
+  if (!user) {
     clearSessionCookie(response);
     return null;
   }
-  const isAdmin = row.AdminFlg.trim().toUpperCase() === "Y";
-  return {
-    UserId: Number(row.UserId),
-    UserName: row.UserName.trim(),
-    UserLoginId: row.UserLoginId.trim(),
-    Role: isAdmin ? "Admin" : "Marketing Executive",
-    AdminFlg: isAdmin ? "Y" : "N",
-  };
+  return user;
 }
 
 function requiredMenu(command: PrismCommandInput): string {
   if (command.action === "saveClient") return "clients";
   if (command.action === "saveProject") return "projects";
+  if (command.action === "saveQuote" || command.action === "updateQuoteStatus") return "quotes";
   return "workspace";
 }
 
@@ -69,12 +56,12 @@ async function assertRecordScope(
   scope: "own" | "all",
   command: PrismCommandInput,
 ): Promise<void> {
+  if (command.action === "addLookup") {
+    if (user.AdminFlg !== "Y") throw new ApiError(403, "Only a Prism administrator can add shared lookup values.");
+    return;
+  }
   if (scope === "all") return;
   const pool = requirePrismPool();
-
-  if (command.action === "addLookup") {
-    throw new ApiError(403, "Only a Prism administrator can add shared lookup values.");
-  }
 
   if (command.action === "saveClient") {
     if (command.client.CustId <= 0) return;
@@ -205,6 +192,9 @@ router.post("/prism/commands", async (request, response) => {
     if (!user) {
       response.status(401).json({ error: "Sign in to save PRISM changes." });
       return;
+    }
+    if (user.UserId < 0 && (command.action === "saveClient" || command.action === "saveProject")) {
+      throw new ApiError(403, "Independent web users cannot change legacy client or project records until a safe legacy identity mapping is configured.");
     }
     const menuCodes =
       command.action === "saveClient"

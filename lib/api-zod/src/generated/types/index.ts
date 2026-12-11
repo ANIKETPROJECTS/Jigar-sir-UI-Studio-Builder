@@ -64,6 +64,8 @@ export * from './interactionInputInteractionType';
 export * from './interactionInputKind';
 export * from './interactionInputNegApprovalStatus';
 export * from './lookupCollections';
+export * from './managedWebUser';
+export * from './managedWebUserInput';
 export * from './mktUser';
 export * from './mktUserRole';
 export * from './negotiationApprovalCommand';

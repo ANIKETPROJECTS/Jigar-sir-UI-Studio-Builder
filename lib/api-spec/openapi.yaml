@@ -11,6 +11,37 @@ tags:
   - name: health
     description: Health operations
 paths:
+  /prism/users:
+    get:
+      operationId: listPrismUsers
+      tags: [prism]
+      summary: List web users and their section access
+      responses:
+        "200":
+          description: Web users
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ManagedWebUser"
+    post:
+      operationId: savePrismUser
+      tags: [prism]
+      summary: Create or update a web user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManagedWebUserInput"
+      responses:
+        "200":
+          description: Saved user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedWebUser"
   /healthz:
     get:
       operationId: healthCheck
@@ -126,6 +157,33 @@ paths:
           description: Signed out
 components:
   schemas:
+    ManagedWebUser:
+      type: object
+      required: [id, loginId, name, admin, marketing, active, sections]
+      properties:
+        id: { type: integer }
+        loginId: { type: string }
+        name: { type: string }
+        admin: { type: boolean }
+        marketing: { type: boolean }
+        active: { type: boolean }
+        sections:
+          type: array
+          items: { type: string }
+    ManagedWebUserInput:
+      type: object
+      required: [id, loginId, name, admin, marketing, active, sections]
+      properties:
+        id: { type: integer }
+        loginId: { type: string, minLength: 1, maxLength: 80 }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        admin: { type: boolean }
+        marketing: { type: boolean }
+        active: { type: boolean }
+        sections:
+          type: array
+          items: { type: string }
+        password: { type: string, minLength: 12, maxLength: 256 }
     HealthStatus:
       type: object
       properties:
@@ -402,8 +460,8 @@ components:
       type: object
       required: [UserLoginId, password]
       properties:
-        UserLoginId: { type: string, minLength: 1, maxLength: 20 }
-        password: { type: string, minLength: 12, maxLength: 128 }
+        UserLoginId: { type: string, minLength: 1, maxLength: 80 }
+        password: { type: string, minLength: 12, maxLength: 256 }
     AuthBootstrapInput:
       type: object
       required: [UserLoginId, password, bootstrapToken]

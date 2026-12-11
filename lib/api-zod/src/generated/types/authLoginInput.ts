@@ -9,12 +9,12 @@
 export interface AuthLoginInput {
   /**
      * @minLength 1
-     * @maxLength 20
+     * @maxLength 80
      */
   UserLoginId: string;
   /**
      * @minLength 12
-     * @maxLength 128
+     * @maxLength 256
      */
   password: string;
 }
