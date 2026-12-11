@@ -89,7 +89,7 @@ export async function getPrismMenuScope(
     .query<SqlRow>(`
       SELECT [ScopeFlg]
       FROM [mkt].[PRB_UserRights]
-      WHERE [fkUserId] = @UserId
+      WHERE [fkRightsUserId] = @UserId
         AND [ClientCode] = N'DEFAULT'
         AND [AllowFlg] = 'Y'
         AND [MenuCode] = @MenuCode
@@ -405,7 +405,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
         SELECT interaction.[pkInteractionId] AS [InteractionId],
                interaction.[fkEnquiryId], interaction.[Kind], interaction.[Direction],
                interaction.[Channel], interaction.[InteractionType], interaction.[Subject],
-               interaction.[Body], interaction.[fkUserId], interaction.[InteractionDate],
+               interaction.[Body], interaction.[fkInteractionUserId] AS [fkUserId], interaction.[InteractionDate],
                interaction.[DeliveryStatus], interaction.[fkQuoteId],
                interaction.[fkCorrectsId],
                CASE

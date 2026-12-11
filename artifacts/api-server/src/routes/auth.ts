@@ -162,7 +162,7 @@ router.post("/auth/bootstrap", async (request, response) => {
       .input("Now", sql.DateTime2(3), now)
       .query(`
         INSERT INTO [mkt].[PRB_WebLogin]
-          ([fkUserId], [PwdHash], [LockedFlg], [FailedLoginCount],
+          ([fkLoginUserId], [PwdHash], [LockedFlg], [FailedLoginCount],
            [fkUserIDO], [fkUserID], [CreateDate], [ModifiedDate])
         VALUES
           (@UserId, @PwdHash, 'N', 0, @UserId, @UserId, @Now, @Now)
@@ -222,7 +222,7 @@ router.post("/auth/login", async (request, response) => {
       }>(`
         SELECT [PwdHash], [LockedFlg], [LockedUntil]
         FROM [mkt].[PRB_WebLogin]
-        WHERE [fkUserId] = @UserId
+        WHERE [fkLoginUserId] = @UserId
       `);
     const login = loginResult.recordset[0];
     if (
@@ -248,7 +248,7 @@ router.post("/auth/login", async (request, response) => {
                 ELSE NULL
               END,
               [ModifiedDate] = SYSUTCDATETIME()
-          WHERE [fkUserId] = @UserId
+          WHERE [fkLoginUserId] = @UserId
         `);
       response.status(401).json({ error: "Invalid login or password." });
       return;
@@ -266,7 +266,7 @@ router.post("/auth/login", async (request, response) => {
             [LockedFlg] = 'N',
             [LockedUntil] = NULL,
             [ModifiedDate] = SYSUTCDATETIME()
-        WHERE [fkUserId] = @UserId
+        WHERE [fkLoginUserId] = @UserId
       `);
     await transaction.commit();
     transaction = null;

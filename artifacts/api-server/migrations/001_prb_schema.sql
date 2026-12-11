@@ -1,3 +1,6 @@
+USE [Prism];
+GO
+
 /*
   PRISM Pre-Booking schema, version 1.
   Every module-owned object uses the mkt.PRB_ prefix.
@@ -7,11 +10,6 @@
   Review and run this script in the Prism database with an administrative
   account. The application login does not currently have CREATE SCHEMA rights.
 */
-IF DB_NAME() <> N'Prism'
-BEGIN
-  THROW 51000, 'Select the Prism database before running this migration.', 1;
-END;
-
 IF SCHEMA_ID(N'mkt') IS NULL
 BEGIN
   EXEC(N'CREATE SCHEMA [mkt] AUTHORIZATION [dbo]');
@@ -22,6 +20,16 @@ SET XACT_ABORT ON;
 
 BEGIN TRY
   BEGIN TRANSACTION;
+
+  IF (OBJECT_ID(N'mkt.PRB_EnquiryInteraction', N'U') IS NOT NULL
+      AND COL_LENGTH(N'mkt.PRB_EnquiryInteraction', N'fkInteractionUserId') IS NULL)
+    OR (OBJECT_ID(N'mkt.PRB_WebLogin', N'U') IS NOT NULL
+      AND COL_LENGTH(N'mkt.PRB_WebLogin', N'fkLoginUserId') IS NULL)
+    OR (OBJECT_ID(N'mkt.PRB_UserRights', N'U') IS NOT NULL
+      AND COL_LENGTH(N'mkt.PRB_UserRights', N'fkRightsUserId') IS NULL)
+  BEGIN
+    RAISERROR ('Existing PRB tables use an incompatible schema. Stop and review them; no changes were made by this transaction.', 16, 1);
+  END;
 
   IF OBJECT_ID(N'mkt.PRB_SchemaVersion', N'U') IS NULL
   BEGIN
@@ -88,7 +96,7 @@ BEGIN TRY
       [Subject] nvarchar(500) NOT NULL CONSTRAINT [DF_PRB_EnquiryInteraction_Subject] DEFAULT (N''),
       [Body] nvarchar(max) NOT NULL CONSTRAINT [DF_PRB_EnquiryInteraction_Body] DEFAULT (N''),
       [AttachmentsJson] nvarchar(max) NOT NULL CONSTRAINT [DF_PRB_EnquiryInteraction_AttachmentsJson] DEFAULT (N'[]'),
-      [fkUserId] bigint NOT NULL,
+      [fkInteractionUserId] bigint NOT NULL,
       [InteractionDate] datetime2(3) NOT NULL,
       [DeliveryStatus] nvarchar(24) NULL,
       [fkQuoteId] bigint NULL,
@@ -317,7 +325,7 @@ BEGIN TRY
   IF OBJECT_ID(N'mkt.PRB_WebLogin', N'U') IS NULL
   BEGIN
     CREATE TABLE [mkt].[PRB_WebLogin] (
-      [fkUserId] bigint NOT NULL CONSTRAINT [PK_PRB_WebLogin] PRIMARY KEY,
+      [fkLoginUserId] bigint NOT NULL CONSTRAINT [PK_PRB_WebLogin] PRIMARY KEY,
       [PwdHash] nvarchar(512) NOT NULL,
       [LastLogin] datetime2(3) NULL,
       [LockedFlg] varchar(2) NOT NULL CONSTRAINT [DF_PRB_WebLogin_LockedFlg] DEFAULT ('N'),
@@ -333,7 +341,7 @@ BEGIN TRY
   IF OBJECT_ID(N'mkt.PRB_UserRights', N'U') IS NULL
   BEGIN
     CREATE TABLE [mkt].[PRB_UserRights] (
-      [fkUserId] bigint NOT NULL,
+      [fkRightsUserId] bigint NOT NULL,
       [ClientCode] nvarchar(40) NOT NULL,
       [MenuCode] nvarchar(80) NOT NULL,
       [AllowFlg] varchar(2) NOT NULL CONSTRAINT [DF_PRB_UserRights_AllowFlg] DEFAULT ('N'),
@@ -342,7 +350,7 @@ BEGIN TRY
       [fkUserID] bigint NOT NULL,
       [CreateDate] datetime2(3) NOT NULL,
       [ModifiedDate] datetime2(3) NOT NULL,
-      CONSTRAINT [PK_PRB_UserRights] PRIMARY KEY ([fkUserId], [ClientCode], [MenuCode])
+      CONSTRAINT [PK_PRB_UserRights] PRIMARY KEY ([fkRightsUserId], [ClientCode], [MenuCode])
     );
   END;
 
@@ -530,11 +538,10 @@ BEGIN TRY
   );
 
   DECLARE @FaYear nvarchar(12) =
-    CONCAT(
-      RIGHT(CONVERT(nvarchar(4), YEAR(GETDATE()) - CASE WHEN MONTH(GETDATE()) < 4 THEN 1 ELSE 0 END), 2),
-      N'-',
+      RIGHT(CONVERT(nvarchar(4), YEAR(GETDATE()) - CASE WHEN MONTH(GETDATE()) < 4 THEN 1 ELSE 0 END), 2)
+      + N'-' +
       RIGHT(CONVERT(nvarchar(4), YEAR(GETDATE()) + CASE WHEN MONTH(GETDATE()) >= 4 THEN 1 ELSE 0 END), 2)
-    );
+    ;
 
   INSERT INTO [mkt].[PRB_NumberSeries]
     ([ClientCode], [SeriesCode], [FaYear], [LastNo], [FormatStr],
@@ -574,5 +581,9 @@ BEGIN TRY
 END TRY
 BEGIN CATCH
   IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-  THROW;
+  DECLARE @ErrorMessage nvarchar(4000) = ERROR_MESSAGE();
+  DECLARE @ErrorSeverity int = ERROR_SEVERITY();
+  DECLARE @ErrorState int = ERROR_STATE();
+  RAISERROR (@ErrorMessage, @ErrorSeverity, @ErrorState);
 END CATCH;
+GO

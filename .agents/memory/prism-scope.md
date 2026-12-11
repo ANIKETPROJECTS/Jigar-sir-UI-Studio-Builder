@@ -8,3 +8,9 @@ PRISM Pre-Booking is the marketing CRM that runs before the existing P.R.I.S.M. 
 **Why:** The user provided a development plan requiring desktop compatibility, no structural edits to existing Prism tables, and new module data isolated in `mkt`. The user clarified that they may use the old database for CRUD, but the agent must leave it untouched unless explicitly instructed.
 
 **How to apply:** Use versioned additive scripts for `mkt`; never alter, drop, rename, or add columns/indexes/constraints/triggers to existing tables or views. The application may support user-initiated CRUD as approved, but the agent must not independently execute legacy-database DDL or DML; ask before any database mutation or write test. Route authorized app writes through one reviewed data-access layer and preserve desktop ID/audit conventions. Preserve exact existing column names and Y/N flags. Keep interaction history append-only; corrections are new linked entries, never deletion.
+
+The Prism database uses compatibility level 100 and a case-insensitive collation.
+
+**Why:** The user confirmed these existing database settings and does not plan to change the compatibility level.
+
+**How to apply:** Keep migration and application SQL compatible with level 100, and ensure column names remain distinct when compared case-insensitively. Validate scripts without executing database writes.

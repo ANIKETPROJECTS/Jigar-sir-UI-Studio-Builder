@@ -1,26 +1,36 @@
+USE [Prism];
+GO
+
 /*
   Least-privilege access for PRISM Pre-Booking.
   Run after 001_prb_schema.sql in the Prism database.
   This grants no DDL rights on dbo and does not revoke existing desktop grants.
 */
-IF DB_NAME() <> N'Prism'
+IF USER_ID(N'Aniket') IS NULL
 BEGIN
-  THROW 51000, 'Select the Prism database before running this permission script.', 1;
+  RAISERROR ('Database user Aniket was not found in Prism. Map the SQL login to a Prism database user, then rerun this script.', 16, 1);
+  RETURN;
 END;
+
+IF SCHEMA_ID(N'mkt') IS NULL OR OBJECT_ID(N'mkt.PRB_SchemaVersion', N'U') IS NULL
+BEGIN
+  RAISERROR ('Run 001_prb_schema.sql successfully before granting mkt permissions.', 16, 1);
+  RETURN;
+END;
+
+IF NOT EXISTS (SELECT 1 FROM [mkt].[PRB_SchemaVersion] WHERE [VersionNo] = 1)
+BEGIN
+  RAISERROR ('Migration version 1 is not installed. Run 001_prb_schema.sql successfully first.', 16, 1);
+  RETURN;
+END;
+
+SET XACT_ABORT ON;
+BEGIN TRY
+BEGIN TRANSACTION;
 
 IF DATABASE_PRINCIPAL_ID(N'prism_app_crud') IS NULL
 BEGIN
-  CREATE ROLE [prism_app_crud] AUTHORIZATION [dbo];
-END;
-
-IF USER_ID(N'Aniket') IS NULL
-BEGIN
-  THROW 51001, 'Database user Aniket was not found in Prism. Map the SQL login to a Prism database user, then rerun this script.', 1;
-END;
-
-IF SCHEMA_ID(N'mkt') IS NULL
-BEGIN
-  THROW 51002, 'Run 001_prb_schema.sql before granting mkt permissions.', 1;
+  EXEC(N'CREATE ROLE [prism_app_crud] AUTHORIZATION [dbo]');
 END;
 
 IF NOT EXISTS (
@@ -34,7 +44,7 @@ IF NOT EXISTS (
     AND memberPrincipal.[name] = N'Aniket'
 )
 BEGIN
-  ALTER ROLE [prism_app_crud] ADD MEMBER [Aniket];
+  EXEC sys.sp_addrolemember @rolename = N'prism_app_crud', @membername = N'Aniket';
 END;
 
 GRANT SELECT ON SCHEMA::[mkt] TO [prism_app_crud];
@@ -42,11 +52,11 @@ GRANT SELECT ON SCHEMA::[mkt] TO [prism_app_crud];
 GRANT INSERT ON OBJECT::[mkt].[PRB_Enquiry] TO [prism_app_crud];
 GRANT UPDATE ON OBJECT::[mkt].[PRB_Enquiry] TO [prism_app_crud];
 GRANT INSERT ON OBJECT::[mkt].[PRB_EnquiryInteraction] TO [prism_app_crud];
-GRANT UPDATE ([DeliveryStatus], [NegApprovalStatus], [fkUserID], [ModifiedDate])
-  ON OBJECT::[mkt].[PRB_EnquiryInteraction] TO [prism_app_crud];
+GRANT UPDATE ON OBJECT::[mkt].[PRB_EnquiryInteraction]
+  ([DeliveryStatus], [NegApprovalStatus], [fkUserID], [ModifiedDate]) TO [prism_app_crud];
 GRANT INSERT ON OBJECT::[mkt].[PRB_QuoteMain] TO [prism_app_crud];
-GRANT UPDATE ([QuoteStatus], [ApprovalStatus], [fkUserID], [ModifiedDate])
-  ON OBJECT::[mkt].[PRB_QuoteMain] TO [prism_app_crud];
+GRANT UPDATE ON OBJECT::[mkt].[PRB_QuoteMain]
+  ([QuoteStatus], [ApprovalStatus], [fkUserID], [ModifiedDate]) TO [prism_app_crud];
 GRANT INSERT ON OBJECT::[mkt].[PRB_QuoteDet] TO [prism_app_crud];
 GRANT INSERT, UPDATE ON OBJECT::[mkt].[PRB_ProjectMkt] TO [prism_app_crud];
 GRANT INSERT, UPDATE ON OBJECT::[mkt].[PRB_StatusMap] TO [prism_app_crud];
@@ -54,8 +64,8 @@ GRANT INSERT, UPDATE, DELETE ON OBJECT::[mkt].[PRB_ProjectEstimate] TO [prism_ap
 GRANT INSERT, UPDATE, DELETE ON OBJECT::[mkt].[PRB_ProjectRole] TO [prism_app_crud];
 GRANT INSERT, UPDATE, DELETE ON OBJECT::[mkt].[PRB_ProjectSocial] TO [prism_app_crud];
 GRANT INSERT ON OBJECT::[mkt].[PRB_MessageOut] TO [prism_app_crud];
-GRANT UPDATE ([Status], [ProviderRef], [SentDate], [fkUserID], [ModifiedDate])
-  ON OBJECT::[mkt].[PRB_MessageOut] TO [prism_app_crud];
+GRANT UPDATE ON OBJECT::[mkt].[PRB_MessageOut]
+  ([Status], [ProviderRef], [SentDate], [fkUserID], [ModifiedDate]) TO [prism_app_crud];
 GRANT INSERT, UPDATE, DELETE ON OBJECT::[mkt].[PRB_MsgTemplate] TO [prism_app_crud];
 GRANT INSERT, UPDATE ON OBJECT::[mkt].[PRB_Lookup] TO [prism_app_crud];
 GRANT INSERT, UPDATE ON OBJECT::[mkt].[PRB_Config] TO [prism_app_crud];
@@ -81,3 +91,14 @@ GRANT INSERT, UPDATE ON OBJECT::[dbo].[mContact] TO [prism_app_crud];
 GRANT INSERT, UPDATE, DELETE ON OBJECT::[dbo].[mCustomer_Contact] TO [prism_app_crud];
 GRANT INSERT, UPDATE ON OBJECT::[dbo].[mProject] TO [prism_app_crud];
 GRANT UPDATE ON OBJECT::[dbo].[IdSerial] TO [prism_app_crud];
+
+COMMIT TRANSACTION;
+END TRY
+BEGIN CATCH
+  IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+  DECLARE @ErrorMessage nvarchar(4000) = ERROR_MESSAGE();
+  DECLARE @ErrorSeverity int = ERROR_SEVERITY();
+  DECLARE @ErrorState int = ERROR_STATE();
+  RAISERROR (@ErrorMessage, @ErrorSeverity, @ErrorState);
+END CATCH;
+GO

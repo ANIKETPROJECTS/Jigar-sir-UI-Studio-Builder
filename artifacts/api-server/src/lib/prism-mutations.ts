@@ -522,11 +522,8 @@ async function nextBusinessNumber(
   const fyResult = await transaction.request().query<{ FaYear: string }>(`
     DECLARE @Year int = YEAR(GETDATE());
     DECLARE @StartYear int = @Year - CASE WHEN MONTH(GETDATE()) < 4 THEN 1 ELSE 0 END;
-    SELECT CONCAT(
-      RIGHT(CONVERT(varchar(4), @StartYear), 2),
-      '-',
-      RIGHT(CONVERT(varchar(4), @StartYear + 1), 2)
-    ) AS [FaYear]
+    SELECT RIGHT(CONVERT(varchar(4), @StartYear), 2)
+      + '-' + RIGHT(CONVERT(varchar(4), @StartYear + 1), 2) AS [FaYear]
   `);
   const faYear = fyResult.recordset[0]?.FaYear;
   if (!faYear) throw new ApiError(503, "The financial-year number series is unavailable.");
@@ -797,7 +794,7 @@ async function appendInteraction(
     .query(`
       INSERT INTO [mkt].[PRB_EnquiryInteraction]
         ([pkInteractionId], [fkEnquiryId], [cpkSrno], [Kind], [Direction], [Channel],
-         [InteractionType], [Subject], [Body], [AttachmentsJson], [fkUserId],
+         [InteractionType], [Subject], [Body], [AttachmentsJson], [fkInteractionUserId],
          [InteractionDate], [DeliveryStatus], [fkQuoteId], [fkCorrectsId],
          [CorrectedFlg], [RateAsked], [RateOffered], [DiscReqAmt], [DiscReqPct],
          [DiscApprAmt], [DiscApprPct], [NegotiationReason], [NegApprovalStatus],
