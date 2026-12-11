@@ -13,6 +13,7 @@ Marketing workspace for managing clients, projects, and pre-booking enquiries fo
 - The API server requires Node.js 24, `PRISM_RELAY_PRIVATE_KEY_B64` and `PRISM_SQL_PASSWORD` secrets, plus `PRISM_RELAY_HOST` and `PRISM_RELAY_HOST_KEY` environment variables.
 - `PRISM_SQL_DATABASE` and `PRISM_SQL_USER` are optional; they default to `Prism` and `Aniket`.
 - The API server verifies the SQL connection on startup with `SELECT DB_NAME()`. It does not yet expose client/project CRUD routes.
+- The SQL permission setup grants `prism_app_crud` table creation and CRUD rights in the `replit_agent` schema. The test table `replit_agent.ReplitCrudSmokeTest_20261211` remains empty after a successful CRUD check.
 
 ## Stack
 
