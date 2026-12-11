@@ -239,6 +239,7 @@ export async function startPrismSql(): Promise<void> {
       { database: connectedDatabase, transport: "SSH relay" },
       "Prism SQL Server connection verified",
     );
+
   } catch (error) {
     const sshDetails = sshStderr
       .trim()
