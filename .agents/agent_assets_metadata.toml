@@ -1,0 +1,16 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "FwofMVqYgI1nD-oXAU-LQ"
+uri = "file://PRISM_DATABASE_TABLE_INVENTORY.md"
+type = "text"
+title = "PRISM database table inventory"
+description = "Plain-language guide to the seven legacy tables used by the app and all 23 tables defined in PRB migrations."
+logical_id = "c6cab1fb-fdd5-46df-8105-179717527974"
+content_hash = "sha256:15e3d007ea64b07cea709dd8952826cae0a07e7268faa28a97f05cee07c86577"
+size = 16213
+mtime_ms = 1796987098501
+storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:b752427d-869c-4eb7-926c-8a2aa099ba57/c6cab1fb-fdd5-46df-8105-179717527974/929374b8-6552-4eef-96bb-0afdf6d72c0a"
+storage_version_token = "1796987135819149"
+content_type = "text/markdown"
