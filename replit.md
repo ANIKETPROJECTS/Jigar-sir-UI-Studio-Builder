@@ -1,44 +1,24 @@
-# [Project name]
+# PRISM Pre-Booking
 
-_Replace the heading above with the project's name, and this line with one sentence describing what this app does for users._
+UI-only marketing workspace for managing clients, projects, and pre-booking enquiries for a film and post-production studio.
 
 ## Run & Operate
 
-- `pnpm --filter @workspace/api-server run dev` — run the API server (port 5000)
-- `pnpm run typecheck` — full typecheck across all packages
-- `pnpm run build` — typecheck + build all packages
-- `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
-- `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
-- Required env: `DATABASE_URL` — Postgres connection string
+- The Replit preview runs the `artifacts/prism-pre-booking: web` service defined in `artifacts/prism-pre-booking/.replit-artifact/artifact.toml`.
+- Install the web app and its workspace dependencies with `pnpm install --filter @workspace/prism-pre-booking...`.
+- Check the web app with `pnpm --filter @workspace/prism-pre-booking run typecheck`.
+- The current PRISM app uses local mock data. It does not require a database URL or external service credentials to run.
 
 ## Stack
 
-- pnpm workspaces, Node.js 24, TypeScript 5.9
-- API: Express 5
-- DB: PostgreSQL + Drizzle ORM
-- Validation: Zod (`zod/v4`), `drizzle-zod`
-- API codegen: Orval (from OpenAPI spec)
-- Build: esbuild (CJS bundle)
+- pnpm workspaces, React, Vite, and TypeScript
+- Client-side state and sample data are implemented in the PRISM web artifact.
 
 ## Where things live
 
-_Populate as you build — short repo map plus pointers to the source-of-truth file for DB schema, API contracts, theme files, etc._
-
-## Architecture decisions
-
-_Populate as you build — non-obvious choices a reader couldn't infer from the code (3-5 bullets)._
-
-## Product
-
-_Describe the high-level user-facing capabilities of this app once they exist._
-
-## User preferences
-
-_Populate as you build — explicit user instructions worth remembering across sessions._
-
-## Gotchas
-
-_Populate as you build — sharp edges, "always run X before Y" rules._
+- `artifacts/prism-pre-booking/src/` — PRISM web UI and local mock data.
+- `artifacts/prism-pre-booking/.replit-artifact/artifact.toml` — preview path, service command, and port.
+- `artifacts/api-server/` and `lib/db/` — separate API and database scaffolding; they are not needed by the current UI-only preview.
 
 ## Pointers
 
