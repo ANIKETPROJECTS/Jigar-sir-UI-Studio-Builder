@@ -219,8 +219,16 @@ export async function startPrismSql(): Promise<void> {
     });
 
     prismPool.on("error", (error) => {
+      const diagnostic =
+        error instanceof Error
+          ? {
+              errorName: error.name,
+              errorMessage: error.message.slice(0, 500),
+              code: getErrorCode(error),
+            }
+          : { errorName: "UnknownError", code: getErrorCode(error) };
       logger.error(
-        { code: getErrorCode(error) },
+        diagnostic,
         "Prism SQL connection pool reported an error",
       );
     });

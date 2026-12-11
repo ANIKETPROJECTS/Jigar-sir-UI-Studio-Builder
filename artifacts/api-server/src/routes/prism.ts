@@ -19,13 +19,45 @@ import { webClientStorageInstalled } from "../lib/prism-web-clients";
 
 const router: IRouter = Router();
 
-function sendPrismError(response: Response, error: unknown): void {
+function sendPrismError(
+  response: Response,
+  error: unknown,
+  context: Record<string, unknown> = {},
+): void {
   if (error instanceof ApiError) {
     response.status(error.status).json({ error: error.message });
     return;
   }
+  const details =
+    error instanceof Error
+      ? {
+          ...context,
+          errorName: error.name,
+          errorMessage: error.message.slice(0, 500),
+          errorCode:
+            "code" in error && typeof error.code === "string"
+              ? error.code
+              : undefined,
+          sqlNumber:
+            "number" in error && typeof error.number === "number"
+              ? error.number
+              : undefined,
+          sqlState:
+            "state" in error && typeof error.state === "number"
+              ? error.state
+              : undefined,
+          sqlClass:
+            "class" in error && typeof error.class === "number"
+              ? error.class
+              : undefined,
+          sqlLine:
+            "lineNumber" in error && typeof error.lineNumber === "number"
+              ? error.lineNumber
+              : undefined,
+        }
+      : { ...context, errorName: "UnknownError" };
   logger.error(
-    { errorName: error instanceof Error ? error.name : "UnknownError" },
+    details,
     "PRISM workspace request failed",
   );
   response.status(500).json({ error: "The PRISM workspace request failed." });
@@ -211,6 +243,7 @@ router.post("/prism/commands", async (request, response) => {
     return;
   }
   const command = parsed.data as PrismCommandInput;
+  let failureStage = "authenticate";
 
   try {
     const user = await requireUser(request, response);
@@ -233,15 +266,21 @@ router.post("/prism/commands", async (request, response) => {
     if (!scope) {
       throw new ApiError(403, "Your Prism account cannot make this change.");
     }
+    failureStage = "check-record-scope";
     await assertRecordScope(user, scope, command);
+    failureStage = "execute-command";
     const affectedId = await executePrismCommand(user, command);
+    failureStage = "reload-workspace";
     const snapshot = await loadPrismSnapshot(user);
     response.json({
       affectedId,
       snapshot: GetPrismBootstrapResponse.parse(snapshot),
     });
   } catch (error) {
-    sendPrismError(response, error);
+    sendPrismError(response, error, {
+      action: command.action,
+      failureStage,
+    });
   }
 });
 
