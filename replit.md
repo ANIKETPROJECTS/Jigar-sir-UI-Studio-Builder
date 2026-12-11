@@ -7,7 +7,7 @@ Marketing workspace for managing PRISM clients, contacts, projects, enquiries, c
 - The application connects to the existing SQL Server database `Prism` through the API server and SSH relay.
 - New web-module tables use the separate `mkt.PRB_*` namespace. The application never creates or migrates database objects at startup.
 - An administrator must review and run `artifacts/api-server/migrations/001_prb_schema.sql` and then `002_prb_permissions.sql` in the Prism database before enabling web access.
-- User management additionally requires administrator review and execution of `003_prb_web_users.sql`. New accounts and access rights are stored in `mkt`; the migration reads existing desktop identities only to preserve existing web logins.
+- User management additionally requires administrator review and execution of `003_prb_web_users.sql`. Independent web-user client/contact storage requires `004_prb_web_clients.sql`. These migrations create only `mkt` tables; migration 003 reads existing desktop identities only to preserve existing web logins.
 - The schema migration creates only the new `mkt` schema and `PRB_` tables. It must not alter existing Prism tables or views.
 - The API may read legacy client, contact, project, status, and active-user data. Legacy writes are limited to actions initiated by a signed-in user in the web UI and to the specific legacy records required by those actions.
 - Do not run SQL mutations or DDL against Prism directly as the agent. Never read `dbo.mUser.UserPwd`.

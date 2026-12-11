@@ -12,6 +12,7 @@ import type {
 import type { AuthUser } from "@workspace/api-zod";
 import { assertPrbSchema, requirePrismPool } from "./prism-database";
 import { webUserManagementInstalled } from "./prism-web-users";
+import { webClientStorageInstalled } from "./prism-web-clients";
 
 type SqlRow = Record<string, unknown>;
 
@@ -189,7 +190,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
   let quotes: Quote[] = [];
 
   if (clientScope) {
-    const [customerRows, contactRows] = await Promise.all([
+    const [customerRows, contactRows, webStorageInstalled] = await Promise.all([
       pool.request().query<SqlRow>(`
         SELECT [pkCustID] AS [CustId], [CustName], [CustAlias], [PanNum], [GstNum],
                [CustAddress], [CustMail], [ContactPerson], [Mobile], [CustTele],
@@ -208,8 +209,36 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
         INNER JOIN [dbo].[mContact] AS c ON c.[pkContID] = cc.[fkContId]
         ORDER BY cc.[cpkCustId], cc.[cpkSrno]
       `),
+      webClientStorageInstalled(),
     ]);
-    customers = customerRows.recordset.map((row) => ({
+    let webCustomerRows: SqlRow[] = [];
+    let webContactRows: SqlRow[] = [];
+    if (webStorageInstalled) {
+      const [webCustomers, webContacts] = await Promise.all([
+        pool.request().query<SqlRow>(`
+          SELECT [WebClientId] AS [CustId], [CustName], [CustAlias], [PanNum], [GstNum],
+                 [CustAddress], [CustMail], [ContactPerson], [Mobile], [CustTele],
+                 [Notes], [Active], [fkUserIDO], [fkUserID], [CreateDate], [ModifiedDate]
+          FROM [mkt].[PRB_WebClient]
+          ORDER BY [CustName], [WebClientId]
+        `),
+        pool.request().query<SqlRow>(`
+          SELECT c.[WebContactId] AS [ContId], cc.[fkWebClientId] AS [fkCustId],
+                 cc.[cpkSrno], c.[ContType], c.[ContPerson], c.[ContAddress],
+                 c.[ContMobile1], c.[ContMobile2], c.[ContTele1], c.[ContTele2],
+                 c.[ContMail1], c.[ContMail2], c.[Notes], c.[Active],
+                 cc.[DefaultFlg], c.[fkUserIDO], c.[fkUserID],
+                 c.[CreateDate], c.[ModifiedDate]
+          FROM [mkt].[PRB_WebClientContact] AS cc
+          INNER JOIN [mkt].[PRB_WebContact] AS c
+            ON c.[WebContactId] = cc.[fkWebContactId]
+          ORDER BY cc.[fkWebClientId], cc.[cpkSrno]
+        `),
+      ]);
+      webCustomerRows = webCustomers.recordset;
+      webContactRows = webContacts.recordset;
+    }
+    customers = [...customerRows.recordset, ...webCustomerRows].map((row) => ({
       CustId: numberValue(row, "CustId"),
       CustName: stringValue(row, "CustName"),
       CustAlias: stringValue(row, "CustAlias"),
@@ -227,7 +256,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
       CreateDate: dateValue(row, "CreateDate"),
       ModifiedDate: dateValue(row, "ModifiedDate"),
     }));
-    contacts = contactRows.recordset.map((row) => ({
+    contacts = [...contactRows.recordset, ...webContactRows].map((row) => ({
       ContId: numberValue(row, "ContId"),
       fkCustId: numberValue(row, "fkCustId"),
       cpkSrno: numberValue(row, "cpkSrno"),

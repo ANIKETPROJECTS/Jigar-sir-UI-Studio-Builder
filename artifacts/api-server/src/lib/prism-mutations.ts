@@ -106,6 +106,7 @@ async function saveWebClient(
   transaction: Transaction,
   actorId: number,
   input: ClientInput,
+  isAdmin: boolean,
 ): Promise<number> {
   await assertWebClientStorageInstalled();
   if (input.contacts.filter((contact) => contact.DefaultFlg === "Y").length > 1) {
@@ -235,7 +236,7 @@ async function saveWebClient(
       if (!existing.recordset[0]) {
         throw new ApiError(404, "The selected web contact is not linked to this client.");
       }
-      if (Number(existing.recordset[0].OwnerId) !== actorId) {
+      if (!isAdmin && Number(existing.recordset[0].OwnerId) !== actorId) {
         throw new ApiError(403, "You can only change web contacts you created.");
       }
       await contactRequest.query(`
@@ -329,9 +330,10 @@ async function saveClient(
   transaction: Transaction,
   actorId: number,
   input: ClientInput,
+  isAdmin: boolean,
 ): Promise<number> {
   if (actorId < 0 || input.CustId < 0) {
-    return saveWebClient(transaction, actorId, input);
+    return saveWebClient(transaction, actorId, input, isAdmin);
   }
   if (input.contacts.filter((contact) => contact.DefaultFlg === "Y").length > 1) {
     throw new ApiError(400, "Choose no more than one default contact.");
@@ -823,24 +825,43 @@ async function saveEnquiry(
   transaction: Transaction,
   actorId: number,
   input: EnquiryInput,
+  isAdmin: boolean,
 ): Promise<number> {
+  const webClientId = input.fkCustId < 0;
+  if (webClientId) await assertWebClientStorageInstalled();
   const customer = await transaction
     .request()
     .input("CustId", sql.BigInt, input.fkCustId)
-    .query<{ CustId: number }>(`
+    .input("ActorId", sql.BigInt, actorId)
+    .input("IsAdmin", sql.Char(1), isAdmin ? "Y" : "N")
+    .query<{ CustId: number }>(webClientId ? `
+      SELECT [WebClientId] AS [CustId]
+      FROM [mkt].[PRB_WebClient] WITH (UPDLOCK, HOLDLOCK)
+      WHERE [WebClientId] = @CustId AND [Active] = 'Y'
+        AND (@IsAdmin = 'Y' OR [fkUserIDO] = @ActorId)
+    ` : `
       SELECT [pkCustID] AS [CustId]
       FROM [dbo].[mCustomer] WITH (UPDLOCK, HOLDLOCK)
       WHERE [pkCustID] = @CustId AND [Active] = 'Y'
+        AND (@IsAdmin = 'Y' OR [fkUserIDO] = @ActorId)
     `);
   if (!customer.recordset[0]) {
     throw new ApiError(400, "Select an active client for the enquiry.");
   }
-  if (input.fkContId > 0) {
+  if (input.fkContId > 0 || input.fkContId <= -2) {
+    const webContactId = input.fkContId < 0;
+    if (webContactId !== webClientId) {
+      throw new ApiError(400, "Select a contact from the same client store.");
+    }
     const contact = await transaction
       .request()
       .input("CustId", sql.BigInt, input.fkCustId)
       .input("ContId", sql.BigInt, input.fkContId)
-      .query<{ ContactId: number }>(`
+      .query<{ ContactId: number }>(webContactId ? `
+        SELECT [fkWebContactId] AS [ContactId]
+        FROM [mkt].[PRB_WebClientContact]
+        WHERE [fkWebClientId] = @CustId AND [fkWebContactId] = @ContId
+      ` : `
         SELECT [fkContId] AS [ContactId]
         FROM [dbo].[mCustomer_Contact]
         WHERE [cpkCustId] = @CustId AND [fkContId] = @ContId
@@ -895,7 +916,11 @@ async function saveEnquiry(
     .request()
     .input("EnquiryId", sql.BigInt, enquiryId)
     .input("CustId", sql.BigInt, input.fkCustId)
-    .input("ContId", sql.BigInt, input.fkContId > 0 ? input.fkContId : null)
+    .input(
+      "ContId",
+      sql.BigInt,
+      input.fkContId > 0 || input.fkContId <= -2 ? input.fkContId : null,
+    )
     .input("EnqNo", sql.NVarChar(40), enqNo)
     .input("EnqDate", sql.DateTime2(3), now)
     .input("Source", sql.NVarChar(40), input.Source.trim())
@@ -1414,11 +1439,21 @@ export async function executePrismCommand(
   return runTransaction(async (transaction) => {
     switch (command.action) {
       case "saveClient":
-        return saveClient(transaction, user.UserId, command.client);
+        return saveClient(
+          transaction,
+          user.UserId,
+          command.client,
+          user.AdminFlg === "Y",
+        );
       case "saveProject":
         return saveProject(transaction, user.UserId, command.project);
       case "saveEnquiry":
-        return saveEnquiry(transaction, user.UserId, command.enquiry);
+        return saveEnquiry(
+          transaction,
+          user.UserId,
+          command.enquiry,
+          user.AdminFlg === "Y",
+        );
       case "appendInteraction":
         return appendInteraction(transaction, user.UserId, command.interaction);
       case "saveQuote":

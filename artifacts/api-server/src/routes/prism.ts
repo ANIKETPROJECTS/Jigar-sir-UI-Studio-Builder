@@ -15,6 +15,7 @@ import {
 } from "../lib/prism-repository";
 import { executePrismCommand } from "../lib/prism-mutations";
 import { loadCurrentWebUser } from "../lib/prism-web-users";
+import { webClientStorageInstalled } from "../lib/prism-web-clients";
 
 const router: IRouter = Router();
 
@@ -64,7 +65,24 @@ async function assertRecordScope(
   const pool = requirePrismPool();
 
   if (command.action === "saveClient") {
-    if (command.client.CustId <= 0) return;
+    if (command.client.CustId === 0) return;
+    if (command.client.CustId < 0) {
+      if (!(await webClientStorageInstalled())) {
+        throw new ApiError(503, "Independent web-user client storage is not installed.");
+      }
+      const result = await pool
+        .request()
+        .input("CustId", sql.BigInt, command.client.CustId)
+        .query<{ CreatedBy: number }>(`
+          SELECT [fkUserIDO] AS [CreatedBy]
+          FROM [mkt].[PRB_WebClient]
+          WHERE [WebClientId] = @CustId
+        `);
+      if (result.recordset[0]?.CreatedBy !== user.UserId) {
+        throw new ApiError(403, "You can only edit clients you created.");
+      }
+      return;
+    }
     const result = await pool
       .request()
       .input("CustId", sql.BigInt, command.client.CustId)
@@ -190,8 +208,8 @@ router.post("/prism/commands", async (request, response) => {
       response.status(401).json({ error: "Sign in to save PRISM changes." });
       return;
     }
-    if (user.UserId < 0 && (command.action === "saveClient" || command.action === "saveProject")) {
-      throw new ApiError(403, "Independent web users cannot change legacy client or project records until a safe legacy identity mapping is configured.");
+    if (user.UserId < 0 && command.action === "saveProject") {
+      throw new ApiError(403, "Independent web users cannot create legacy Prism projects.");
     }
     const menuCodes = [requiredMenu(command)];
     const availableScopes = await Promise.all(
