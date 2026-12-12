@@ -264,7 +264,7 @@ export default function ActivityLog() {
               <h1 className="text-[25px] font-extrabold tracking-[-0.04em] text-[#202740] md:text-[29px]">Activity log</h1>
               <span className="hidden rounded-md border border-[#dfe3f1] bg-white px-2 py-1 text-[10px] font-semibold text-[#67718d] sm:inline-flex">ADMIN ONLY</span>
             </div>
-            <p className="mt-1 text-[13px] text-[#707991]">A verifiable history of changes across your PRISM workspace.</p>
+            <p className="mt-1 text-[13px] text-[#707991]">Changes made through the PRISM web workspace. Earlier entries may have limited details.</p>
           </div>
           <div className="flex items-center gap-2 rounded-lg border border-[#e0e4ef] bg-white px-3 py-2 shadow-[0_1px_2px_rgba(35,45,78,.03)]">
             <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[#eef0fb] text-[#4d58ac]"><Activity className="h-3.5 w-3.5" /></span>

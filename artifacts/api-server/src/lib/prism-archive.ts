@@ -56,6 +56,35 @@ async function getTarget(
   return result.recordset[0];
 }
 
+async function getPurgeSnapshot(
+  transaction: Transaction,
+  entityType: EntityType,
+  entityId: number,
+): Promise<Record<string, unknown>> {
+  const definition = entityType === "client"
+    ? entityId < 0 ? ["mkt.PRB_WebClient", "WebClientId"] : ["dbo.mCustomer", "pkCustID"]
+    : entityType === "contact"
+      ? entityId < 0 ? ["mkt.PRB_WebContact", "WebContactId"] : ["dbo.mContact", "pkContID"]
+      : entityType === "project"
+        ? ["dbo.mProject", "pkProjId"]
+        : entityType === "enquiry"
+          ? ["mkt.PRB_Enquiry", "pkEnquiryId"]
+          : ["mkt.PRB_QuoteMain", "pkQuoteId"];
+  const record = await transaction.request().input("id", sql.BigInt, entityId)
+    .query<Record<string, unknown>>(`SELECT * FROM ${definition[0]} WHERE ${definition[1]}=@id`);
+  const snapshot: Record<string, unknown> = { record: record.recordset[0] ?? null };
+  if (entityType === "project") {
+    const extension = await transaction.request().input("id", sql.BigInt, entityId)
+      .query<Record<string, unknown>>("SELECT * FROM mkt.PRB_ProjectMkt WHERE fkProjId=@id");
+    snapshot.marketing = extension.recordset[0] ?? null;
+  } else if (entityType === "quote") {
+    const lines = await transaction.request().input("id", sql.BigInt, entityId)
+      .query<Record<string, unknown>>("SELECT * FROM mkt.PRB_QuoteDet WHERE fkQuoteId=@id ORDER BY cpkSrno");
+    snapshot.lines = lines.recordset;
+  }
+  return snapshot;
+}
+
 async function assertPurgeSafe(
   transaction: Transaction,
   entityType: EntityType,
@@ -192,7 +221,7 @@ export async function applyArchiveOperation(
       recordLabel: target.Label,
       summary: `Archived ${EntityType} ${target.Label}`,
       oldValue: JSON.stringify({ archived: false, active: previousActive }),
-      newValue: JSON.stringify({ archived: true, active: "N" }),
+      newValue: JSON.stringify({ archived: true, active: previousActive === null ? null : "N" }),
     });
     return EntityId;
   }
@@ -241,6 +270,7 @@ export async function applyArchiveOperation(
   const purgeTarget = await getTarget(transaction, EntityType, EntityId);
   if (!purgeTarget) throw new ApiError(404, "This archived record no longer exists.");
   await assertPurgeSafe(transaction, EntityType, EntityId);
+  const purgeSnapshot = await getPurgeSnapshot(transaction, EntityType, EntityId);
   try {
     if (EntityType === "client" && EntityId < 0) {
       await transaction.request().input("id", sql.BigInt, EntityId)
@@ -278,7 +308,7 @@ export async function applyArchiveOperation(
     entityType: "archive",
     recordLabel: purgeTarget.Label,
     summary: `Permanently deleted ${EntityType} ${purgeTarget.Label}`,
-    oldValue: JSON.stringify({ archived: true, label: purgeTarget.Label, active: purgeTarget.Active }),
+    oldValue: JSON.stringify({ archived: true, ...purgeSnapshot }),
     newValue: null,
   });
   await transaction.request().input("type", sql.NVarChar(24), EntityType)

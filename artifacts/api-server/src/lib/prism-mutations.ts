@@ -24,6 +24,49 @@ type SqlRow = Record<string, unknown>;
 
 const WEB_CONTACT_TEMP_ID_CUTOFF = -1_000_000_000_000;
 
+async function auditContacts(
+  transaction: Transaction,
+  actorId: number,
+  tableName: string,
+  oldContacts: SqlRow[],
+  contacts: ClientInput["contacts"],
+  ids: number[],
+): Promise<void> {
+  for (const [index, contact] of contacts.entries()) {
+    const id = ids[index];
+    if (id === undefined) continue;
+    const previous = oldContacts.find((row) => Number(row.ContId) === id);
+    const next = {
+      ContId: id,
+      ContType: contact.ContType.trim(),
+      ContPerson: contact.ContPerson.trim(),
+      ContAddress: contact.ContAddress.trim(),
+      ContMobile1: contact.ContMobile1.trim(),
+      ContMobile2: contact.ContMobile2.trim(),
+      ContTele1: contact.ContTele1.trim(),
+      ContTele2: contact.ContTele2.trim(),
+      ContMail1: contact.ContMail1.trim(),
+      ContMail2: contact.ContMail2.trim(),
+      Notes: contact.Notes.trim(),
+      Active: contact.Active,
+      DefaultFlg: contact.DefaultFlg,
+    };
+    if (previous && Object.entries(next).every(([key, value]) =>
+      String(previous[key] ?? "") === String(value ?? "")
+    )) continue;
+    await insertPrbAudit(transaction, {
+      userId: actorId,
+      tableName,
+      recordId: String(id),
+      action: previous ? "UPDATE" : "INSERT",
+      entityType: "contacts",
+      recordLabel: contact.ContPerson.trim(),
+      oldValue: previous ? JSON.stringify(previous) : null,
+      newValue: JSON.stringify(next),
+    });
+  }
+}
+
 function setLegacyCustomerFields(
   request: sql.Request,
   value: ClientInput,
@@ -387,6 +430,7 @@ async function saveWebClient(
       })),
     }),
   });
+  await auditContacts(transaction, actorId, "mkt.PRB_WebContact", oldContactsResult.recordset, input.contacts, resolvedContactIds);
   return clientId;
 }
 
@@ -411,7 +455,7 @@ async function saveClient(
     .request()
     .input("CustId", sql.BigInt, customerId)
     .query<SqlRow>(`
-      SELECT [pkCustID] AS [CustId], [CustName], [CustAlias], [PanNum], [GstNum],
+      SELECT [CustName], [CustAlias], [PanNum], [GstNum],
              [CustAddress], [CustTele], [CustMail], [ContactPerson], [Mobile],
              [Notes], [Active]
       FROM [dbo].[mCustomer] WITH (UPDLOCK, HOLDLOCK)
@@ -649,6 +693,7 @@ async function saveClient(
       })),
     }),
   });
+  await auditContacts(transaction, actorId, "dbo.mContact", oldContactsResult.recordset, input.contacts, resolvedContactIds);
   return customerId;
 }
 
@@ -697,7 +742,7 @@ async function saveProject(
     .request()
     .input("ProjId", sql.BigInt, projectId)
     .query<SqlRow>(`
-      SELECT p.[pkProjId] AS [ProjId], p.[fkCustId], p.[fkContId], p.[ProjName],
+      SELECT p.[fkCustId], p.[fkContId], p.[ProjName],
              p.[ProjAlias], p.[ProjType], p.[DealHrs], p.[DealMin], p.[Notes],
              p.[Active], p.[fkProjStatusId], pm.[fkEnquiryId], pm.[MktStatus],
              pm.[FullProjName], pm.[fkInChargeUserId], pm.[PackageFlg],
@@ -909,6 +954,7 @@ async function saveProject(
         DealMin: input.DealMin,
         Notes: input.Notes.trim(),
         Active: input.Active,
+        fkProjStatusId: Number(legacyStatusId),
         fkEnquiryId: input.fkEnquiryId,
         MktStatus: input.MktStatus,
         FullProjName: input.FullProjName.trim() || input.ProjName.trim(),
@@ -1153,6 +1199,7 @@ async function saveEnquiry(
       fkCustId: input.fkCustId,
       fkContId: input.fkContId > 0 || input.fkContId <= -2 ? input.fkContId : null,
       EnqNo: enqNo,
+      EnqDate: oldEnquiry?.["EnqDate"] ?? now,
       Source: input.Source.trim(),
       Requirement: input.Requirement.trim(),
       ExpectedValue: input.ExpectedValue,
@@ -1305,7 +1352,9 @@ async function appendInteraction(
       InteractionType: input.InteractionType,
       Subject: input.Subject,
       Body: input.Body,
-      Attachments: input.Attachments,
+      Attachments: input.Attachments.map(({ FileId, FileName, FileSize, FileType }) => ({
+        FileId, FileName, FileSize, FileType,
+      })),
       fkQuoteId: input.fkQuoteId,
       fkCorrectsId: input.fkCorrectsId,
       RateAsked: input.RateAsked,
