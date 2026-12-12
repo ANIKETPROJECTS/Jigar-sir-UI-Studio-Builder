@@ -170,6 +170,9 @@ components:
         sections:
           type: array
           items: { type: string }
+        permissions:
+          type: array
+          items: { type: string }
     ManagedWebUserInput:
       type: object
       required: [id, loginId, name, admin, marketing, active, sections]
@@ -181,6 +184,9 @@ components:
         marketing: { type: boolean }
         active: { type: boolean }
         sections:
+          type: array
+          items: { type: string }
+        permissions:
           type: array
           items: { type: string }
         password: { type: string, minLength: 12, maxLength: 256 }

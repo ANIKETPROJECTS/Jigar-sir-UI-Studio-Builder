@@ -6,6 +6,7 @@ import { ApiError, insertPrbAudit, requirePrismPool } from "../lib/prism-databas
 import { getPrismMenuScope } from "../lib/prism-repository";
 import { loadCurrentWebUser, webUserManagementInstalled } from "../lib/prism-web-users";
 import { logger } from "../lib/logger";
+import { assertActionRight } from "../lib/prism-action-rights";
 
 const router: IRouter = Router();
 const allowedSections = ["workspace", "enquiries", "quotes", "clients", "contacts", "projects", "users"];
@@ -27,6 +28,9 @@ function fail(response: Response, error: unknown) {
 
 async function listUsers(): Promise<ManagedWebUser[]> {
   const pool = requirePrismPool();
+  const installed = await pool.request().query<{ ready: number }>(`
+    SELECT CASE WHEN OBJECT_ID(N'mkt.PRB_ActionRights', N'U') IS NOT NULL THEN 1 ELSE 0 END AS ready
+  `);
   const result = await pool.request().query<{
     WebUserId: number; LoginId: string; DisplayName: string; AdminFlg: string;
     MarketingFlg: string; ActiveFlg: string; MenuCode: string | null;
@@ -46,6 +50,16 @@ async function listUsers(): Promise<ManagedWebUser[]> {
     });
     if (row.MenuCode && allowedSections.includes(row.MenuCode)) users.get(id)!.sections.push(row.MenuCode);
   }
+  if (installed.recordset[0]?.ready === 1) {
+    for (const user of users.values()) user.permissions = [];
+    const rights = await pool.request().query<{ fkRightsUserId: number; MenuCode: string; ActionCode: string }>(`
+      SELECT fkRightsUserId, MenuCode, ActionCode FROM mkt.PRB_ActionRights
+      WHERE ClientCode = N'DEFAULT' AND AllowFlg = 'Y'
+    `);
+    for (const row of rights.recordset) {
+      users.get(Number(row.fkRightsUserId))?.permissions?.push(`${row.MenuCode}:${row.ActionCode}`);
+    }
+  }
   return [...users.values()];
 }
 
@@ -63,6 +77,13 @@ router.post("/prism/users", async (request, response) => {
     const parsed = SavePrismUserBody.safeParse(request.body);
     if (!parsed.success) throw new ApiError(400, "Invalid user details.");
     const input = parsed.data;
+    await assertActionRight(actor, "users", input.id === 0 ? "create" : "edit");
+    const installed = await requirePrismPool().request().query<{ ready: number }>(`
+      SELECT CASE WHEN OBJECT_ID(N'mkt.PRB_ActionRights', N'U') IS NOT NULL THEN 1 ELSE 0 END AS ready
+    `);
+    if (installed.recordset[0]?.ready !== 1 && input.permissions !== undefined) {
+      throw new ApiError(503, "The detailed permissions migration must be installed before setting action permissions.");
+    }
     const loginId = input.loginId.trim(), name = input.name.trim();
     if (!loginId || !name) throw new ApiError(400, "A login ID and name are required.");
     if (input.id === 0 && !input.password) throw new ApiError(400, "A password is required for a new account.");
@@ -71,6 +92,12 @@ router.post("/prism/users", async (request, response) => {
     if (!input.admin && sections.includes("users")) throw new ApiError(400, "Only administrators can manage users.");
     if ((sections.includes("enquiries") || sections.includes("quotes")) && !sections.includes("workspace"))
       throw new ApiError(400, "Enquiries and Quotes require Workspace access.");
+    const permissions = [...new Set(input.permissions ?? [])];
+    if (installed.recordset[0]?.ready === 1 && input.permissions === undefined)
+      throw new ApiError(400, "Action permissions are required.");
+    const validPermissions = new Set(allowedSections.flatMap(section => ["create", "edit", "delete"].map(action => `${section}:${action}`)));
+    if (permissions.some(permission => !validPermissions.has(permission) || !sections.includes(permission.split(":")[0]!)))
+      throw new ApiError(400, "An action permission is invalid or its section is not selected.");
     const pool = requirePrismPool();
     tx = new sql.Transaction(pool);
     await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
@@ -84,6 +111,8 @@ router.post("/prism/users", async (request, response) => {
     if (duplicate.recordset.length) throw new ApiError(409, "That login ID is already in use.");
     if (input.id === actor.UserId && (!input.active || !input.admin || !sections.includes("users")))
       throw new ApiError(400, "You cannot remove your own administrator access.");
+    if (input.id === actor.UserId && installed.recordset[0]?.ready === 1 && !permissions.includes("users:edit"))
+      throw new ApiError(400, "You cannot remove your own user-management edit permission.");
     let id = input.id;
     if (id === 0) {
       const counter = await t.request().query<{ LastId: number }>(
@@ -125,6 +154,23 @@ router.post("/prism/users", async (request, response) => {
           INSERT INTO mkt.PRB_UserRights (fkRightsUserId, ClientCode, MenuCode, AllowFlg, ScopeFlg, fkUserIDO, fkUserID, CreateDate, ModifiedDate)
           VALUES (@id, N'DEFAULT', @menu, @allowed, @scope, @actor, @actor, SYSUTCDATETIME(), SYSUTCDATETIME());
       `);
+    }
+    if (installed.recordset[0]?.ready === 1) {
+      for (const section of allowedSections) {
+        for (const action of ["create", "edit", "delete"]) {
+          await t.request().input("id", sql.BigInt, id).input("menu", sql.NVarChar(80), section)
+            .input("action", sql.NVarChar(16), action)
+            .input("allowed", sql.Char(1), permissions.includes(`${section}:${action}`) ? "Y" : "N")
+            .input("actor", sql.BigInt, actor.UserId).query(`
+            IF EXISTS (SELECT 1 FROM mkt.PRB_ActionRights WHERE fkRightsUserId=@id AND ClientCode=N'DEFAULT' AND MenuCode=@menu AND ActionCode=@action)
+              UPDATE mkt.PRB_ActionRights SET AllowFlg=@allowed, fkUserID=@actor, ModifiedDate=SYSUTCDATETIME()
+              WHERE fkRightsUserId=@id AND ClientCode=N'DEFAULT' AND MenuCode=@menu AND ActionCode=@action;
+            ELSE
+              INSERT INTO mkt.PRB_ActionRights (fkRightsUserId, ClientCode, MenuCode, ActionCode, AllowFlg, fkUserIDO, fkUserID, CreateDate, ModifiedDate)
+              VALUES (@id, N'DEFAULT', @menu, @action, @allowed, @actor, @actor, SYSUTCDATETIME(), SYSUTCDATETIME());
+          `);
+        }
+      }
     }
     await insertPrbAudit(t, { userId: actor.UserId, tableName: "mkt.PRB_WebUser", recordId: String(id), action: input.id === 0 ? "INSERT" : "UPDATE", newValue: JSON.stringify({loginId, admin:input.admin, marketing:input.marketing, active:input.active, sections}) });
     await t.commit(); tx = null;

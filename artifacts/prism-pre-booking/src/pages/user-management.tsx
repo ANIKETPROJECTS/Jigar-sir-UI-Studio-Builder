@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, KeyRound, Pencil, Plus, RefreshCw, Search, ShieldCheck, UsersRound, X } from 'lucide-react';
+import { AlertTriangle, Info, KeyRound, Pencil, Plus, RefreshCw, Search, ShieldCheck, UsersRound, X } from 'lucide-react';
 import {
   getListPrismUsersQueryKey,
   useListPrismUsers,
@@ -23,10 +23,16 @@ const SECTIONS = [
 ] as const;
 const ALL = SECTIONS.map((s) => s.key) as string[];
 const MARKETING_DEFAULT = ALL.filter((s) => s !== 'users');
+const ACTIONS = ['create', 'edit', 'delete'] as const;
+const ACTION_LABEL: Record<string, string> = { create: 'Create', edit: 'Edit', delete: 'Delete' };
+const allPerms = (sections: string[]) => sections.flatMap((s) => ACTIONS.map((a) => `${s}:${a}`));
+const marketingPerms = (sections: string[]) => sections.flatMap((s) => [`${s}:create`, `${s}:edit`]);
+const permsFor = (sections: string[], admin: boolean, marketing: boolean) => admin ? allPerms(sections) : marketing ? marketingPerms(sections) : [];
+const VALID = new Set(ALL.flatMap((s) => ACTIONS.map((a) => `${s}:${a}`)));
 
-type Draft = { id: number; loginId: string; name: string; admin: boolean; marketing: boolean; active: boolean; sections: string[]; password: string; confirm: string };
+type Draft = { id: number; loginId: string; name: string; admin: boolean; marketing: boolean; active: boolean; sections: string[]; permissions: string[]; legacy: boolean; password: string; confirm: string };
 
-const blank = (): Draft => ({ id: 0, loginId: '', name: '', admin: false, marketing: true, active: true, sections: [...MARKETING_DEFAULT], password: '', confirm: '' });
+const blank = (): Draft => ({ id: 0, loginId: '', name: '', admin: false, marketing: true, active: true, sections: [...MARKETING_DEFAULT], permissions: marketingPerms(MARKETING_DEFAULT), legacy: false, password: '', confirm: '' });
 
 function errMessage(e: unknown): string {
   if (e && typeof e === 'object') {
@@ -52,19 +58,39 @@ export default function UserManagement() {
     return (data ?? []).filter((u) => !t || u.name.toLowerCase().includes(t) || u.loginId.toLowerCase().includes(t)).sort((a, b) => a.name.localeCompare(b.name));
   }, [data, query]);
 
+  const migrationMissing = (data ?? []).some((u) => !u.permissions);
   const open = (u?: ManagedWebUser) => {
     setFormError(null);
     setResetPw(false);
-    setDraft(u ? { id: u.id, loginId: u.loginId, name: u.name, admin: u.admin, marketing: u.marketing, active: u.active, sections: [...u.sections], password: '', confirm: '' } : blank());
+    setDraft(u ? { id: u.id, loginId: u.loginId, name: u.name, admin: u.admin, marketing: u.marketing, active: u.active, sections: [...u.sections], permissions: u.permissions ? u.permissions.filter((p) => VALID.has(p)) : [], legacy: !u.permissions, password: '', confirm: '' } : { ...blank(), legacy: migrationMissing });
   };
   const close = () => { if (!save.isPending) setDraft(null); };
   const isNew = draft?.id === 0;
   const needPw = isNew || resetPw;
 
   const set = (patch: Partial<Draft>) => setDraft((d) => (d ? { ...d, ...patch } : d));
-  const toggleSection = (key: string) => setDraft((d) => d ? { ...d, sections: d.sections.includes(key) ? d.sections.filter((s) => s !== key) : [...d.sections, key] } : d);
-  const setAdmin = (v: boolean) => setDraft((d) => d ? { ...d, admin: v, sections: v ? [...ALL] : d.marketing ? [...MARKETING_DEFAULT] : d.sections.filter((s) => s !== 'users') } : d);
-  const setMarketing = (v: boolean) => setDraft((d) => d ? { ...d, marketing: v, sections: v && !d.admin ? Array.from(new Set([...d.sections, ...MARKETING_DEFAULT])) : d.sections } : d);
+  const toggleSection = (key: string) => setDraft((d) => {
+    if (!d) return d;
+    if (d.sections.includes(key)) return { ...d, sections: d.sections.filter((s) => s !== key), permissions: d.permissions.filter((p) => !p.startsWith(`${key}:`)) };
+    const add = permsFor([key], d.admin, d.marketing);
+    return { ...d, sections: [...d.sections, key], permissions: Array.from(new Set([...d.permissions, ...add])) };
+  });
+  const toggleAction = (key: string, action: string) => setDraft((d) => {
+    if (!d) return d;
+    const p = `${key}:${action}`;
+    return { ...d, permissions: d.permissions.includes(p) ? d.permissions.filter((x) => x !== p) : [...d.permissions, p] };
+  });
+  const setAdmin = (v: boolean) => setDraft((d) => {
+    if (!d) return d;
+    const sections = v ? [...ALL] : d.marketing ? [...MARKETING_DEFAULT] : d.sections.filter((s) => s !== 'users');
+    return { ...d, admin: v, sections, permissions: permsFor(sections, v, d.marketing) };
+  });
+  const setMarketing = (v: boolean) => setDraft((d) => {
+    if (!d) return d;
+    if (!(v && !d.admin)) return { ...d, marketing: v };
+    const added = MARKETING_DEFAULT.filter((s) => !d.sections.includes(s));
+    return { ...d, marketing: v, sections: [...d.sections, ...added], permissions: Array.from(new Set([...d.permissions, ...marketingPerms(added)])) };
+  });
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -79,7 +105,7 @@ export default function UserManagement() {
     }
     setFormError(null);
     save.mutate(
-      { data: { id: draft.id, loginId, name, admin: draft.admin, marketing: draft.marketing, active: draft.active, sections: ALL.filter((s) => draft.sections.includes(s)), ...(needPw ? { password: draft.password } : {}) } },
+      { data: { id: draft.id, loginId, name, admin: draft.admin, marketing: draft.marketing, active: draft.active, sections: ALL.filter((s) => draft.sections.includes(s)), ...(draft.legacy ? {} : { permissions: draft.permissions.filter((p) => VALID.has(p) && draft.sections.includes(p.split(':')[0])) }), ...(needPw ? { password: draft.password } : {}) } },
       {
         onSuccess: (u) => {
           qc.invalidateQueries({ queryKey: getListPrismUsersQueryKey() });
@@ -186,8 +212,8 @@ export default function UserManagement() {
               <fieldset className="space-y-2">
                 <legend className="mb-1 text-sm font-medium">Role and status</legend>
                 {([
-                  ['admin', 'Administrator', 'Defaults to every section, including Users.', draft.admin, setAdmin],
-                  ['marketing', 'Marketing', 'Can own enquiries. Defaults to all sections except Users.', draft.marketing, setMarketing],
+                  ['admin', 'Administrator', 'Defaults to every section and action. Choices stay editable.', draft.admin, setAdmin],
+                  ['marketing', 'Marketing', 'Can own enquiries. Defaults to working sections, including create and edit in Workspace.', draft.marketing, setMarketing],
                   ['active', 'Active', 'Inactive users cannot sign in.', draft.active, (v: boolean) => set({ active: v })],
                 ] as const).map(([k, label, hint, val, fn]) => (
                   <label key={k} className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 hover-elevate">
@@ -198,18 +224,41 @@ export default function UserManagement() {
               </fieldset>
 
               <fieldset>
-                <legend className="mb-2 flex items-center gap-1.5 text-sm font-medium"><ShieldCheck className="h-4 w-4 text-primary" aria-hidden /> Section access</legend>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                <legend className="mb-1 flex items-center gap-1.5 text-sm font-medium"><ShieldCheck className="h-4 w-4 text-primary" aria-hidden /> Section permissions</legend>
+                <p className="mb-2 text-xs text-muted-foreground">Enabling a section grants view. Choose what else this person can do inside it.</p>
+                {draft.legacy && (
+                  <div role="note" className="mb-2 flex gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200" data-testid="notice-permissions-premigration">
+                    <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+                    <span><span className="font-semibold">Action permissions require the permissions migration.</span> It is not installed, so only section access is saved for this account. Create, edit and delete choices are unavailable until the migration runs.</span>
+                  </div>
+                )}
+                <ul className="divide-y overflow-hidden rounded-lg border" role="list">
                   {SECTIONS.map((s) => {
                     const on = draft.sections.includes(s.key);
                     return (
-                      <label key={s.key} className={cn('flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors', on ? 'border-primary/40 bg-accent text-accent-foreground' : 'bg-card')}>
-                        <input type="checkbox" className="h-4 w-4 accent-[hsl(var(--primary))]" checked={on} onChange={() => toggleSection(s.key)} data-testid={`checkbox-section-${s.key}`} />
-                        {s.label}
-                      </label>
+                      <li key={s.key} className={cn('px-3 py-2 transition-colors', on ? 'bg-accent/60' : 'bg-card')} data-testid={`tree-section-${s.key}`}>
+                        <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold">
+                          <input type="checkbox" className="h-4 w-4 accent-[hsl(var(--primary))]" checked={on} onChange={() => toggleSection(s.key)} data-testid={`checkbox-section-${s.key}`} />
+                          {s.label}
+                          <span className="ml-auto text-[11px] font-medium text-muted-foreground">{on ? 'View' : 'No access'}</span>
+                        </label>
+                        {on && !draft.legacy && (
+                          <div className="panel-in ml-[7px] mt-1.5 flex flex-wrap gap-1.5 border-l-2 border-primary/30 pl-4" role="group" aria-label={`${s.label} actions`}>
+                            {ACTIONS.map((a) => {
+                              const has = draft.permissions.includes(`${s.key}:${a}`);
+                              return (
+                                <label key={a} className={cn('flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium', has ? 'border-primary/40 bg-card text-accent-foreground' : 'bg-card/60 text-muted-foreground')}>
+                                  <input type="checkbox" className="h-3.5 w-3.5 accent-[hsl(var(--primary))]" checked={has} onChange={() => toggleAction(s.key, a)} data-testid={`checkbox-perm-${s.key}-${a}`} />
+                                  {ACTION_LABEL[a]}
+                                </label>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </li>
                     );
                   })}
-                </div>
+                </ul>
               </fieldset>
 
               {!isNew && !resetPw ? (

@@ -18,7 +18,8 @@ export const ListPrismUsersResponseItem = zod.object({
   "admin": zod.boolean(),
   "marketing": zod.boolean(),
   "active": zod.boolean(),
-  "sections": zod.array(zod.string())
+  "sections": zod.array(zod.string()),
+  "permissions": zod.array(zod.string()).optional()
 })
 export const ListPrismUsersResponse = zod.array(ListPrismUsersResponseItem)
 
@@ -43,6 +44,7 @@ export const SavePrismUserBody = zod.object({
   "marketing": zod.boolean(),
   "active": zod.boolean(),
   "sections": zod.array(zod.string()),
+  "permissions": zod.array(zod.string()).optional(),
   "password": zod.string().min(savePrismUserBodyPasswordMin).max(savePrismUserBodyPasswordMax).optional()
 })
 
@@ -53,7 +55,8 @@ export const SavePrismUserResponse = zod.object({
   "admin": zod.boolean(),
   "marketing": zod.boolean(),
   "active": zod.boolean(),
-  "sections": zod.array(zod.string())
+  "sections": zod.array(zod.string()),
+  "permissions": zod.array(zod.string()).optional()
 })
 
 

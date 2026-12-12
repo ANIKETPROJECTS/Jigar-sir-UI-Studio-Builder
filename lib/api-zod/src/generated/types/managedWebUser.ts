@@ -14,4 +14,5 @@ export interface ManagedWebUser {
   marketing: boolean;
   active: boolean;
   sections: string[];
+  permissions?: string[];
 }

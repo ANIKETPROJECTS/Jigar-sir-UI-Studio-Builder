@@ -16,6 +16,7 @@ import {
 import { executePrismCommand } from "../lib/prism-mutations";
 import { loadCurrentWebUser } from "../lib/prism-web-users";
 import { webClientStorageInstalled } from "../lib/prism-web-clients";
+import { actionRightsInstalled, assertActionRight } from "../lib/prism-action-rights";
 
 const router: IRouter = Router();
 
@@ -265,6 +266,31 @@ router.post("/prism/commands", async (request, response) => {
         : null;
     if (!scope) {
       throw new ApiError(403, "Your Prism account cannot make this change.");
+    }
+    let action: "create" | "edit" = "edit";
+    if (command.action === "saveClient") action = command.client.CustId === 0 ? "create" : "edit";
+    if (command.action === "saveProject") action = command.project.ProjId <= 0 ? "create" : "edit";
+    if (command.action === "saveEnquiry") action = command.enquiry.EnquiryId <= 0 ? "create" : "edit";
+    if (command.action === "appendInteraction" || command.action === "saveQuote") action = "create";
+    await assertActionRight(user, requiredMenu(command), action);
+    if (command.action === "saveClient" && await actionRightsInstalled()) {
+      const contacts = command.client.contacts;
+      const web = user.UserId < 0 || command.client.CustId < 0;
+      const isNewContact = (id: number) => web ? id === 0 || id === -1 || id <= -1_000_000_000_000 : id <= 0;
+      if (contacts.some(contact => isNewContact(contact.ContId)))
+        await assertActionRight(user, "contacts", "create");
+      if (contacts.some(contact => !isNewContact(contact.ContId)))
+        await assertActionRight(user, "contacts", "edit");
+      if (command.client.CustId !== 0) {
+        const linked = await requirePrismPool().request()
+          .input("clientId", sql.BigInt, command.client.CustId)
+          .query<{ ContactId: number }>(web
+            ? "SELECT fkWebContactId AS ContactId FROM mkt.PRB_WebClientContact WHERE fkWebClientId = @clientId"
+            : "SELECT fkContId AS ContactId FROM dbo.mCustomer_Contact WHERE cpkCustId = @clientId");
+        const kept = new Set(contacts.map(contact => contact.ContId));
+        if (linked.recordset.some(row => !kept.has(Number(row.ContactId))))
+          await assertActionRight(user, "contacts", "delete");
+      }
     }
     failureStage = "check-record-scope";
     await assertRecordScope(user, scope, command);

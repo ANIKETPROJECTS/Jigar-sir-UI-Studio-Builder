@@ -13,6 +13,7 @@ export interface ManagedWebUser {
   marketing: boolean;
   active: boolean;
   sections: string[];
+  permissions?: string[];
 }
 
 export interface ManagedWebUserInput {
@@ -31,6 +32,7 @@ export interface ManagedWebUserInput {
   marketing: boolean;
   active: boolean;
   sections: string[];
+  permissions?: string[];
   /**
      * @minLength 12
      * @maxLength 256
