@@ -14,3 +14,8 @@ The Prism database uses compatibility level 100 and a case-insensitive collation
 **Why:** The user confirmed these existing database settings and does not plan to change the compatibility level.
 
 **How to apply:** Keep migration and application SQL compatible with level 100, and ensure column names remain distinct when compared case-insensitively. Validate scripts without executing database writes.
+
+Deleted records should go to a separate Archive section, where they can be restored or permanently deleted.
+
+**Why:** The user asked for an Archive section with restore and permanent-delete options.
+**How to apply:** Make archive operations subject to user permissions and creator-only visibility; protect related records and require confirmation for permanent deletion.
