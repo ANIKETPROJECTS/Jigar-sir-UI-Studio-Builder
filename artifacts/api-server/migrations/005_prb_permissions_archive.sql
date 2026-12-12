@@ -2,10 +2,10 @@ USE [Prism];
 GO
 
 /*
-  DRAFT - DO NOT RUN. The archive and authorization integration are incomplete.
-  PRISM web action permissions and archive.
-  Requires schema version 4. Creates only mkt objects.
-  Review this migration before running it in SSMS.
+  PRISM web action permissions and recoverable Archive.
+  Requires schema version 4. Creates mkt tables and grants the app role
+  object-level DELETE for explicit, API-guarded permanent Archive purges.
+  An administrator must review and execute this migration in SSMS.
 */
 SET XACT_ABORT ON;
 BEGIN TRY
@@ -40,6 +40,7 @@ BEGIN TRY
       CreatorUserId bigint NOT NULL,
       ArchivedByUserId bigint NOT NULL,
       ArchivedAt datetime2(3) NOT NULL,
+      PreviousActive char(1) NULL,
       CONSTRAINT PK_PRB_Archive PRIMARY KEY (EntityType, EntityId, ParentId),
       CONSTRAINT CK_PRB_Archive_Entity CHECK
         (EntityType IN (N'client', N'contact', N'project', N'enquiry', N'quote'))
@@ -55,7 +56,8 @@ BEGIN TRY
     FROM mkt.PRB_UserRights AS r
     INNER JOIN mkt.PRB_WebUser AS u ON u.WebUserId = r.fkRightsUserId
     CROSS JOIN (SELECT N'create' AS ActionCode UNION ALL SELECT N'edit' UNION ALL SELECT N'delete') AS a
-    WHERE r.AllowFlg = 'Y' AND (a.ActionCode <> N'delete' OR u.AdminFlg = 'Y')
+    WHERE r.AllowFlg = 'Y'
+      AND (a.ActionCode <> N'delete' OR (u.AdminFlg = 'Y' AND r.MenuCode NOT IN (N'workspace', N'users')))
       AND NOT EXISTS (
         SELECT 1 FROM mkt.PRB_ActionRights AS existing
         WHERE existing.fkRightsUserId = r.fkRightsUserId
@@ -67,6 +69,16 @@ BEGIN TRY
   END;
   GRANT SELECT, INSERT, UPDATE, DELETE ON OBJECT::mkt.PRB_ActionRights TO prism_app_crud;
   GRANT SELECT, INSERT, UPDATE, DELETE ON OBJECT::mkt.PRB_Archive TO prism_app_crud;
+  GRANT DELETE ON OBJECT::mkt.PRB_WebClient TO prism_app_crud;
+  GRANT DELETE ON OBJECT::mkt.PRB_WebContact TO prism_app_crud;
+  /*
+    These object-level DELETE grants support only explicit, user-confirmed
+    permanent deletion from Archive. The API verifies section permission,
+    ownership, Archive membership, and linked-record safety before deleting.
+  */
+  GRANT DELETE ON OBJECT::dbo.mCustomer TO prism_app_crud;
+  GRANT DELETE ON OBJECT::dbo.mContact TO prism_app_crud;
+  GRANT DELETE ON OBJECT::dbo.mProject TO prism_app_crud;
   COMMIT TRANSACTION;
 END TRY
 BEGIN CATCH

@@ -1,11 +1,13 @@
 import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
-import { ArrowUpRight, ListChecks, Plus, Search } from "lucide-react";
+import { ArrowUpRight, ListChecks, Pencil, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState, StageChip, inputCls } from "@/components/common";
 import { useDb, useUi } from "@/mock/store";
 import { fmtDateTime, fmtINR } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { ArchiveRecordButton } from "@/components/archive-record-button";
+import { canPerformAction, isArchivedRecord } from "@/mock/live-data";
 
 export default function EnquiriesList() {
   const db = useDb();
@@ -13,11 +15,14 @@ export default function EnquiriesList() {
   const [, navigate] = useLocation();
   const [query, setQuery] = useState("");
   const [stage, setStage] = useState("All stages");
+  const canCreate = canPerformAction("enquiries", "create");
+  const canEdit = canPerformAction("enquiries", "edit");
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return [...db.enquiries]
       .filter((enquiry) => stage === "All stages" || enquiry.Stage === stage)
+      .filter((enquiry) => !isArchivedRecord("enquiry", enquiry.EnquiryId))
       .filter((enquiry) => {
         if (!q) return true;
         const client = db.customers.find((item) => item.CustId === enquiry.fkCustId);
@@ -45,9 +50,9 @@ export default function EnquiriesList() {
             </div>
             <h1 className="text-2xl font-extrabold tracking-tight">Enquiries</h1>
           </div>
-          <Button onClick={() => ui.setNewEnquiryOpen(true)} className="gap-1.5">
+          {canCreate && <Button onClick={() => ui.setNewEnquiryOpen(true)} className="gap-1.5">
             <Plus className="h-4 w-4" /> New Enquiry
-          </Button>
+          </Button>}
         </div>
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <div className="relative w-full max-w-sm">
@@ -78,7 +83,7 @@ export default function EnquiriesList() {
               icon={<ListChecks className="h-5 w-5" />}
               title={query ? "No enquiries match your search" : "No enquiries yet"}
               body="Create an enquiry to start tracking a client conversation."
-              action={<Button onClick={() => ui.setNewEnquiryOpen(true)}>+ New Enquiry</Button>}
+              action={canCreate ? <Button onClick={() => ui.setNewEnquiryOpen(true)}>+ New Enquiry</Button> : undefined}
             />
           ) : (
             <div className="overflow-x-auto">
@@ -92,6 +97,7 @@ export default function EnquiriesList() {
                     <th className="px-4 py-3 text-left">Next follow-up</th>
                     <th className="px-4 py-3 text-right">Expected value</th>
                     <th className="px-4 py-3" />
+                    <th className="px-4 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
@@ -102,8 +108,8 @@ export default function EnquiriesList() {
                     return (
                       <tr
                         key={enquiry.EnquiryId}
-                        className="cursor-pointer transition hover:bg-muted/30"
-                        onClick={() => navigate(`/?enq=${enquiry.EnquiryId}`)}
+                        className={cn("transition hover:bg-muted/30", canEdit && "cursor-pointer")}
+                        onClick={() => canEdit && navigate(`/?enq=${enquiry.EnquiryId}`)}
                       >
                         <td className="px-4 py-3">
                           <div className="font-semibold">{enquiry.EnqNo}</div>
@@ -118,6 +124,12 @@ export default function EnquiriesList() {
                         <td className="px-4 py-3 text-muted-foreground">{enquiry.NextFollowUpDate ? fmtDateTime(enquiry.NextFollowUpDate) : "—"}</td>
                         <td className="px-4 py-3 text-right font-semibold tabular-nums">{fmtINR(enquiry.ExpectedValue)}</td>
                         <td className="px-4 py-3 text-right text-muted-foreground"><ArrowUpRight className="ml-auto h-4 w-4" /></td>
+                        <td className="px-4 py-2 text-right" onClick={(event) => event.stopPropagation()}>
+                          <div className="inline-flex items-center gap-1">
+                            {canEdit && <Button type="button" variant="ghost" size="icon" aria-label={`Edit ${enquiry.EnqNo}`} onClick={() => navigate(`/?enq=${enquiry.EnquiryId}`)}><Pencil className="h-4 w-4" /></Button>}
+                            <ArchiveRecordButton entityType="enquiry" entityId={enquiry.EnquiryId} section="enquiries" label={enquiry.EnqNo} compact />
+                          </div>
+                        </td>
                       </tr>
                     );
                   })}

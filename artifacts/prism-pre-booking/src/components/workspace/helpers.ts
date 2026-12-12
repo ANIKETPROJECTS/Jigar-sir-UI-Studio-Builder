@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import { CURRENT_USER_ID, DISCOUNT_THRESHOLD_PCT, STAGES, service, type AttachmentFile, type Channel, type Enquiry, type EnquiryInteraction, type Quote, type Stage } from '@/mock/live-data';
+import { canPerformAction, CURRENT_USER_ID, DISCOUNT_THRESHOLD_PCT, STAGES, service, type AttachmentFile, type Channel, type Enquiry, type EnquiryInteraction, type Quote, type Stage } from '@/mock/live-data';
 import { fmtDate, fmtINR } from '@/lib/format';
 import { toast } from '@/hooks/use-toast';
 
@@ -20,12 +20,14 @@ export async function runDbAction<T>(
 }
 
 export function simulateDelivery(id: number, channel: Channel | null) {
+  if (!canPerformAction('workspace', 'edit')) return;
   setTimeout(() => void runDbAction(() => service.setDeliveryStatus(id, 'Sent'), 'Message status could not be updated'), 900);
   setTimeout(() => void runDbAction(() => service.setDeliveryStatus(id, 'Delivered'), 'Message status could not be updated'), 2200);
   if (channel === 'WhatsApp') setTimeout(() => void runDbAction(() => service.setDeliveryStatus(id, 'Read'), 'Message status could not be updated'), 6000);
 }
 
 export async function moveStage(e: Enquiry, to: Stage, extra: Partial<Enquiry> = {}) {
+  if (!canPerformAction('enquiries', 'edit')) return e;
   if (e.Stage === to && !Object.keys(extra).length) return e;
   const saved = await runDbAction(
     () => service.saveEnquiry({ ...e, ...extra, Stage: to, PrevStage: e.Stage === to ? e.PrevStage : e.Stage }),

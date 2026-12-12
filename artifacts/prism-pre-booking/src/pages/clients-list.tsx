@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Link, useLocation } from 'wouter';
-import { ArrowDown, ArrowUp, Building2, Plus, Search } from 'lucide-react';
+import { ArrowDown, ArrowUp, Building2, Pencil, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Chip, EmptyState, inputCls } from '@/components/common';
 import { useDb } from '@/mock/store';
 import type { Customer } from '@/mock/live-data';
 import { cn } from '@/lib/utils';
+import { ArchiveRecordButton } from '@/components/archive-record-button';
+import { canPerformAction, isArchivedRecord } from '@/mock/live-data';
 
 type SortKey = 'CustName' | 'CustAlias' | 'ContactPerson' | 'Mobile' | 'CustMail' | 'GstNum' | 'open';
 const OPEN_STAGES = ['New', 'Contacted', 'Quote Sent', 'Negotiation', 'On Hold'];
@@ -16,11 +18,14 @@ export default function ClientsList() {
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<'Active' | 'Inactive' | 'All'>('Active');
   const [sort, setSort] = useState<{ k: SortKey; dir: 1 | -1 }>({ k: 'CustName', dir: 1 });
-  const openCount = (id: number) => db.enquiries.filter((e) => e.fkCustId === id && OPEN_STAGES.includes(e.Stage)).length;
+  const openCount = (id: number) => db.enquiries.filter((e) => e.fkCustId === id && !isArchivedRecord('enquiry', e.EnquiryId) && OPEN_STAGES.includes(e.Stage)).length;
+  const canCreate = canPerformAction('clients', 'create');
+  const canEdit = canPerformAction('clients', 'edit');
 
   const rows = useMemo(() => {
     const s = q.toLowerCase();
     return db.customers
+      .filter((c) => !isArchivedRecord('client', c.CustId))
       .filter((c) => (filter === 'All' ? true : filter === 'Active' ? c.Active === 'Y' : c.Active === 'N'))
       .filter((c) => !s || [c.CustName, c.CustAlias, c.ContactPerson, c.Mobile, c.CustMail, c.GstNum].some((v) => v.toLowerCase().includes(s)))
       .sort((a, b) => {
@@ -48,9 +53,9 @@ export default function ClientsList() {
             <div className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Customer Master</div>
             <h1 className="text-2xl font-extrabold tracking-tight">Clients</h1>
           </div>
-          <Button onClick={() => navigate('/clients/new')} data-testid="button-new-client" className="gap-1.5">
+          {canCreate && <Button onClick={() => navigate('/clients/new')} data-testid="button-new-client" className="gap-1.5">
             <Plus className="h-4 w-4" /> New Client
-          </Button>
+          </Button>}
         </div>
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <div className="relative w-full max-w-sm">
@@ -68,7 +73,7 @@ export default function ClientsList() {
         </div>
         <div className="overflow-hidden rounded-2xl border bg-card shadow-sm">
           {rows.length === 0 ? (
-            <EmptyState icon={<Building2 className="h-5 w-5" />} title={q ? 'No clients match your search' : 'No clients yet'} body="Register production houses and agencies you pitch to." action={<Button onClick={() => navigate('/clients/new')}>+ New Client</Button>} />
+            <EmptyState icon={<Building2 className="h-5 w-5" />} title={q ? 'No clients match your search' : 'No clients yet'} body="Register production houses and agencies you pitch to." action={canCreate ? <Button onClick={() => navigate('/clients/new')}>+ New Client</Button> : undefined} />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[960px] text-sm">
@@ -82,15 +87,14 @@ export default function ClientsList() {
                     <Th k="GstNum">GST No</Th>
                     <Th k="open" className="text-center">Open enq.</Th>
                     <th className="px-3 py-2.5 text-left">Active</th>
+                    <th className="px-3 py-2.5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((c) => (
-                    <tr key={c.CustId} onClick={() => navigate(`/clients/${c.CustId}`)} className="cursor-pointer border-b transition-colors last:border-0 hover:bg-accent/50" data-testid={`row-client-${c.CustId}`}>
+                    <tr key={c.CustId} onClick={() => canEdit && navigate(`/clients/${c.CustId}`)} className={cn('border-b transition-colors last:border-0 hover:bg-accent/50', canEdit && 'cursor-pointer')} data-testid={`row-client-${c.CustId}`}>
                       <td className="px-3 py-3 font-semibold">
-                        <Link href={`/clients/${c.CustId}`} className="hover:text-primary" onClick={(e) => e.stopPropagation()}>
-                          {c.CustName}
-                        </Link>
+                        {canEdit ? <Link href={`/clients/${c.CustId}`} className="hover:text-primary" onClick={(e) => e.stopPropagation()}>{c.CustName}</Link> : c.CustName}
                       </td>
                       <td className="px-3 py-3 text-muted-foreground">{c.CustAlias}</td>
                       <td className="px-3 py-3">{c.ContactPerson || '—'}</td>
@@ -101,6 +105,12 @@ export default function ClientsList() {
                         {openCount(c.CustId) ? <Chip tone="primary">{openCount(c.CustId)}</Chip> : <span className="text-muted-foreground">0</span>}
                       </td>
                       <td className="px-3 py-3">{c.Active === 'Y' ? <Chip tone="teal">Active</Chip> : <Chip>Inactive</Chip>}</td>
+                      <td className="px-3 py-2 text-right" onClick={(event) => event.stopPropagation()}>
+                        <div className="inline-flex items-center gap-1">
+                          {canEdit && <Button type="button" variant="ghost" size="icon" aria-label={`Edit ${c.CustName}`} onClick={() => navigate(`/clients/${c.CustId}`)}><Pencil className="h-4 w-4" /></Button>}
+                          <ArchiveRecordButton entityType="client" entityId={c.CustId} section="clients" label={c.CustName} compact />
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>

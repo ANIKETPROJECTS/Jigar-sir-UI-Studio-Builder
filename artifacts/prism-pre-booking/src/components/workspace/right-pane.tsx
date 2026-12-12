@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { AuditFooter, Chip, EmptyState, FieldLabel, NativeSelect, TextField } from '@/components/common';
 import { useDb } from '@/mock/store';
-import { SOURCES, service, type AttachmentFile, type Enquiry, type Source } from '@/mock/live-data';
+import { canPerformAction, isArchivedRecord, SOURCES, service, type AttachmentFile, type Enquiry, type Source } from '@/mock/live-data';
 import { fmtDate, fmtINR, fmtSize, fromLocalInput, toLocalInput } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
@@ -39,6 +39,7 @@ const waLink = (m: string) => `https://wa.me/91${m.replace(/\D/g, '').slice(-10)
 function DetailsTab() {
   const db = useDb();
   const { enquiry: e } = useWs();
+  const canEdit = canPerformAction('enquiries', 'edit');
   const c = db.customers.find((x) => x.CustId === e.fkCustId);
   const contacts = db.contacts.filter((x) => x.fkCustId === e.fkCustId);
   const ct = contacts.find((x) => x.ContId === e.fkContId);
@@ -86,28 +87,30 @@ function DetailsTab() {
           <div className="text-[13px] font-bold">Enquiry</div>
           <span className="num text-[11px] text-muted-foreground">{e.EnqNo}</span>
         </div>
-        <div className="space-y-1.5">
-          <FieldLabel>Contact Person</FieldLabel>
-          <NativeSelect value={f.fkContId} onChange={(v) => setF({ ...f, fkContId: v })}>
-            <option value={-1}>— None —</option>
-            {contacts.map((x) => <option key={x.ContId} value={x.ContId}>{x.ContPerson}</option>)}
-          </NativeSelect>
-        </div>
-        <div className="space-y-1.5">
-          <FieldLabel>Source</FieldLabel>
-          <NativeSelect value={f.Source} onChange={(v) => setF({ ...f, Source: v })} testid="select-detail-source">{SOURCES.map((s) => <option key={s}>{s}</option>)}</NativeSelect>
-        </div>
-        <TextField textarea label="Requirement" value={f.Requirement} onChange={(v) => setF({ ...f, Requirement: v })} testid="input-detail-requirement" error={!f.Requirement.trim() ? 'Required' : ''} />
-        <TextField label="Expected Value (₹)" type="number" value={f.ExpectedValue} onChange={(v) => setF({ ...f, ExpectedValue: v })} hint={fmtINR(Number(f.ExpectedValue))} testid="input-detail-value" />
-        <TextField label="Expected start" type="date" value={f.ExpectedStartDate} onChange={(v) => setF({ ...f, ExpectedStartDate: v })} />
-        <div className="space-y-1.5">
-          <FieldLabel>Owner</FieldLabel>
-          <NativeSelect value={f.fkOwnerUserId} onChange={(v) => setF({ ...f, fkOwnerUserId: v })} testid="select-detail-owner">{db.users.map((u) => <option key={u.UserId} value={u.UserId}>{u.UserName}</option>)}</NativeSelect>
-        </div>
-        <TextField label="Next Follow-up" type="datetime-local" value={f.NextFollowUpDate} onChange={(v) => setF({ ...f, NextFollowUpDate: v })} testid="input-detail-followup" />
+        <fieldset disabled={!canEdit} className="space-y-3 disabled:opacity-75">
+          <div className="space-y-1.5">
+            <FieldLabel>Contact Person</FieldLabel>
+            <NativeSelect value={f.fkContId} onChange={(v) => setF({ ...f, fkContId: v })}>
+              <option value={-1}>— None —</option>
+              {contacts.map((x) => <option key={x.ContId} value={x.ContId}>{x.ContPerson}</option>)}
+            </NativeSelect>
+          </div>
+          <div className="space-y-1.5">
+            <FieldLabel>Source</FieldLabel>
+            <NativeSelect value={f.Source} onChange={(v) => setF({ ...f, Source: v })} testid="select-detail-source">{SOURCES.map((s) => <option key={s}>{s}</option>)}</NativeSelect>
+          </div>
+          <TextField textarea label="Requirement" value={f.Requirement} onChange={(v) => setF({ ...f, Requirement: v })} testid="input-detail-requirement" error={!f.Requirement.trim() ? 'Required' : ''} />
+          <TextField label="Expected Value (₹)" type="number" value={f.ExpectedValue} onChange={(v) => setF({ ...f, ExpectedValue: v })} hint={fmtINR(Number(f.ExpectedValue))} testid="input-detail-value" />
+          <TextField label="Expected start" type="date" value={f.ExpectedStartDate} onChange={(v) => setF({ ...f, ExpectedStartDate: v })} />
+          <div className="space-y-1.5">
+            <FieldLabel>Owner</FieldLabel>
+            <NativeSelect value={f.fkOwnerUserId} onChange={(v) => setF({ ...f, fkOwnerUserId: v })} testid="select-detail-owner">{db.users.map((u) => <option key={u.UserId} value={u.UserId}>{u.UserName}</option>)}</NativeSelect>
+          </div>
+          <TextField label="Next Follow-up" type="datetime-local" value={f.NextFollowUpDate} onChange={(v) => setF({ ...f, NextFollowUpDate: v })} />
+        </fieldset>
         <div className="flex justify-end gap-2">
-          {dirty && <Button type="button" size="sm" variant="ghost" onClick={() => setF(toForm(e))}>Reset</Button>}
-          <Button type="submit" size="sm" disabled={!dirty} data-testid="button-save-details">Save</Button>
+          {canEdit && dirty && <Button type="button" size="sm" variant="ghost" onClick={() => setF(toForm(e))}>Reset</Button>}
+          {canEdit && <Button type="submit" size="sm" disabled={!dirty} data-testid="button-save-details">Save</Button>}
         </div>
         <AuditFooter rec={e} className="border-t pt-2" />
       </form>
@@ -122,18 +125,18 @@ const toForm = (e: Enquiry) => ({
 function QuotesTab() {
   const db = useDb();
   const ws = useWs();
-  const quotes = db.quotes.filter((q) => q.fkEnquiryId === ws.enquiry.EnquiryId).sort((a, b) => b.VersionNo - a.VersionNo);
+  const quotes = service.getQuotes(ws.enquiry.EnquiryId).sort((a, b) => b.VersionNo - a.VersionNo);
   const [sel, setSel] = useState<number[]>([]);
   const chart = [...quotes].reverse().map((q) => {
     const hrs = q.Lines.reduce((s, l) => s + l.EstHrs + l.EstMin / 60, 0) || 1;
     return { v: `V${q.VersionNo}`, rate: Math.round(q.SubTotal / hrs), net: Math.round(q.TotalAmt / hrs) };
   });
   if (!quotes.length)
-    return <EmptyState icon={<FileText className="h-5 w-5" />} title="No quotes yet" body="Build the first quote from the conversation." action={<Button size="sm" onClick={() => ws.openQuote({ mode: 'new' })} data-testid="button-first-quote">+ New Quote</Button>} />;
+    return <EmptyState icon={<FileText className="h-5 w-5" />} title="No quotes yet" body="Build the first quote from the conversation." action={canPerformAction('quotes', 'create') ? <Button size="sm" onClick={() => ws.openQuote({ mode: 'new' })} data-testid="button-first-quote">+ New Quote</Button> : undefined} />;
   return (
     <div className="space-y-3">
       <div className="flex gap-2">
-        <Button size="sm" variant="outline" className="h-8 flex-1 gap-1 text-xs" onClick={() => ws.openQuote({ mode: 'new' })} data-testid="button-new-quote-pane"><Plus className="h-3 w-3" /> New</Button>
+        {canPerformAction('quotes', 'create') && <Button size="sm" variant="outline" className="h-8 flex-1 gap-1 text-xs" onClick={() => ws.openQuote({ mode: 'new' })} data-testid="button-new-quote-pane"><Plus className="h-3 w-3" /> New</Button>}
         <Button size="sm" className="h-8 flex-1 gap-1 text-xs" disabled={sel.length !== 2} onClick={() => { const [a, b] = [...sel].sort((x, y) => (quotes.find((q) => q.QuoteId === x)!.VersionNo - quotes.find((q) => q.QuoteId === y)!.VersionNo)); ws.openCompare(a, b); }} data-testid="button-compare-selected"><GitCompare className="h-3 w-3" /> Compare {sel.length}/2</Button>
       </div>
       <div className="space-y-1.5">
@@ -214,7 +217,7 @@ function FilesTab() {
 function ProjectsTab() {
   const db = useDb();
   const { enquiry: e } = useWs();
-  const projects = db.projects.filter((p) => p.fkCustId === e.fkCustId).sort((a, b) => (a.ProjId === e.fkProjId ? -1 : b.ProjId === e.fkProjId ? 1 : 0));
+  const projects = db.projects.filter((p) => p.fkCustId === e.fkCustId && !isArchivedRecord('project', p.ProjId)).sort((a, b) => (a.ProjId === e.fkProjId ? -1 : b.ProjId === e.fkProjId ? 1 : 0));
   if (!projects.length) return <EmptyState icon={<Briefcase className="h-5 w-5" />} title="No projects for this client" body="Mark this enquiry Won to convert it into a project." />;
   return (
     <div className="space-y-2">

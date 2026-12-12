@@ -91,8 +91,12 @@ paths:
           description: Invalid command
         "401":
           description: Sign-in required
+        "403":
+          description: Action or record access denied
         "409":
           description: Conflicting or stale record
+        "503":
+          description: Required PRISM migration or database service is unavailable
   /auth/session:
     get:
       operationId: getAuthSession
@@ -434,9 +438,12 @@ components:
         quote: { type: integer }
     PrismBootstrap:
       type: object
-      required: [menus, users, customers, contacts, projects, enquiries, interactions, quotes, lookups, seq]
+      required: [menus, actionPermissions, archiveItems, archivedKeys, users, customers, contacts, projects, enquiries, interactions, quotes, lookups, seq]
       properties:
         menus: { type: array, items: { type: string } }
+        actionPermissions: { type: array, items: { type: string } }
+        archiveItems: { type: array, items: { $ref: "#/components/schemas/ArchiveRecord" } }
+        archivedKeys: { type: array, items: { type: string } }
         users: { type: array, items: { $ref: "#/components/schemas/MktUser" } }
         customers: { type: array, items: { $ref: "#/components/schemas/Customer" } }
         contacts: { type: array, items: { $ref: "#/components/schemas/Contact" } }
@@ -704,6 +711,28 @@ components:
         - $ref: "#/components/schemas/DeliveryStatusCommand"
         - $ref: "#/components/schemas/NegotiationApprovalCommand"
         - $ref: "#/components/schemas/AddLookupCommand"
+        - $ref: "#/components/schemas/ArchiveCommand"
+    ArchiveCommand:
+      type: object
+      required: [action, EntityType, EntityId, ParentId, Operation]
+      properties:
+        action: { type: string, enum: [archiveRecord] }
+        EntityType: { type: string, enum: [client, contact, project, enquiry, quote] }
+        EntityId: { type: integer }
+        ParentId: { type: integer }
+        Operation: { type: string, enum: [archive, restore, purge] }
+    ArchiveRecord:
+      type: object
+      required: [EntityType, EntityId, ParentId, Section, Label, CreatorUserId, ArchivedByUserId, ArchivedAt]
+      properties:
+        EntityType: { type: string, enum: [client, contact, project, enquiry, quote] }
+        EntityId: { type: integer }
+        ParentId: { type: integer }
+        Section: { type: string }
+        Label: { type: string }
+        CreatorUserId: { type: integer }
+        ArchivedByUserId: { type: integer }
+        ArchivedAt: { type: string, format: date-time }
       discriminator:
         propertyName: action
     PrismCommandResult:

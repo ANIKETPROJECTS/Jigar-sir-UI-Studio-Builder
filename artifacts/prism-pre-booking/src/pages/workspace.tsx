@@ -4,7 +4,7 @@ import { MessagesSquare } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/common';
 import { useDb, useUi } from '@/mock/store';
-import { service, type AttachmentFile, type EnquiryInteraction, type Quote } from '@/mock/live-data';
+import { canPerformAction, isArchivedRecord, service, type AttachmentFile, type EnquiryInteraction, type Quote } from '@/mock/live-data';
 import { cn } from '@/lib/utils';
 import { EnquiryList } from '@/components/workspace/enquiry-list';
 import { ChatHeader } from '@/components/workspace/chat-header';
@@ -23,14 +23,16 @@ export default function Workspace() {
   const [, navigate] = useLocation();
   const enqParam = Number(search.get('enq')) || null;
   const clientParam = Number(search.get('client')) || null;
+  const newQuoteRequested = search.get('newQuote') === '1';
+  const editQuoteId = Number(search.get('editQuote')) || null;
 
   const selectedId = useMemo(() => {
-    if (enqParam && db.enquiries.some((e) => e.EnquiryId === enqParam)) return enqParam;
+    if (enqParam && db.enquiries.some((e) => e.EnquiryId === enqParam && !isArchivedRecord('enquiry', e.EnquiryId))) return enqParam;
     if (clientParam) {
-      const e = db.enquiries.filter((x) => x.fkCustId === clientParam).sort((a, b) => b.LastActivityDate.localeCompare(a.LastActivityDate))[0];
+      const e = db.enquiries.filter((x) => x.fkCustId === clientParam && !isArchivedRecord('enquiry', x.EnquiryId)).sort((a, b) => b.LastActivityDate.localeCompare(a.LastActivityDate))[0];
       if (e) return e.EnquiryId;
     }
-    return [...db.enquiries].sort((a, b) => b.LastActivityDate.localeCompare(a.LastActivityDate))[0]?.EnquiryId ?? null;
+    return [...db.enquiries].filter((item) => !isArchivedRecord('enquiry', item.EnquiryId)).sort((a, b) => b.LastActivityDate.localeCompare(a.LastActivityDate))[0]?.EnquiryId ?? null;
   }, [enqParam, clientParam, db.enquiries]);
   const enquiry = db.enquiries.find((e) => e.EnquiryId === selectedId) ?? null;
 
@@ -44,6 +46,24 @@ export default function Workspace() {
   const [file, setFile] = useState<AttachmentFile | null>(null);
   const [correction, setCorrection] = useState<EnquiryInteraction | null>(null);
   const [history, setHistory] = useState<EnquiryInteraction | null>(null);
+
+  useEffect(() => {
+    if (enqParam && isArchivedRecord('enquiry', enqParam)) navigate('/archive', { replace: true });
+  }, [enqParam, db.archivedKeys, navigate]);
+
+  useEffect(() => {
+    if ((!newQuoteRequested && !editQuoteId) || !enquiry) return;
+    if (editQuoteId && isArchivedRecord('quote', editQuoteId)) {
+      navigate('/archive', { replace: true });
+      return;
+    }
+    if (newQuoteRequested && canPerformAction('quotes', 'create')) {
+      setQuoteMode({ mode: 'new' });
+    } else if (editQuoteId && canPerformAction('quotes', 'edit')) {
+      setQuoteMode({ mode: 'edit', quoteId: editQuoteId });
+    }
+    navigate(`/?enq=${enquiry.EnquiryId}`, { replace: true });
+  }, [newQuoteRequested, editQuoteId, enquiry?.EnquiryId, db.archivedKeys, navigate]);
 
   useEffect(() => {
     if (enquiry && enquiry.UnreadFlg === 'Y') {
@@ -114,7 +134,7 @@ export default function Workspace() {
           </WsContext.Provider>
         ) : (
           <section className={cn('chat-bg flex-1 items-center justify-center', mobileTab === 'chat' ? 'flex' : 'hidden lg:flex')}>
-            <EmptyState icon={<MessagesSquare className="h-5 w-5" />} title="No enquiry selected" body="Every client conversation lives here – pitch, quotes, negotiation and the final outcome." action={<Button onClick={() => ui.setNewEnquiryOpen(true)}>+ New Enquiry</Button>} />
+            <EmptyState icon={<MessagesSquare className="h-5 w-5" />} title="No enquiry selected" body="Every client conversation lives here – pitch, quotes, negotiation and the final outcome." action={canPerformAction('enquiries', 'create') ? <Button onClick={() => ui.setNewEnquiryOpen(true)}>+ New Enquiry</Button> : undefined} />
           </section>
         )}
       </div>

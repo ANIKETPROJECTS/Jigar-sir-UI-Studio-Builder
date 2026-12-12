@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { AddLookupCommand } from './addLookupCommand';
+import type { ArchiveCommand } from './archiveCommand';
 import type { ClientCommand } from './clientCommand';
 import type { DeliveryStatusCommand } from './deliveryStatusCommand';
 import type { EnquiryCommand } from './enquiryCommand';
@@ -15,4 +16,4 @@ import type { ProjectCommand } from './projectCommand';
 import type { QuoteCommand } from './quoteCommand';
 import type { QuoteStatusCommand } from './quoteStatusCommand';
 
-export type PrismCommandInput = ClientCommand | ProjectCommand | EnquiryCommand | InteractionCommand | QuoteCommand | QuoteStatusCommand | DeliveryStatusCommand | NegotiationApprovalCommand | AddLookupCommand;
+export type PrismCommandInput = ClientCommand | ProjectCommand | EnquiryCommand | InteractionCommand | QuoteCommand | QuoteStatusCommand | DeliveryStatusCommand | NegotiationApprovalCommand | AddLookupCommand | ArchiveCommand;

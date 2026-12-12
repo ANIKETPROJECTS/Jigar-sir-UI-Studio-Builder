@@ -7,7 +7,7 @@ import { AuditFooter, Chip, EmptyState, SectionCard, StageChip, TextField, YNTog
 import { DuplicateBanner, findDuplicates } from '@/components/duplicate-banner';
 import { ContactSheet } from '@/components/contact-sheet';
 import { useDb, useUi } from '@/mock/store';
-import { service, type Contact, type Customer } from '@/mock/live-data';
+import { canPerformAction, isArchivedRecord, service, type Contact, type Customer } from '@/mock/live-data';
 import { fmtINR } from '@/lib/format';
 import { toast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
@@ -29,6 +29,19 @@ export default function ClientForm() {
   const [ignoreDup, setIgnoreDup] = useState(false);
   const [sheet, setSheet] = useState<{ open: boolean; c: Contact | null; idx: number }>({ open: false, c: null, idx: -1 });
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const blockedByArchive = (!isNew && isArchivedRecord('client', id)) || contacts.some((contact) => isArchivedRecord('contact', contact.ContId));
+  const canSave = canPerformAction('clients', isNew ? 'create' : 'edit') && !blockedByArchive;
+  const canCreateContact = canPerformAction('contacts', 'create') && canPerformAction('clients', isNew ? 'create' : 'edit') && !blockedByArchive;
+  const canEditContact = canPerformAction('contacts', 'edit') && canPerformAction('clients', isNew ? 'create' : 'edit') && !blockedByArchive;
+
+  useEffect(() => {
+    if (!isNew && new URLSearchParams(window.location.search).get('addContact') === '1' && canCreateContact) {
+      setSheet({ open: true, c: null, idx: -1 });
+      const url = new URL(window.location.href);
+      url.searchParams.delete('addContact');
+      window.history.replaceState({}, '', url);
+    }
+  }, [isNew, id, canCreateContact]);
 
   const dirty = JSON.stringify({ f, contacts }) !== initial.current;
   useEffect(() => {
@@ -91,8 +104,8 @@ export default function ClientForm() {
   const setDefault = (i: number) => setContacts((l) => l.map((x, j) => ({ ...x, DefaultFlg: i === j ? 'Y' : 'N' })));
   const toggleActive = (i: number) => setContacts((l) => l.map((x, j) => (i === j ? { ...x, Active: x.Active === 'Y' ? 'N' : 'Y' } : x)));
 
-  const enquiries = db.enquiries.filter((e) => e.fkCustId === id);
-  const projects = db.projects.filter((p) => p.fkCustId === id);
+  const enquiries = db.enquiries.filter((e) => e.fkCustId === id && !isArchivedRecord('enquiry', e.EnquiryId));
+  const projects = db.projects.filter((p) => p.fkCustId === id && !isArchivedRecord('project', p.ProjId));
 
   if (!isNew && !existing)
     return (
@@ -150,13 +163,14 @@ export default function ClientForm() {
             title="Contacts"
             desc="mContact via mCustomer_Contact – many contacts per client, one default"
             actions={
-              <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={() => setSheet({ open: true, c: null, idx: -1 })} data-testid="button-add-contact">
+              canCreateContact ? <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={() => setSheet({ open: true, c: null, idx: -1 })} data-testid="button-add-contact">
                 <Plus className="h-4 w-4" /> Add Contact
-              </Button>
+              </Button> : undefined
             }
           >
+            {blockedByArchive && <div role="note" className="mb-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">This client or one of its contacts is in Archive. Restore it from Archive before editing this client.</div>}
             {contacts.length === 0 ? (
-              <EmptyState icon={<Users className="h-5 w-5" />} title="No contacts yet" body="Add the manager, accounts and post-production people you deal with." action={<Button type="button" onClick={() => setSheet({ open: true, c: null, idx: -1 })}>+ Add Contact</Button>} />
+              <EmptyState icon={<Users className="h-5 w-5" />} title="No contacts yet" body="Add the manager, accounts and post-production people you deal with." action={canCreateContact ? <Button type="button" onClick={() => setSheet({ open: true, c: null, idx: -1 })}>+ Add Contact</Button> : undefined} />
             ) : (
               <div className="-mx-5 -my-5 overflow-x-auto">
                 <table className="w-full min-w-[820px] text-sm">
@@ -177,23 +191,23 @@ export default function ClientForm() {
                       <tr key={c.ContId === 0 ? `new-${i}` : c.ContId} className={cn('border-b last:border-0', c.Active === 'N' && 'opacity-50')} data-testid={`row-contact-${i}`}>
                         <td className="num px-4 py-3 text-xs text-muted-foreground">{i + 1}</td>
                         <td className="px-3 py-3"><Chip>{c.ContType || '—'}</Chip></td>
-                        <td className="px-3 py-3 font-semibold">{c.ContPerson}{c.Active === 'N' && <span className="ml-2 text-xs font-normal">(inactive)</span>}</td>
+                        <td className="px-3 py-3 font-semibold">{c.ContPerson}{isArchivedRecord('contact', c.ContId) ? <span className="ml-2 text-xs font-normal text-amber-700">(in Archive)</span> : c.Active === 'N' && <span className="ml-2 text-xs font-normal">(inactive)</span>}</td>
                         <td className="max-w-[200px] truncate px-3 py-3 text-muted-foreground">{c.ContAddress || '—'}</td>
                         <td className="num px-3 py-3 text-[13px]">{c.ContMobile1 || '—'}</td>
                         <td className="num px-3 py-3 text-[13px]">{c.ContMobile2 || '—'}</td>
                         <td className="px-3 py-3 text-center">
-                          <button type="button" onClick={() => setDefault(i)} className={cn('inline-flex h-5 w-5 items-center justify-center rounded-full border-2 transition', c.DefaultFlg === 'Y' ? 'border-primary bg-primary text-primary-foreground' : 'border-input hover:border-primary')} data-testid={`radio-default-${i}`} aria-label="Set default">
+                          <button type="button" disabled={!canEditContact} onClick={() => setDefault(i)} className={cn('inline-flex h-5 w-5 items-center justify-center rounded-full border-2 transition disabled:cursor-not-allowed disabled:opacity-60', c.DefaultFlg === 'Y' ? 'border-primary bg-primary text-primary-foreground' : 'border-input hover:border-primary')} data-testid={`radio-default-${i}`} aria-label="Set default">
                             {c.DefaultFlg === 'Y' && <Check className="h-3 w-3" />}
                           </button>
                         </td>
                         <td className="px-4 py-3 text-right">
                           <div className="inline-flex gap-1">
-                            <Button type="button" variant="ghost" size="sm" className="h-8 gap-1 text-xs" onClick={() => setSheet({ open: true, c, idx: i })} data-testid={`button-edit-contact-${i}`}>
+                            {canEditContact && !isArchivedRecord('contact', c.ContId) && <Button type="button" variant="ghost" size="sm" className="h-8 gap-1 text-xs" onClick={() => setSheet({ open: true, c, idx: i })} data-testid={`button-edit-contact-${i}`}>
                               <Pencil className="h-3.5 w-3.5" /> Edit
-                            </Button>
-                            <Button type="button" variant="ghost" size="sm" className="h-8 gap-1 text-xs" onClick={() => toggleActive(i)} data-testid={`button-deactivate-contact-${i}`}>
+                            </Button>}
+                            {canEditContact && !isArchivedRecord('contact', c.ContId) && <Button type="button" variant="ghost" size="sm" className="h-8 gap-1 text-xs" onClick={() => toggleActive(i)} data-testid={`button-deactivate-contact-${i}`}>
                               {c.Active === 'Y' ? <><Ban className="h-3.5 w-3.5" /> Deactivate</> : <><RotateCcw className="h-3.5 w-3.5" /> Activate</>}
-                            </Button>
+                            </Button>}
                           </div>
                         </td>
                       </tr>
@@ -249,9 +263,10 @@ export default function ClientForm() {
           <Button type="button" variant="ghost" onClick={cancel} data-testid="button-cancel">
             Cancel
           </Button>
-          <Button type="button" onClick={save} data-testid="button-save-client">
+          {!canSave && <span className="self-center text-xs text-muted-foreground">{blockedByArchive ? 'Restore from Archive to edit' : 'View-only access'}</span>}
+          {canSave && <Button type="button" onClick={save} data-testid="button-save-client">
             Save
-          </Button>
+          </Button>}
         </div>
       </div>
 

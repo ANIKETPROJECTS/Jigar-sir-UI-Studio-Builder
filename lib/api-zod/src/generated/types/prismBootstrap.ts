@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { ArchiveRecord } from './archiveRecord';
 import type { Contact } from './contact';
 import type { Customer } from './customer';
 import type { Enquiry } from './enquiry';
@@ -17,6 +18,9 @@ import type { SequenceState } from './sequenceState';
 
 export interface PrismBootstrap {
   menus: string[];
+  actionPermissions: string[];
+  archiveItems: ArchiveRecord[];
+  archivedKeys: string[];
   users: MktUser[];
   customers: Customer[];
   contacts: Contact[];

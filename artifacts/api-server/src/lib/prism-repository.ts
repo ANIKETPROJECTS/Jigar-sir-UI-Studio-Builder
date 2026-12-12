@@ -13,6 +13,7 @@ import type { AuthUser } from "@workspace/api-zod";
 import { assertPrbSchema, requirePrismPool } from "./prism-database";
 import { webUserManagementInstalled } from "./prism-web-users";
 import { webClientStorageInstalled } from "./prism-web-clients";
+import { listArchiveItems, listArchivedKeys } from "./prism-archive";
 
 type SqlRow = Record<string, unknown>;
 
@@ -112,9 +113,43 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
   for (const menu of ["clients", "contacts", "projects", "workspace", "enquiries", "quotes", "users"]) {
     menus.set(menu, await getPrismMenuScope(user, menu, userManagementInstalled));
   }
+  const actionRightsReady = await pool.request().query<{ installed: number }>(`
+    SELECT CASE WHEN OBJECT_ID(N'mkt.PRB_ActionRights', N'U') IS NULL THEN 0 ELSE 1 END AS installed
+  `);
+  let actionPermissions: string[] = [];
+  if (actionRightsReady.recordset[0]?.installed === 1) {
+    const rights = await pool.request().input("userId", sql.BigInt, user.UserId)
+      .query<SqlRow>(`
+        SELECT MenuCode, ActionCode FROM mkt.PRB_ActionRights
+        WHERE fkRightsUserId=@userId AND ClientCode=N'DEFAULT' AND AllowFlg='Y'
+      `);
+    actionPermissions = rights.recordset
+      .filter(row => Boolean(menus.get(stringValue(row, "MenuCode"))))
+      .map(row => `${stringValue(row, "MenuCode")}:${stringValue(row, "ActionCode")}`);
+  } else {
+    for (const [menu, scope] of menus.entries()) {
+      if (!scope) continue;
+      actionPermissions.push(`${menu}:create`, `${menu}:edit`);
+      if (user.AdminFlg === "Y") actionPermissions.push(`${menu}:delete`);
+    }
+  }
+  const canOpenArchive = actionRightsReady.recordset[0]?.installed === 1
+    && (user.AdminFlg === "Y" || actionPermissions.some(permission => permission.endsWith(":edit") || permission.endsWith(":delete")));
+  const archiveItems = canOpenArchive
+    ? (await listArchiveItems(user.UserId, user.AdminFlg === "Y")).filter(item =>
+        Boolean(menus.get(item.Section)) &&
+        (actionPermissions.includes(`${item.Section}:edit`) || actionPermissions.includes(`${item.Section}:delete`)))
+    : [];
+  const archivedKeys = await listArchivedKeys();
+  if (canOpenArchive) menus.set("archive", "own");
   const clientScope = menus.get("clients") ?? menus.get("contacts") ?? null;
   const projectScope = menus.get("projects") ?? null;
-  const workspaceScope = menus.get("workspace") ?? null;
+  const dataScopes = [menus.get("workspace"), menus.get("enquiries"), menus.get("quotes")];
+  const workspaceScope = dataScopes.includes("all")
+    ? "all"
+    : dataScopes.includes("own")
+      ? "own"
+      : null;
   const today = new Date();
   const fiscalStartYear =
     today.getMonth() >= 3 ? today.getFullYear() : today.getFullYear() - 1;
@@ -627,12 +662,17 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
       quotes = [];
       interactions = interactions.filter((interaction) => interaction.fkQuoteId === null);
     }
+    if (!menus.get("workspace")) interactions = [];
+    if (!menus.get("enquiries") && !menus.get("workspace")) enquiries = [];
   }
 
   return {
     menus: [...menus.entries()]
       .filter(([, scope]) => scope !== null)
       .map(([menu]) => menu),
+    actionPermissions,
+    archiveItems,
+    archivedKeys,
     users,
     customers,
     contacts,

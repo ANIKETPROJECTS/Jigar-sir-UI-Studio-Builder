@@ -60,6 +60,9 @@ function errorMessage(error: unknown): string {
 function emptySnapshot(): PrismBootstrap {
   return {
     menus: [],
+    actionPermissions: [],
+    archiveItems: [],
+    archivedKeys: [],
     users: [],
     customers: [],
     contacts: [],

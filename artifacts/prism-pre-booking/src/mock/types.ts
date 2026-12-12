@@ -239,8 +239,22 @@ export interface Quote extends Audit {
   Lines: QuoteDet[];
 }
 
+export interface ArchiveItem {
+  EntityType: "client" | "contact" | "project" | "enquiry" | "quote";
+  EntityId: number;
+  ParentId: number;
+  Section: string;
+  Label: string;
+  CreatorUserId: number;
+  ArchivedByUserId: number;
+  ArchivedAt: string;
+}
+
 export interface Db {
   menus: string[];
+  actionPermissions: string[];
+  archiveItems: ArchiveItem[];
+  archivedKeys: string[];
   users: MktUser[];
   customers: Customer[];
   contacts: Contact[];

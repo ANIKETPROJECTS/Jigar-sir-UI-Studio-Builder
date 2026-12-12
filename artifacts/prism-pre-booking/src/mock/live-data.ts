@@ -1,5 +1,6 @@
 import type {
   ApprovalStatus,
+  ArchiveItem,
   AttachmentFile,
   Channel,
   Contact,
@@ -27,6 +28,7 @@ import type {
 
 export type {
   ApprovalStatus,
+  ArchiveItem,
   AttachmentFile,
   Audit,
   Channel,
@@ -147,6 +149,9 @@ export function setCurrentUserId(userId: number): void {
 
 const emptyDb: Db = {
   menus: [],
+  actionPermissions: [],
+  archiveItems: [],
+  archivedKeys: [],
   users: [],
   customers: [],
   contacts: [],
@@ -440,7 +445,7 @@ export const service: DataService = {
   },
   getQuotes: (enquiryId) =>
     db.quotes
-      .filter((quote) => quote.fkEnquiryId === enquiryId)
+      .filter((quote) => quote.fkEnquiryId === enquiryId && !isArchivedRecord("quote", quote.QuoteId))
       .slice()
       .sort((a, b) => a.VersionNo - b.VersionNo),
   async saveQuote(quote) {
@@ -494,6 +499,47 @@ export const service: DataService = {
     await execute({ action: "addLookup", LookupType: key, Value: value });
   },
 };
+
+export async function archiveRecord(
+  entityType: "client" | "contact" | "project" | "enquiry" | "quote",
+  entityId: number,
+): Promise<void> {
+  await execute({
+    action: "archiveRecord",
+    EntityType: entityType,
+    EntityId: entityId,
+    ParentId: 0,
+    Operation: "archive",
+  });
+}
+
+export async function mutateArchiveRecord(
+  entityType: "client" | "contact" | "project" | "enquiry" | "quote",
+  entityId: number,
+  operation: "restore" | "purge",
+): Promise<void> {
+  await execute({
+    action: "archiveRecord",
+    EntityType: entityType,
+    EntityId: entityId,
+    ParentId: 0,
+    Operation: operation,
+  });
+}
+
+export function canPerformAction(
+  section: string,
+  action: "create" | "edit" | "delete",
+): boolean {
+  return db.actionPermissions.includes(`${section}:${action}`);
+}
+
+export function isArchivedRecord(
+  entityType: "client" | "contact" | "project" | "enquiry" | "quote",
+  entityId: number,
+): boolean {
+  return db.archivedKeys.includes(`${entityType}:${entityId}`);
+}
 
 export const quoteTotals = (lines: QuoteDet[], discount: number) => {
   const SubTotal = lines.reduce((sum, line) => sum + (Number(line.Amount) || 0), 0);

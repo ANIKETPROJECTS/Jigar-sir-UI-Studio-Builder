@@ -6,7 +6,7 @@ import { FieldLabel, NativeSelect, TextField } from '@/components/common';
 import { CustomerPicker } from '@/components/customer-picker';
 import { QuickClientDialog } from '@/components/quick-client-dialog';
 import { useDb, useUi } from '@/mock/store';
-import { CURRENT_USER_ID, SOURCES, service, type Source } from '@/mock/live-data';
+import { canPerformAction, CURRENT_USER_ID, SOURCES, service, type Source } from '@/mock/live-data';
 import { fromLocalInput } from '@/lib/format';
 import { toast } from '@/hooks/use-toast';
 
@@ -14,6 +14,7 @@ const blank = () => ({ fkCustId: 0, fkContId: -1, Source: 'Call' as Source, Requ
 
 export function NewEnquiryDialog() {
   const db = useDb();
+  const canCreate = canPerformAction('enquiries', 'create');
   const { newEnquiryOpen, setNewEnquiryOpen } = useUi();
   const [, navigate] = useLocation();
   const [f, setF] = useState(blank());
@@ -111,7 +112,7 @@ export function NewEnquiryDialog() {
               <Button type="button" variant="ghost" onClick={() => setNewEnquiryOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" data-testid="button-create-enquiry">
+              <Button type="submit" disabled={!canCreate} data-testid="button-create-enquiry">
                 Create enquiry
               </Button>
             </DialogFooter>

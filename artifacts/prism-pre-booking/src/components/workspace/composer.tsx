@@ -3,7 +3,7 @@ import { AlarmClock, FileText, Handshake, MessageSquareQuote, Paperclip, Phone, 
 import { Button } from '@/components/ui/button';
 import { Chip, NativeSelect, inputCls } from '@/components/common';
 import { useDb } from '@/mock/store';
-import { CHANNELS, DISCOUNT_THRESHOLD_PCT, INTERACTION_TYPES, TEMPLATES, TEMPLATE_PLACEHOLDERS, service, type AttachmentFile, type Channel, type Direction, type InteractionType } from '@/mock/live-data';
+import { canPerformAction, CHANNELS, DISCOUNT_THRESHOLD_PCT, INTERACTION_TYPES, TEMPLATES, TEMPLATE_PLACEHOLDERS, service, type AttachmentFile, type Channel, type Direction, type InteractionType } from '@/mock/live-data';
 import { fmtDateTime, fmtINR, fmtSize, fromLocalInput, toLocalInput } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
@@ -88,7 +88,9 @@ export function Composer() {
   }, [text]);
 
   const slashOpen = text.startsWith('/') && !text.includes(' ');
-  const slashItems = SLASH.filter((s) => s.cmd.startsWith(text.toLowerCase()));
+  const canLog = canPerformAction('workspace', 'create');
+  const canCreateQuote = canPerformAction('quotes', 'create');
+  const slashItems = SLASH.filter((s) => s.cmd.startsWith(text.toLowerCase()) && (s.panel === 'quote' ? canCreateQuote : canLog));
   const open = (k: Exclude<Panel, null> | 'quote') => {
     if (k === 'quote') ws.openQuote({ mode: 'new' });
     else setPanel((p) => (p === k ? null : k));
@@ -114,9 +116,9 @@ export function Composer() {
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-red-200 bg-red-50/60 px-4 py-3 dark:border-red-900 dark:bg-red-950/40">
           <span className="rounded-full bg-destructive px-2.5 py-0.5 text-xs font-bold text-white">Lost</span>
           <span className="flex-1 text-sm"><b>{e.LostReason}</b>{e.LostNotes ? ` – ${e.LostNotes}` : ''}</span>
-          <Button onClick={() => { moveStage(e, e.PrevStage && !['Lost', 'Won', 'On Hold'].includes(e.PrevStage) ? e.PrevStage : 'Contacted', { LostReason: '', LostNotes: '' }); sys(e.EnquiryId, 'Enquiry reopened'); }} className="gap-1.5" data-testid="button-reopen">
+          {canPerformAction('enquiries', 'edit') && <Button onClick={() => { moveStage(e, e.PrevStage && !['Lost', 'Won', 'On Hold'].includes(e.PrevStage) ? e.PrevStage : 'Contacted', { LostReason: '', LostNotes: '' }); sys(e.EnquiryId, 'Enquiry reopened'); }} className="gap-1.5" data-testid="button-reopen">
             <RotateCcw className="h-4 w-4" /> Reopen enquiry
-          </Button>
+          </Button>}
         </div>
       </div>
     );
@@ -127,9 +129,9 @@ export function Composer() {
         <div className="mx-3 mb-2 flex items-center gap-2 rounded-lg border bg-muted/50 px-3 py-2 text-xs md:mx-4">
           <span className="font-semibold">On Hold</span>
           <span className="flex-1 text-muted-foreground">{e.HoldNote || 'No note'}{e.HoldResumeDate ? ` · resume ${fmtDateTime(e.HoldResumeDate)}` : ''}</span>
-          <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" onClick={() => { moveStage(e, e.PrevStage && !['Lost', 'Won', 'On Hold'].includes(e.PrevStage) ? e.PrevStage : 'Contacted', { HoldResumeDate: null }); sys(e.EnquiryId, 'Enquiry resumed from hold'); }} data-testid="button-resume">
+          {canPerformAction('enquiries', 'edit') && <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" onClick={() => { moveStage(e, e.PrevStage && !['Lost', 'Won', 'On Hold'].includes(e.PrevStage) ? e.PrevStage : 'Contacted', { HoldResumeDate: null }); sys(e.EnquiryId, 'Enquiry resumed from hold'); }} data-testid="button-resume">
             <RotateCcw className="h-3 w-3" /> Resume
-          </Button>
+          </Button>}
         </div>
       )}
       {panel === 'note' && <NotePanel onClose={() => setPanel(null)} />}
@@ -141,14 +143,15 @@ export function Composer() {
 
       {/* Toolbar */}
       <div className="flex gap-1 overflow-x-auto px-3 pb-2 md:px-4">
-        {TOOLBAR.map((t) => (
+        {TOOLBAR.filter((t) => t.k === 'quote' ? canCreateQuote : canLog).map((t) => (
           <button key={t.k} onClick={() => open(t.k)} data-testid={`tool-${t.k}`} className={cn('flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-semibold transition', panel === t.k ? 'border-primary bg-accent text-accent-foreground' : 'bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground')}>
             <t.icon className="h-3.5 w-3.5" /> {t.label}
           </button>
         ))}
       </div>
 
-      <div className="relative px-3 pb-3 md:px-4">
+        {!canLog && <div className="px-4 pb-2 text-xs text-muted-foreground">You have view-only access to conversation logs.</div>}
+        {canLog && <div className="relative px-3 pb-3 md:px-4">
         {slashOpen && slashItems.length > 0 && (
           <div className="panel-in absolute bottom-full left-4 z-30 mb-1 w-64 overflow-hidden rounded-xl border bg-popover p-1 shadow-xl" data-testid="menu-slash">
             {slashItems.map((s, k) => (
@@ -210,7 +213,7 @@ export function Composer() {
           </div>
         </div>
         <div className="mt-1 hidden px-1 text-[10.5px] text-muted-foreground md:block">Enter to log · Shift+Enter new line · / for commands · paste images to attach</div>
-      </div>
+        </div>}
     </div>
   );
 }
@@ -269,9 +272,8 @@ function renderChips(body: string) {
 }
 
 function MessagePanel({ onClose }: { onClose: () => void }) {
-  const db = useDb();
   const { enquiry: e } = useWs();
-  const latest = db.quotes.filter((q) => q.fkEnquiryId === e.EnquiryId).sort((a, b) => b.VersionNo - a.VersionNo)[0];
+  const latest = service.getQuotes(e.EnquiryId).sort((a, b) => b.VersionNo - a.VersionNo)[0];
   const [tpl, setTpl] = useState(TEMPLATES[1].name);
   const t = TEMPLATES.find((x) => x.name === tpl)!;
   const ctx = templateCtx(e, latest);
@@ -316,9 +318,8 @@ function MessagePanel({ onClose }: { onClose: () => void }) {
 }
 
 function NegotiationPanel({ onClose }: { onClose: () => void }) {
-  const db = useDb();
   const { enquiry: e } = useWs();
-  const latest = db.quotes.filter((q) => q.fkEnquiryId === e.EnquiryId).sort((a, b) => b.VersionNo - a.VersionNo)[0];
+  const latest = service.getQuotes(e.EnquiryId).sort((a, b) => b.VersionNo - a.VersionNo)[0];
   const base = latest?.SubTotal ?? e.ExpectedValue ?? 0;
   const avgRate = latest ? Math.round(latest.SubTotal / Math.max(1, latest.Lines.reduce((s, l) => s + l.EstHrs + l.EstMin / 60, 0))) : 0;
   const [f, setF] = useState({ asked: '', offered: avgRate ? String(avgRate) : '', reqAmt: '', reqPct: '', apprAmt: '', apprPct: '', reason: '', dir: C2M, ch: 'Call' as Channel });

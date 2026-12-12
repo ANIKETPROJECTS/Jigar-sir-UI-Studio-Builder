@@ -18,7 +18,7 @@ export function WonDialog({ open, onOpenChange, enquiry }: { open: boolean; onOp
   const [terms, setTerms] = useState('');
   const [created, setCreated] = useState<Project | null>(null);
   const [tried, setTried] = useState(false);
-  const quotes = db.quotes.filter((q) => q.fkEnquiryId === enquiry.EnquiryId).sort((a, b) => b.VersionNo - a.VersionNo);
+  const quotes = service.getQuotes(enquiry.EnquiryId).sort((a, b) => b.VersionNo - a.VersionNo);
   const source = quotes.find((q) => q.QuoteStatus === 'Accepted') ?? quotes[0];
 
   useEffect(() => {

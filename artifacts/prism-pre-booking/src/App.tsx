@@ -17,6 +17,7 @@ import ProjectForm from '@/pages/project-form';
 import EnquiriesList from '@/pages/enquiries-list';
 import QuotesList from '@/pages/quotes-list';
 import UserManagement from '@/pages/user-management';
+import ArchiveList from '@/pages/archive-list';
 
 const queryClient = new QueryClient();
 
@@ -29,6 +30,7 @@ function Router() {
           <Route path="/enquiries" component={EnquiriesList} />
           <Route path="/quotes" component={QuotesList} />
           <Route path="/users" component={UserManagement} />
+          <Route path="/archive" component={ArchiveList} />
           <Route path="/clients" component={ClientsList} />
           <Route path="/contacts" component={ContactsList} />
           <Route path="/clients/new">{() => <ClientForm key="new" />}</Route>

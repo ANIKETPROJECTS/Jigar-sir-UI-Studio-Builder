@@ -3,7 +3,7 @@ import { AlarmClock, Inbox, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { EmptyState, StageChip, UserAvatar, inputCls } from '@/components/common';
 import { useDb, useUi } from '@/mock/store';
-import { CURRENT_USER_ID, STAGES } from '@/mock/live-data';
+import { canPerformAction, CURRENT_USER_ID, isArchivedRecord, STAGES } from '@/mock/live-data';
 import { fmtINR, isOverdue, relTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -11,6 +11,7 @@ export function EnquiryList({ selectedId, onSelect }: { selectedId: number | nul
   const db = useDb();
   const ui = useUi();
   const isBoss = ui.role !== 'Marketing Executive';
+  const canCreate = canPerformAction('enquiries', 'create');
   const [q, setQ] = useState('');
   const [mine, setMine] = useState(!isBoss);
   const [stage, setStage] = useState('all');
@@ -20,6 +21,7 @@ export function EnquiryList({ selectedId, onSelect }: { selectedId: number | nul
   const groups = useMemo(() => {
     const s = q.toLowerCase();
     const list = db.enquiries
+      .filter((e) => !isArchivedRecord('enquiry', e.EnquiryId))
       .filter((e) => (isBoss ? person === 'all' || e.fkOwnerUserId === Number(person) : !mine || e.fkOwnerUserId === CURRENT_USER_ID))
       .filter((e) => stage === 'all' || e.Stage === stage)
       .filter((e) => !overdue || (isOverdue(e.NextFollowUpDate) && !['Won', 'Lost'].includes(e.Stage)))
@@ -41,9 +43,9 @@ export function EnquiryList({ selectedId, onSelect }: { selectedId: number | nul
       <div className="space-y-3 border-b p-3">
         <div className="flex items-center justify-between">
           <h2 className="text-[15px] font-extrabold tracking-tight">Clients & Enquiries</h2>
-          <Button size="sm" className="h-8 gap-1 rounded-lg" onClick={() => ui.setNewEnquiryOpen(true)} data-testid="button-new-enquiry">
+          {canCreate && <Button size="sm" className="h-8 gap-1 rounded-lg" onClick={() => ui.setNewEnquiryOpen(true)} data-testid="button-new-enquiry">
             <Plus className="h-3.5 w-3.5" /> New Enquiry
-          </Button>
+          </Button>}
         </div>
         <div className="relative">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
@@ -72,7 +74,7 @@ export function EnquiryList({ selectedId, onSelect }: { selectedId: number | nul
       </div>
       <div className="flex-1 overflow-y-auto p-2">
         {groups.length === 0 ? (
-          <EmptyState icon={<Inbox className="h-5 w-5" />} title="No enquiries here" body="Adjust filters or log a new enquiry." action={<Button size="sm" onClick={() => ui.setNewEnquiryOpen(true)}>+ New Enquiry</Button>} />
+          <EmptyState icon={<Inbox className="h-5 w-5" />} title="No enquiries here" body="Adjust filters or log a new enquiry." action={canCreate ? <Button size="sm" onClick={() => ui.setNewEnquiryOpen(true)}>+ New Enquiry</Button> : undefined} />
         ) : (
           groups.map(({ cust, items }) => (
             <div key={cust?.CustId} className="mb-3">

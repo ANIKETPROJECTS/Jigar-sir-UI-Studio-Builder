@@ -1,20 +1,31 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'wouter';
-import { ContactRound, Search } from 'lucide-react';
+import { Link, useLocation } from 'wouter';
+import { ContactRound, Plus, Search } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { NativeSelect } from '@/components/common';
 import { Chip, EmptyState, inputCls } from '@/components/common';
 import { useDb } from '@/mock/store';
 import { cn } from '@/lib/utils';
+import { ArchiveRecordButton } from '@/components/archive-record-button';
+import { canPerformAction, isArchivedRecord } from '@/mock/live-data';
 
 type StatusFilter = 'Active' | 'Inactive' | 'All';
 
 export default function ContactsList() {
   const db = useDb();
+  const [, navigate] = useLocation();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<StatusFilter>('Active');
+  const [addOpen, setAddOpen] = useState(false);
+  const [clientId, setClientId] = useState('');
+  const canCreate = canPerformAction('contacts', 'create') && canPerformAction('clients', 'edit');
+  const canEdit = canPerformAction('contacts', 'edit') && canPerformAction('clients', 'edit');
 
   const rows = useMemo(() => {
     const term = query.trim().toLowerCase();
     return db.contacts
+      .filter((contact) => !isArchivedRecord('contact', contact.ContId) && !isArchivedRecord('client', contact.fkCustId))
       .filter((contact) => filter === 'All' || (filter === 'Active' ? contact.Active === 'Y' : contact.Active === 'N'))
       .filter((contact) => {
         const client = db.customers.find((item) => item.CustId === contact.fkCustId);
@@ -35,10 +46,15 @@ export default function ContactsList() {
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-7xl px-4 py-6 md:px-8">
-        <div className="mb-5">
-          <div className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Contact Master</div>
-          <h1 className="text-2xl font-extrabold tracking-tight">Contacts</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Contacts belong to a client. Open a client record to add or update its contacts.</p>
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Contact Master</div>
+            <h1 className="text-2xl font-extrabold tracking-tight">Contacts</h1>
+            <p className="mt-1 text-sm text-muted-foreground">Contacts belong to a client. Open a client record to add or update its contacts.</p>
+          </div>
+          {canCreate && <Button className="gap-1.5" onClick={() => { setClientId(''); setAddOpen(true); }} data-testid="button-new-contact">
+            <Plus className="h-4 w-4" /> Add Contact
+          </Button>}
         </div>
 
         <div className="mb-4 flex flex-wrap items-center gap-3">
@@ -77,12 +93,13 @@ export default function ContactsList() {
             />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[860px] text-sm">
+              <table className="w-full min-w-[1000px] text-sm">
                 <thead className="border-b bg-muted/40 text-[11.5px] font-semibold uppercase tracking-wide text-muted-foreground">
                   <tr>
                     {['Contact', 'Type', 'Client', 'Mobile', 'Email', 'Default', 'Status'].map((heading) => (
                       <th key={heading} className="px-3 py-2.5 text-left">{heading}</th>
                     ))}
+                    <th className="px-3 py-2.5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -91,20 +108,22 @@ export default function ContactsList() {
                     return (
                       <tr key={contact.ContId} className="border-b last:border-0 hover:bg-accent/40" data-testid={`row-contact-${contact.ContId}`}>
                         <td className="px-3 py-3 font-semibold">
-                          <Link href={`/clients/${contact.fkCustId}`} className="hover:text-primary" data-testid={`link-contact-client-${contact.ContId}`}>
-                            {contact.ContPerson}
-                          </Link>
+                          {canEdit ? <Link href={`/clients/${contact.fkCustId}`} className="hover:text-primary" data-testid={`link-contact-client-${contact.ContId}`}>{contact.ContPerson}</Link> : contact.ContPerson}
                         </td>
                         <td className="px-3 py-3"><Chip>{contact.ContType || '—'}</Chip></td>
                         <td className="px-3 py-3">
-                          <Link href={`/clients/${contact.fkCustId}`} className="hover:text-primary">
-                            {client?.CustName ?? 'Unknown client'}
-                          </Link>
+                          {canEdit ? <Link href={`/clients/${contact.fkCustId}`} className="hover:text-primary">{client?.CustName ?? 'Unknown client'}</Link> : client?.CustName ?? 'Unknown client'}
                         </td>
                         <td className="num px-3 py-3 text-[13px]">{contact.ContMobile1 || contact.ContMobile2 || '—'}</td>
                         <td className="px-3 py-3 text-muted-foreground">{contact.ContMail1 || contact.ContMail2 || '—'}</td>
                         <td className="px-3 py-3">{contact.DefaultFlg === 'Y' ? <Chip tone="primary">Default</Chip> : '—'}</td>
                         <td className="px-3 py-3">{contact.Active === 'Y' ? <Chip tone="teal">Active</Chip> : <Chip>Inactive</Chip>}</td>
+                        <td className="px-3 py-2 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            {canEdit && <Button type="button" variant="ghost" size="sm" onClick={() => navigate(`/clients/${contact.fkCustId}`)} data-testid={`button-edit-contact-${contact.ContId}`}>Edit</Button>}
+                            <ArchiveRecordButton entityType="contact" entityId={contact.ContId} section="contacts" label={contact.ContPerson} compact />
+                          </div>
+                        </td>
                       </tr>
                     );
                   })}
@@ -114,6 +133,22 @@ export default function ContactsList() {
           )}
         </div>
       </div>
+      <Dialog open={addOpen} onOpenChange={setAddOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add a contact to a client</DialogTitle>
+            <DialogDescription>Contacts belong to a client. Choose the client, then add the new contact in its contact form.</DialogDescription>
+          </DialogHeader>
+          <NativeSelect value={clientId} onChange={setClientId} testid="select-contact-client">
+            <option value="">Choose a client</option>
+            {db.customers.filter((client) => client.Active === 'Y').map((client) => <option key={client.CustId} value={client.CustId}>{client.CustName}</option>)}
+          </NativeSelect>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={() => setAddOpen(false)}>Cancel</Button>
+            <Button type="button" disabled={!clientId} onClick={() => { setAddOpen(false); navigate(`/clients/${clientId}?addContact=1`); }}>Continue</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

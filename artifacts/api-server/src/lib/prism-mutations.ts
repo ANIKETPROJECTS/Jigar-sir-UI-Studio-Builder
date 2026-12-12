@@ -1,6 +1,7 @@
 import sql, { type Transaction } from "mssql";
 import type {
   ClientInput,
+  ArchiveCommand,
   EnquiryInput,
   InteractionInput,
   PrismCommandInput,
@@ -17,6 +18,7 @@ import {
 import type { AuthUser } from "@workspace/api-zod";
 import { webUserManagementInstalled } from "./prism-web-users";
 import { assertWebClientStorageInstalled } from "./prism-web-clients";
+import { applyArchiveOperation } from "./prism-archive";
 
 type SqlRow = Record<string, unknown>;
 
@@ -195,6 +197,7 @@ async function saveWebClient(
     if (contactId >= -1 || retainedContactIds.has(contactId)) {
       throw new ApiError(400, "A web contact ID is invalid or repeated.");
     }
+    if (!isNewContact) await assertNotArchived(transaction, "contact", contactId);
     retainedContactIds.add(contactId);
     resolvedContactIds.push(contactId);
 
@@ -438,6 +441,7 @@ async function saveClient(
     if (!isNewContact && contactCurrent.recordset.length === 0) {
       throw new ApiError(404, "A selected contact no longer exists.");
     }
+    if (!isNewContact) await assertNotArchived(transaction, "contact", contactId);
 
     const contactRequest = setLegacyContactFields(
       transaction.request().input("ContId", sql.BigInt, contactId),
@@ -1437,6 +1441,47 @@ async function runTransaction<T>(
   }
 }
 
+async function assertNotArchived(
+  transaction: Transaction,
+  entityType: string,
+  entityId: number,
+): Promise<void> {
+  if (!entityId) return;
+  const installed = await transaction.request().query<{ ready: number }>(`
+    SELECT CASE WHEN OBJECT_ID(N'mkt.PRB_Archive', N'U') IS NULL THEN 0 ELSE 1 END AS ready
+  `);
+  if (installed.recordset[0]?.ready !== 1) return;
+  const result = await transaction.request()
+    .input("type", sql.NVarChar(24), entityType)
+    .input("id", sql.BigInt, entityId)
+    .query<{ archived: number }>(`
+      SELECT CASE WHEN EXISTS (
+        SELECT 1 FROM mkt.PRB_Archive
+        WHERE EntityType=@type AND EntityId=@id AND ParentId=0
+      ) THEN 1 ELSE 0 END AS archived
+    `);
+  if (result.recordset[0]?.archived === 1) {
+    throw new ApiError(409, "Restore this record from Archive before editing it.");
+  }
+}
+
+async function assertInteractionNotArchived(
+  transaction: Transaction,
+  interactionId: number,
+): Promise<void> {
+  const result = await transaction.request()
+    .input("id", sql.BigInt, interactionId)
+    .query<{ EnquiryId: number; QuoteId: number | null }>(`
+      SELECT fkEnquiryId AS EnquiryId, fkQuoteId AS QuoteId
+      FROM mkt.PRB_EnquiryInteraction WITH (UPDLOCK, HOLDLOCK)
+      WHERE pkInteractionId=@id
+    `);
+  const interaction = result.recordset[0];
+  if (!interaction) return;
+  await assertNotArchived(transaction, "enquiry", interaction.EnquiryId);
+  if (interaction.QuoteId !== null) await assertNotArchived(transaction, "quote", interaction.QuoteId);
+}
+
 export async function executePrismCommand(
   user: AuthUser,
   command: PrismCommandInput,
@@ -1444,6 +1489,7 @@ export async function executePrismCommand(
   return runTransaction(async (transaction) => {
     switch (command.action) {
       case "saveClient":
+        if (command.client.CustId !== 0) await assertNotArchived(transaction, "client", command.client.CustId);
         return saveClient(
           transaction,
           user.UserId,
@@ -1451,8 +1497,10 @@ export async function executePrismCommand(
           user.AdminFlg === "Y",
         );
       case "saveProject":
+        if (command.project.ProjId > 0) await assertNotArchived(transaction, "project", command.project.ProjId);
         return saveProject(transaction, user.UserId, command.project);
       case "saveEnquiry":
+        if (command.enquiry.EnquiryId > 0) await assertNotArchived(transaction, "enquiry", command.enquiry.EnquiryId);
         return saveEnquiry(
           transaction,
           user.UserId,
@@ -1460,20 +1508,26 @@ export async function executePrismCommand(
           user.AdminFlg === "Y",
         );
       case "appendInteraction":
+        await assertNotArchived(transaction, "enquiry", command.interaction.fkEnquiryId);
+        if (command.interaction.fkQuoteId !== null) await assertNotArchived(transaction, "quote", command.interaction.fkQuoteId);
         return appendInteraction(transaction, user.UserId, command.interaction);
       case "saveQuote":
+        if (command.quote.QuoteId > 0) await assertNotArchived(transaction, "quote", command.quote.QuoteId);
+        await assertNotArchived(transaction, "enquiry", command.quote.fkEnquiryId);
         return saveQuote(transaction, user.UserId, command.quote);
       case "updateQuoteStatus": {
+        await assertNotArchived(transaction, "quote", command.QuoteId);
         const result = await transaction
           .request()
           .input("QuoteId", sql.BigInt, command.QuoteId)
-          .query<{ QuoteStatus: string; ApprovalStatus: string }>(`
-            SELECT [QuoteStatus], [ApprovalStatus]
+          .query<{ QuoteStatus: string; ApprovalStatus: string; EnquiryId: number }>(`
+            SELECT [QuoteStatus], [ApprovalStatus], [fkEnquiryId] AS [EnquiryId]
             FROM [mkt].[PRB_QuoteMain] WITH (UPDLOCK, HOLDLOCK)
             WHERE [pkQuoteId] = @QuoteId
           `);
         const current = result.recordset[0];
         if (!current) throw new ApiError(404, "The quote no longer exists.");
+        await assertNotArchived(transaction, "enquiry", current.EnquiryId);
         await transaction
           .request()
           .input("QuoteId", sql.BigInt, command.QuoteId)
@@ -1504,6 +1558,7 @@ export async function executePrismCommand(
         return command.QuoteId;
       }
       case "updateDeliveryStatus":
+        await assertInteractionNotArchived(transaction, command.InteractionId);
         return updateInteractionStatus(
           transaction,
           user.UserId,
@@ -1512,6 +1567,7 @@ export async function executePrismCommand(
           command.DeliveryStatus,
         );
       case "updateNegotiationApproval":
+        await assertInteractionNotArchived(transaction, command.InteractionId);
         return updateInteractionStatus(
           transaction,
           user.UserId,
@@ -1525,6 +1581,13 @@ export async function executePrismCommand(
           user.UserId,
           command.LookupType,
           command.Value,
+        );
+      case "archiveRecord":
+        return applyArchiveOperation(
+          transaction,
+          user.UserId,
+          user.AdminFlg === "Y",
+          command as ArchiveCommand,
         );
     }
   });

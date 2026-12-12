@@ -17,6 +17,7 @@ import { executePrismCommand } from "../lib/prism-mutations";
 import { loadCurrentWebUser } from "../lib/prism-web-users";
 import { webClientStorageInstalled } from "../lib/prism-web-clients";
 import { actionRightsInstalled, assertActionRight } from "../lib/prism-action-rights";
+import { archiveSection } from "../lib/prism-archive";
 
 const router: IRouter = Router();
 
@@ -81,7 +82,9 @@ async function requireUser(
 function requiredMenu(command: PrismCommandInput): string {
   if (command.action === "saveClient") return "clients";
   if (command.action === "saveProject") return "projects";
+  if (command.action === "saveEnquiry") return "enquiries";
   if (command.action === "saveQuote" || command.action === "updateQuoteStatus") return "quotes";
+  if (command.action === "archiveRecord") return archiveSection(command.EntityType);
   return "workspace";
 }
 
@@ -255,6 +258,23 @@ router.post("/prism/commands", async (request, response) => {
     if (user.UserId < 0 && command.action === "saveProject") {
       throw new ApiError(403, "Independent web users cannot create legacy Prism projects.");
     }
+    if (command.action === "archiveRecord") {
+      failureStage = "check-action-rights";
+      if (!(await actionRightsInstalled())) {
+        throw new ApiError(503, "Install the PRB permissions and Archive migration before using Archive.");
+      }
+      const archiveAction = command.Operation === "restore" ? "edit" : "delete";
+      await assertActionRight(user, archiveSection(command.EntityType), archiveAction);
+      failureStage = "execute-archive";
+      const affectedId = await executePrismCommand(user, command);
+      failureStage = "reload-workspace";
+      const snapshot = await loadPrismSnapshot(user);
+      response.json({
+        affectedId,
+        snapshot: GetPrismBootstrapResponse.parse(snapshot),
+      });
+      return;
+    }
     const menuCodes = [requiredMenu(command)];
     const availableScopes = await Promise.all(
       menuCodes.map((menuCode) => getPrismMenuScope(user, menuCode)),
@@ -271,26 +291,44 @@ router.post("/prism/commands", async (request, response) => {
     if (command.action === "saveClient") action = command.client.CustId === 0 ? "create" : "edit";
     if (command.action === "saveProject") action = command.project.ProjId <= 0 ? "create" : "edit";
     if (command.action === "saveEnquiry") action = command.enquiry.EnquiryId <= 0 ? "create" : "edit";
-    if (command.action === "appendInteraction" || command.action === "saveQuote") action = "create";
+    if (command.action === "appendInteraction") action = "create";
+    if (command.action === "saveQuote") action = command.quote.QuoteId <= 0 ? "create" : "edit";
     await assertActionRight(user, requiredMenu(command), action);
     if (command.action === "saveClient" && await actionRightsInstalled()) {
       const contacts = command.client.contacts;
       const web = user.UserId < 0 || command.client.CustId < 0;
       const isNewContact = (id: number) => web ? id === 0 || id === -1 || id <= -1_000_000_000_000 : id <= 0;
-      if (contacts.some(contact => isNewContact(contact.ContId)))
+      const newContacts = contacts.filter(contact => isNewContact(contact.ContId));
+      if (newContacts.length)
         await assertActionRight(user, "contacts", "create");
-      if (contacts.some(contact => !isNewContact(contact.ContId)))
-        await assertActionRight(user, "contacts", "edit");
-      if (command.client.CustId !== 0) {
-        const linked = await requirePrismPool().request()
+      const linked = command.client.CustId === 0
+        ? { recordset: [] as Array<Record<string, unknown>> }
+        : await requirePrismPool().request()
           .input("clientId", sql.BigInt, command.client.CustId)
-          .query<{ ContactId: number }>(web
-            ? "SELECT fkWebContactId AS ContactId FROM mkt.PRB_WebClientContact WHERE fkWebClientId = @clientId"
-            : "SELECT fkContId AS ContactId FROM dbo.mCustomer_Contact WHERE cpkCustId = @clientId");
-        const kept = new Set(contacts.map(contact => contact.ContId));
-        if (linked.recordset.some(row => !kept.has(Number(row.ContactId))))
-          await assertActionRight(user, "contacts", "delete");
-      }
+          .query<Record<string, unknown>>(web
+            ? `SELECT c.WebContactId AS ContactId, c.ContType, c.ContPerson, c.ContAddress,
+                      c.ContMobile1, c.ContMobile2, c.ContTele1, c.ContTele2,
+                      c.ContMail1, c.ContMail2, c.Notes, c.Active, cc.DefaultFlg
+               FROM mkt.PRB_WebClientContact cc
+               INNER JOIN mkt.PRB_WebContact c ON c.WebContactId=cc.fkWebContactId
+               WHERE cc.fkWebClientId=@clientId`
+            : `SELECT c.pkContID AS ContactId, c.ContType, c.ContPerson, c.ContAddress,
+                      c.ContMobile1, c.ContMobile2, c.ContTele1, c.ContTele2,
+                      c.ContMail1, c.ContMail2, c.Notes, c.Active, cc.DefaultFlg
+               FROM dbo.mCustomer_Contact cc
+               INNER JOIN dbo.mContact c ON c.pkContID=cc.fkContId
+               WHERE cc.cpkCustId=@clientId`);
+      const currentContacts = new Map(linked.recordset.map(row => [Number(row.ContactId), row]));
+      const retainedIds = new Set(contacts.filter(contact => !isNewContact(contact.ContId)).map(contact => contact.ContId));
+      const removed = [...currentContacts.keys()].some(id => !retainedIds.has(id));
+      const fields = ["ContType", "ContPerson", "ContAddress", "ContMobile1", "ContMobile2", "ContTele1", "ContTele2", "ContMail1", "ContMail2", "Notes", "Active", "DefaultFlg"] as const;
+      const changed = contacts.some(contact => {
+        if (isNewContact(contact.ContId)) return false;
+        const current = currentContacts.get(contact.ContId);
+        return !current || fields.some(field => String(current[field] ?? "").trim() !== String(contact[field] ?? "").trim());
+      });
+      if (changed) await assertActionRight(user, "contacts", "edit");
+      if (removed) await assertActionRight(user, "contacts", "delete");
     }
     failureStage = "check-record-scope";
     await assertRecordScope(user, scope, command);

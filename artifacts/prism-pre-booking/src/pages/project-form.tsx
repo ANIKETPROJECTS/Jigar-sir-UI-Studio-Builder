@@ -8,7 +8,7 @@ import { AuditFooter, Chip, EditableList, EmptyState, FieldLabel, NativeSelect, 
 import { CustomerPicker } from '@/components/customer-picker';
 import { QuickClientDialog } from '@/components/quick-client-dialog';
 import { useDb, useUi } from '@/mock/store';
-import { MKT_STATUSES, entryFlags, mktToDesktop, service, type Project, type ProjectLink } from '@/mock/live-data';
+import { canPerformAction, isArchivedRecord, MKT_STATUSES, entryFlags, mktToDesktop, service, type Project, type ProjectLink } from '@/mock/live-data';
 import { blankProject } from '@/lib/blank';
 import { fmtINR } from '@/lib/format';
 import { toast } from '@/hooks/use-toast';
@@ -27,6 +27,8 @@ export default function ProjectForm() {
   const ui = useUi();
   const [, navigate] = useLocation();
   const existing = db.projects.find((p) => p.ProjId === id);
+  const blockedByArchive = !isNew && isArchivedRecord('project', id);
+  const canSave = canPerformAction('projects', isNew ? 'create' : 'edit') && !blockedByArchive;
   const start = existing ?? blankProject(Number(search.get('cust')) || 0);
   const [p, setP] = useState<Project>(start);
   const initial = useRef(JSON.stringify(start));
@@ -97,6 +99,7 @@ export default function ProjectForm() {
             </div>
             <Chip tone={p.fkProjStatusId ? 'primary' : 'muted'}>Desktop status: {mktToDesktop(p.MktStatus) ?? 'none'}</Chip>
           </div>
+          {blockedByArchive && <div role="note" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">This project is in Archive. Restore it before editing.</div>}
 
           {/* Stepper tabs */}
           <div className="flex gap-1 overflow-x-auto rounded-xl border bg-card p-1 shadow-sm">
@@ -121,7 +124,7 @@ export default function ProjectForm() {
                 <div className="grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2">
                   <div className="space-y-1.5">
                     <FieldLabel required>Customer <span className="ml-1 font-mono text-[10px] font-normal text-muted-foreground">fkCustId</span></FieldLabel>
-                    <CustomerPicker value={p.fkCustId} onChange={(cid) => { const def = service.getContacts(cid).find((c) => c.DefaultFlg === 'Y'); setP((x) => ({ ...x, fkCustId: cid, fkContId: def?.ContId ?? -1 })); }} onAddNew={() => setQuick(true)} error={tried && !!errs.fkCustId} testid="select-project-customer" />
+                    <CustomerPicker value={p.fkCustId} onChange={(cid) => { const def = service.getContacts(cid).find((c) => c.DefaultFlg === 'Y'); setP((x) => ({ ...x, fkCustId: cid, fkContId: def?.ContId ?? -1 })); }} onAddNew={() => setQuick(true)} canAddNew={canPerformAction('clients', 'create')} error={tried && !!errs.fkCustId} testid="select-project-customer" />
                     {tried && errs.fkCustId && <p className="text-xs text-destructive">{errs.fkCustId}</p>}
                   </div>
                   <div className="space-y-1.5">
@@ -304,10 +307,10 @@ export default function ProjectForm() {
         <div className="flex gap-2">
           <Button type="button" variant="ghost" onClick={cancel} data-testid="button-cancel-project">Cancel</Button>
           {tabIdx < TABS.length - 1 && <Button type="button" variant="outline" onClick={() => setTab(TABS[tabIdx + 1])} className="gap-1" data-testid="button-next-tab">Next <ArrowRight className="h-3.5 w-3.5" /></Button>}
-          <Button type="button" onClick={save} data-testid="button-save-project">Save</Button>
+          {canSave ? <Button type="button" onClick={save} data-testid="button-save-project">Save</Button> : <span className="self-center text-xs text-muted-foreground">View-only access</span>}
         </div>
       </div>
-      <QuickClientDialog open={quick} onOpenChange={setQuick} onCreated={(c) => setP((x) => ({ ...x, fkCustId: c.CustId, fkContId: service.getContacts(c.CustId)[0]?.ContId ?? -1 }))} />
+      {canPerformAction('clients', 'create') && <QuickClientDialog open={quick} onOpenChange={setQuick} onCreated={(c) => setP((x) => ({ ...x, fkCustId: c.CustId, fkContId: service.getContacts(c.CustId)[0]?.ContId ?? -1 }))} />}
       <AlertDialog open={confirmLeave} onOpenChange={setConfirmLeave}>
         <AlertDialogContent>
           <AlertDialogHeader>

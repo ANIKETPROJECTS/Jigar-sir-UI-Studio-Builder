@@ -542,8 +542,33 @@ export interface SequenceState {
   quote: number;
 }
 
+export type ArchiveRecordEntityType = typeof ArchiveRecordEntityType[keyof typeof ArchiveRecordEntityType];
+
+
+export const ArchiveRecordEntityType = {
+  client: 'client',
+  contact: 'contact',
+  project: 'project',
+  enquiry: 'enquiry',
+  quote: 'quote',
+} as const;
+
+export interface ArchiveRecord {
+  EntityType: ArchiveRecordEntityType;
+  EntityId: number;
+  ParentId: number;
+  Section: string;
+  Label: string;
+  CreatorUserId: number;
+  ArchivedByUserId: number;
+  ArchivedAt: string;
+}
+
 export interface PrismBootstrap {
   menus: string[];
+  actionPermissions: string[];
+  archiveItems: ArchiveRecord[];
+  archivedKeys: string[];
   users: MktUser[];
   customers: Customer[];
   contacts: Contact[];
@@ -1229,7 +1254,42 @@ export interface AddLookupCommand {
   Value: string;
 }
 
-export type PrismCommandInput = ClientCommand | ProjectCommand | EnquiryCommand | InteractionCommand | QuoteCommand | QuoteStatusCommand | DeliveryStatusCommand | NegotiationApprovalCommand | AddLookupCommand;
+export type ArchiveCommandAction = typeof ArchiveCommandAction[keyof typeof ArchiveCommandAction];
+
+
+export const ArchiveCommandAction = {
+  archiveRecord: 'archiveRecord',
+} as const;
+
+export type ArchiveCommandEntityType = typeof ArchiveCommandEntityType[keyof typeof ArchiveCommandEntityType];
+
+
+export const ArchiveCommandEntityType = {
+  client: 'client',
+  contact: 'contact',
+  project: 'project',
+  enquiry: 'enquiry',
+  quote: 'quote',
+} as const;
+
+export type ArchiveCommandOperation = typeof ArchiveCommandOperation[keyof typeof ArchiveCommandOperation];
+
+
+export const ArchiveCommandOperation = {
+  archive: 'archive',
+  restore: 'restore',
+  purge: 'purge',
+} as const;
+
+export interface ArchiveCommand {
+  action: ArchiveCommandAction;
+  EntityType: ArchiveCommandEntityType;
+  EntityId: number;
+  ParentId: number;
+  Operation: ArchiveCommandOperation;
+}
+
+export type PrismCommandInput = ClientCommand | ProjectCommand | EnquiryCommand | InteractionCommand | QuoteCommand | QuoteStatusCommand | DeliveryStatusCommand | NegotiationApprovalCommand | AddLookupCommand | ArchiveCommand;
 
 export interface PrismCommandResult {
   affectedId: number;

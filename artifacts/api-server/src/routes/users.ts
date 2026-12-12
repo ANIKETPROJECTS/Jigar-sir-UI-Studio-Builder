@@ -95,9 +95,19 @@ router.post("/prism/users", async (request, response) => {
     const permissions = [...new Set(input.permissions ?? [])];
     if (installed.recordset[0]?.ready === 1 && input.permissions === undefined)
       throw new ApiError(400, "Action permissions are required.");
-    const validPermissions = new Set(allowedSections.flatMap(section => ["create", "edit", "delete"].map(action => `${section}:${action}`)));
+    const validPermissions = new Set(allowedSections.flatMap(section => ["create", "edit", "delete"].filter(action => !((section === "workspace" || section === "users") && action === "delete")).map(action => `${section}:${action}`)));
     if (permissions.some(permission => !validPermissions.has(permission) || !sections.includes(permission.split(":")[0]!)))
       throw new ApiError(400, "An action permission is invalid or its section is not selected.");
+    if (installed.recordset[0]?.ready === 1) {
+      if (sections.includes("contacts") && !sections.includes("clients"))
+        throw new ApiError(400, "Contacts access requires Clients view access.");
+      if ((sections.includes("projects") || sections.includes("workspace")) &&
+          (!sections.includes("clients") || !sections.includes("contacts")))
+        throw new ApiError(400, "Projects and Workspace access require Clients and Contacts view access.");
+      if ((permissions.includes("contacts:create") || permissions.includes("contacts:edit")) &&
+          !permissions.includes("clients:edit"))
+        throw new ApiError(400, "Creating or editing contacts requires Clients edit access.");
+    }
     const pool = requirePrismPool();
     tx = new sql.Transaction(pool);
     await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);

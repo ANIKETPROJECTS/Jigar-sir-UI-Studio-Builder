@@ -2,7 +2,7 @@ import { ArrowDownRight, ArrowUpRight, Clock, Download, Eye, File, FileSpreadshe
 import { Button } from '@/components/ui/button';
 import { Chip } from '@/components/common';
 import { useDb, useUi, canApprove } from '@/mock/store';
-import { service, type ApprovalStatus, type AttachmentFile, type EnquiryInteraction, type Quote } from '@/mock/live-data';
+import { canPerformAction, service, type ApprovalStatus, type AttachmentFile, type EnquiryInteraction, type Quote } from '@/mock/live-data';
 import { runDbAction } from './helpers';
 import { fmtDate, fmtINR, fmtSize } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -29,7 +29,9 @@ export function QuoteCard({ quote }: { quote: Quote }) {
   const db = useDb();
   const ui = useUi();
   const ws = useWs();
-  const all = db.quotes.filter((q) => q.fkEnquiryId === quote.fkEnquiryId);
+  const all = service.getQuotes(quote.fkEnquiryId);
+  const canEditQuote = canPerformAction('quotes', 'edit');
+  const canCreateQuote = canPerformAction('quotes', 'create');
   const latestV = Math.max(...all.map((q) => q.VersionNo));
   const st = effectiveStatus(quote);
   const isLatest = quote.VersionNo === latestV;
@@ -78,11 +80,11 @@ export function QuoteCard({ quote }: { quote: Quote }) {
       </div>
       <div className="flex flex-wrap gap-1 border-t bg-muted/30 px-2 py-1.5">
         <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => ws.openPreview(quote)} data-testid={`button-view-quote-${quote.QuoteId}`}><Eye className="h-3 w-3" /> View</Button>
-        {quote.QuoteStatus === 'Draft' && <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => ws.openQuote({ mode: 'edit', quoteId: quote.QuoteId })} data-testid={`button-edit-quote-${quote.QuoteId}`}><PencilLine className="h-3 w-3" /> Edit</Button>}
-        {isLatest && quote.QuoteStatus !== 'Draft' && quote.QuoteStatus !== 'Accepted' && <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => ws.openQuote({ mode: 'revise', fromId: quote.QuoteId })} data-testid={`button-revise-quote-${quote.QuoteId}`}><PencilLine className="h-3 w-3" /> Revise</Button>}
+        {canEditQuote && quote.QuoteStatus === 'Draft' && <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => ws.openQuote({ mode: 'edit', quoteId: quote.QuoteId })} data-testid={`button-edit-quote-${quote.QuoteId}`}><PencilLine className="h-3 w-3" /> Edit</Button>}
+        {canCreateQuote && isLatest && quote.QuoteStatus !== 'Draft' && quote.QuoteStatus !== 'Accepted' && <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => ws.openQuote({ mode: 'revise', fromId: quote.QuoteId })} data-testid={`button-revise-quote-${quote.QuoteId}`}><PencilLine className="h-3 w-3" /> Revise</Button>}
         {all.length > 1 && <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => ws.openCompare(all.find((q) => q.VersionNo === quote.VersionNo - 1)?.QuoteId ?? all[0].QuoteId, quote.QuoteId)} data-testid={`button-compare-quote-${quote.QuoteId}`}><GitCompare className="h-3 w-3" /> Compare</Button>}
-        {isLatest && quote.QuoteStatus !== 'Accepted' && quote.QuoteStatus !== 'Rejected' && <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => ws.openQuote({ mode: 'edit', quoteId: quote.QuoteId })} data-testid={`button-send-again-${quote.QuoteId}`}><Send className="h-3 w-3" /> {quote.QuoteStatus === 'Draft' ? 'Send' : 'Send again'}</Button>}
-        {(st === 'Sent' || st === 'Expired') && (
+        {canEditQuote && isLatest && quote.QuoteStatus !== 'Accepted' && quote.QuoteStatus !== 'Rejected' && <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => ws.openQuote({ mode: 'edit', quoteId: quote.QuoteId })} data-testid={`button-send-again-${quote.QuoteId}`}><Send className="h-3 w-3" /> {quote.QuoteStatus === 'Draft' ? 'Send' : 'Send again'}</Button>}
+        {canEditQuote && (st === 'Sent' || st === 'Expired') && (
           <span className="ml-auto flex gap-1">
             <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs text-teal-700 dark:text-teal-300" disabled={quote.ApprovalStatus === 'Pending' || quote.ApprovalStatus === 'Rejected'} title={quote.ApprovalStatus === 'Pending' ? 'Discount approval pending' : ''} onClick={() => setStatus('Accepted')} data-testid={`button-accept-quote-${quote.QuoteId}`}><ThumbsUp className="h-3 w-3" /> Accept</Button>
             <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs text-destructive" onClick={() => setStatus('Rejected')} data-testid={`button-reject-quote-${quote.QuoteId}`}><ThumbsDown className="h-3 w-3" /> Reject</Button>
@@ -93,7 +95,7 @@ export function QuoteCard({ quote }: { quote: Quote }) {
         <div className="flex items-center gap-2 border-t bg-amber-50 px-3 py-2 text-[11.5px] text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
           <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
           <span className="flex-1">Requires Marketing Head / Admin approval</span>
-          {canApprove(ui.role) ? (
+          {canEditQuote && canApprove(ui.role) ? (
             <>
               <Button size="sm" className="h-6 bg-teal-600 px-2 text-[11px] hover:bg-teal-700" onClick={() => approve('Approved')} data-testid={`button-approve-quote-${quote.QuoteId}`}>Approve</Button>
               <Button size="sm" variant="outline" className="h-6 px-2 text-[11px]" onClick={() => approve('Rejected')} data-testid={`button-reject-approval-${quote.QuoteId}`}>Reject</Button>

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation } from 'wouter';
-import { Briefcase, Building2, ChevronDown, Clapperboard, ContactRound, FilePlus2, FolderPlus, LogOut, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Sun, UserPlus, FileText, ListChecks, UsersRound } from 'lucide-react';
+import { Archive, Briefcase, Building2, ChevronDown, Clapperboard, ContactRound, FilePlus2, FolderPlus, LogOut, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Sun, UserPlus, FileText, ListChecks, UsersRound } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -10,6 +10,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { UserAvatar, StageChip } from '@/components/common';
 import { NewEnquiryDialog } from '@/components/new-enquiry-dialog';
 import { useAuth, useDb, useUi } from '@/mock/store';
+import { canPerformAction, isArchivedRecord } from '@/mock/live-data';
 
 const NAV = [
   { href: '/', label: 'Workspace', menu: 'workspace', icon: MessagesSquare, match: (p: string) => p === '/' },
@@ -18,6 +19,7 @@ const NAV = [
   { href: '/clients', label: 'Clients', menu: 'clients', icon: Building2, match: (p: string) => p.startsWith('/clients') },
   { href: '/contacts', label: 'Contacts', menu: 'contacts', icon: ContactRound, match: (p: string) => p.startsWith('/contacts') },
   { href: '/projects', label: 'Projects', menu: 'projects', icon: Clapperboard, match: (p: string) => p.startsWith('/projects') },
+  { href: '/archive', label: 'Archive', menu: 'archive', icon: Archive, match: (p: string) => p.startsWith('/archive') },
   { href: '/users', label: 'User Management', menu: 'users', icon: UsersRound, match: (p: string) => p.startsWith('/users') },
 ];
 
@@ -42,6 +44,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [pending, setPending] = useState<null | (() => void)>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const nav = (to: string) => go(to, (fn) => setPending(() => fn));
+  const hasNewAction = canPerformAction('enquiries', 'create') || canPerformAction('clients', 'create') || canPerformAction('projects', 'create');
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -126,7 +129,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <kbd className="ml-auto hidden rounded border bg-card px-1.5 font-mono text-[10px] sm:inline">Ctrl K</kbd>
           </button>
           <div className="ml-auto flex items-center gap-2">
-            <DropdownMenu>
+            {hasNewAction && <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button size="sm" className="h-9 gap-1.5 rounded-lg" data-testid="button-new-menu">
                   <Plus className="h-4 w-4" /> <span className="hidden sm:inline">New</span>
@@ -134,23 +137,23 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-48">
-                {db.menus.includes('workspace') && (
+                {canPerformAction('enquiries', 'create') && (
                   <DropdownMenuItem onClick={() => ui.setNewEnquiryOpen(true)} data-testid="menu-new-enquiry">
                     <FilePlus2 className="mr-2 h-4 w-4" /> New Enquiry
                   </DropdownMenuItem>
                 )}
-                {db.menus.includes('clients') && (
+                {canPerformAction('clients', 'create') && (
                   <DropdownMenuItem onClick={() => nav('/clients/new')} data-testid="menu-new-client">
                     <UserPlus className="mr-2 h-4 w-4" /> New Client
                   </DropdownMenuItem>
                 )}
-                {db.menus.includes('projects') && (
+                {canPerformAction('projects', 'create') && (
                   <DropdownMenuItem onClick={() => nav('/projects/new')} data-testid="menu-new-project">
                     <FolderPlus className="mr-2 h-4 w-4" /> New Project
                   </DropdownMenuItem>
                 )}
               </DropdownMenuContent>
-            </DropdownMenu>
+            </DropdownMenu>}
             <Button variant="ghost" size="icon" className="h-9 w-9" onClick={() => ui.setDark(!ui.dark)} data-testid="button-theme">
               {ui.dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </Button>
@@ -193,7 +196,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <CommandList>
           <CommandEmpty>Nothing matches.</CommandEmpty>
           <CommandGroup heading="Enquiries">
-            {db.enquiries.map((e) => (
+            {db.enquiries.filter((e) => !isArchivedRecord('enquiry', e.EnquiryId)).map((e) => (
               <CommandItem key={e.EnquiryId} value={`${e.EnqNo} ${e.Requirement} ${custName(e.fkCustId)}`} onSelect={() => { ui.setSearchOpen(false); nav(`/?enq=${e.EnquiryId}`); }}>
                 <MessagesSquare className="mr-2 h-4 w-4 text-muted-foreground" />
                 <span className="num mr-2 text-xs">{e.EnqNo}</span>
@@ -203,7 +206,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             ))}
           </CommandGroup>
           <CommandGroup heading="Clients">
-            {db.customers.map((c) => (
+            {db.customers.filter((c) => !isArchivedRecord('client', c.CustId)).map((c) => (
               <CommandItem key={c.CustId} value={`${c.CustName} ${c.CustAlias} ${c.GstNum} ${c.Mobile}`} onSelect={() => { ui.setSearchOpen(false); nav(`/clients/${c.CustId}`); }}>
                 <Building2 className="mr-2 h-4 w-4 text-muted-foreground" />
                 <span className="flex-1">{c.CustName}</span>
@@ -212,7 +215,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             ))}
           </CommandGroup>
           <CommandGroup heading="Contacts">
-            {db.contacts.map((c) => (
+            {db.contacts.filter((c) => !isArchivedRecord('contact', c.ContId) && !isArchivedRecord('client', c.fkCustId)).map((c) => (
               <CommandItem key={c.ContId} value={`${c.ContPerson} ${c.ContType} ${custName(c.fkCustId)} ${c.ContMobile1} ${c.ContMail1}`} onSelect={() => { ui.setSearchOpen(false); nav(`/clients/${c.fkCustId}`); }}>
                 <ContactRound className="mr-2 h-4 w-4 text-muted-foreground" />
                 <span className="flex-1 truncate">{c.ContPerson} · {custName(c.fkCustId)}</span>
@@ -221,7 +224,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             ))}
           </CommandGroup>
           <CommandGroup heading="Projects">
-            {db.projects.map((p) => (
+            {db.projects.filter((p) => !isArchivedRecord('project', p.ProjId)).map((p) => (
               <CommandItem key={p.ProjId} value={`${p.ProjName} ${p.ProjAlias} ${p.FullProjName}`} onSelect={() => { ui.setSearchOpen(false); nav(`/projects/${p.ProjId}`); }}>
                 <Briefcase className="mr-2 h-4 w-4 text-muted-foreground" />
                 <span className="flex-1">{p.ProjName}</span>

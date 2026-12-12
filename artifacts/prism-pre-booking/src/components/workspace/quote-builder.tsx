@@ -4,7 +4,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Button } from '@/components/ui/button';
 import { Chip, EditableList, YNToggle, inputCls } from '@/components/common';
 import { useDb } from '@/mock/store';
-import { DISCOUNT_THRESHOLD_PCT, TEMPLATES, calcLineAmount, quoteTotals, service, type Channel, type Enquiry, type Quote, type QuoteDet } from '@/mock/live-data';
+import { canPerformAction, DISCOUNT_THRESHOLD_PCT, TEMPLATES, calcLineAmount, quoteTotals, service, type Channel, type Enquiry, type Quote, type QuoteDet } from '@/mock/live-data';
 import { fmtINR, fromLocalInput, toLocalInput } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
@@ -38,6 +38,12 @@ function buildDraft(mode: QuoteMode, e: Enquiry, quotes: Quote[]): { q: Quote; p
 
 export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: QuoteMode | null; enquiry: Enquiry; onClose: () => void; onPreview: (q: Quote) => void }) {
   const db = useDb();
+  const canSave = mode?.mode === 'edit'
+    ? canPerformAction('quotes', 'edit')
+    : mode?.mode === 'revise'
+      ? canPerformAction('quotes', 'create') && canPerformAction('quotes', 'edit')
+      : canPerformAction('quotes', 'create');
+  const canSend = canSave && canPerformAction('quotes', 'edit') && canPerformAction('workspace', 'create');
   const [q, setQ] = useState<Quote | null>(null);
   const [prev, setPrev] = useState<Quote | null>(null);
   const [sendOpen, setSendOpen] = useState(false);
@@ -64,7 +70,7 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
     setSubject(fillTemplate(t.subject, ctx));
   }, [sendOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!q) return null;
+  if (!q || !mode || !canSave) return null;
   const setL = (i: number, patch: Partial<QuoteDet>) =>
     setQ((x) => {
       if (!x) return x;
@@ -259,11 +265,11 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
             <Button variant="ghost" onClick={onClose}>Cancel</Button>
             <Button variant="outline" className="gap-1.5" onClick={() => onPreview({ ...q, SubTotal: totals.SubTotal, TotalAmt: totals.TotalAmt })} data-testid="button-preview-pdf"><Eye className="h-4 w-4" /> Preview PDF</Button>
             <Button variant="outline" className="gap-1.5" onClick={saveDraft} data-testid="button-save-draft"><Save className="h-4 w-4" /> Save Draft</Button>
-            {sendOpen ? (
+            {canSend && sendOpen ? (
               <Button className="gap-1.5" onClick={send} data-testid="button-confirm-send"><SendHorizontal className="h-4 w-4" /> Send on {ch}</Button>
-            ) : (
+            ) : canSend ? (
               <Button className="gap-1.5" onClick={() => setSendOpen(true)} data-testid="button-send-to-client"><SendHorizontal className="h-4 w-4" /> Send to client…</Button>
-            )}
+            ) : null}
           </div>
         </div>
       </SheetContent>

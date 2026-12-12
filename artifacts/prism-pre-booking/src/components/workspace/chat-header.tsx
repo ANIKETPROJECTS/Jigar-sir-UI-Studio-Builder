@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Chip, inputCls } from '@/components/common';
 import { useDb } from '@/mock/store';
-import { service, type Stage } from '@/mock/live-data';
+import { canPerformAction, service, type Stage } from '@/mock/live-data';
 import { daysBetween, fmtDateTime, fmtINR, fromLocalInput, isOverdue, toLocalInput } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { effectiveStatus, moveStage, runDbAction, sys, useWs } from './helpers';
@@ -20,6 +20,8 @@ export function ChatHeader({ onToggleLeft, onToggleRight }: { onToggleLeft?: () 
   const contact = db.contacts.find((c) => c.ContId === e.fkContId);
   const proj = db.projects.find((p) => p.ProjId === e.fkProjId);
   const closed = ['Won', 'Lost', 'On Hold'].includes(e.Stage);
+  const canEditEnquiry = canPerformAction('enquiries', 'edit');
+  const canCreateProject = canPerformAction('projects', 'create');
   const curIdx = FLOW.indexOf(e.Stage);
 
   return (
@@ -49,17 +51,17 @@ export function ChatHeader({ onToggleLeft, onToggleRight }: { onToggleLeft?: () 
           <p className="mt-0.5 line-clamp-1 text-[13px] text-muted-foreground">{e.Requirement}</p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          <div className="hidden gap-1.5 md:flex">
-            <Button size="sm" variant="outline" className="h-8 gap-1 border-teal-300 text-teal-700 hover:bg-teal-50 dark:border-teal-800 dark:text-teal-300 dark:hover:bg-teal-950" onClick={() => ws.openOutcome('won')} disabled={e.Stage === 'Won'} data-testid="button-mark-won">
+          {canEditEnquiry && <div className="hidden gap-1.5 md:flex">
+            {canCreateProject && <Button size="sm" variant="outline" className="h-8 gap-1 border-teal-300 text-teal-700 hover:bg-teal-50 dark:border-teal-800 dark:text-teal-300 dark:hover:bg-teal-950" onClick={() => ws.openOutcome('won')} disabled={e.Stage === 'Won'} data-testid="button-mark-won">
               <Trophy className="h-3.5 w-3.5" /> Mark Won
-            </Button>
+            </Button>}
             <Button size="sm" variant="outline" className="h-8 gap-1 text-destructive hover:bg-destructive/5" onClick={() => ws.openOutcome('lost')} disabled={e.Stage === 'Lost' || e.Stage === 'Won'} data-testid="button-mark-lost">
               <Ban className="h-3.5 w-3.5" /> Mark Lost
             </Button>
             <Button size="sm" variant="outline" className="h-8 gap-1" onClick={() => ws.openOutcome('hold')} disabled={e.Stage === 'On Hold' || e.Stage === 'Won'} data-testid="button-on-hold">
               <PauseCircle className="h-3.5 w-3.5" /> On Hold
             </Button>
-          </div>
+          </div>}
           {onToggleRight && (
             <button onClick={onToggleRight} className="hidden h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted lg:flex" data-testid="button-toggle-right" title="Toggle details">
               <PanelRight className="h-4 w-4" />
@@ -76,8 +78,8 @@ export function ChatHeader({ onToggleLeft, onToggleRight }: { onToggleLeft?: () 
           return (
             <div key={s} className="flex shrink-0 items-center gap-1">
               <button
-                onClick={() => e.Stage !== s && e.Stage !== 'Won' && moveStage(e, s)}
-                disabled={e.Stage === 'Won'}
+                onClick={() => canEditEnquiry && e.Stage !== s && e.Stage !== 'Won' && moveStage(e, s)}
+                disabled={!canEditEnquiry || e.Stage === 'Won'}
                 data-testid={`step-${i}`}
                 className={cn(
                   'flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold transition-all disabled:cursor-default',
@@ -91,9 +93,9 @@ export function ChatHeader({ onToggleLeft, onToggleRight }: { onToggleLeft?: () 
             </div>
           );
         })}
-        <div className="ml-2 flex gap-1 md:hidden">
+        {canEditEnquiry && canCreateProject && <div className="ml-2 flex gap-1 md:hidden">
           <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => ws.openOutcome('won')} disabled={e.Stage === 'Won'}>Mark Won</Button>
-        </div>
+        </div>}
       </div>
       <PinnedStrip />
     </div>
@@ -103,7 +105,8 @@ export function ChatHeader({ onToggleLeft, onToggleRight }: { onToggleLeft?: () 
 function PinnedStrip() {
   const db = useDb();
   const { enquiry: e } = useWs();
-  const quotes = db.quotes.filter((q) => q.fkEnquiryId === e.EnquiryId).sort((a, b) => b.VersionNo - a.VersionNo);
+  const canEditEnquiry = canPerformAction('enquiries', 'edit');
+  const quotes = service.getQuotes(e.EnquiryId).sort((a, b) => b.VersionNo - a.VersionNo);
   const latest = quotes[0];
   const neg = db.interactions.filter((i) => i.fkEnquiryId === e.EnquiryId && i.Kind === 'negotiation').sort((a, b) => b.InteractionDate.localeCompare(a.InteractionDate))[0];
   const od = isOverdue(e.NextFollowUpDate) && !['Won', 'Lost'].includes(e.Stage);
@@ -143,7 +146,7 @@ function PinnedStrip() {
         )}
       </Cell>
       <Cell label="Next follow-up">
-        <Popover open={open} onOpenChange={(o) => { setOpen(o); if (o) setFu(toLocalInput(e.NextFollowUpDate)); }}>
+        {canEditEnquiry ? <Popover open={open} onOpenChange={(o) => { setOpen(o); if (o) setFu(toLocalInput(e.NextFollowUpDate)); }}>
           <PopoverTrigger asChild>
             <button className={cn('flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] transition', od ? 'bg-destructive/10 text-destructive' : 'bg-card hover:bg-accent')} data-testid="chip-next-followup">
               <AlarmClock className="h-3 w-3" />
@@ -171,7 +174,7 @@ function PinnedStrip() {
               </Button>
             </div>
           </PopoverContent>
-        </Popover>
+        </Popover> : <span className="text-muted-foreground">{e.NextFollowUpDate ? fmtDateTime(e.NextFollowUpDate) : "—"}</span>}
       </Cell>
       <Cell label="Days open">
         <span className="num">{daysBetween(e.CreateDate)}</span>

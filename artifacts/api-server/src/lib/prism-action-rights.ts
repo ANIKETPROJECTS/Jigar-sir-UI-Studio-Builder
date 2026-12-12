@@ -16,6 +16,11 @@ export async function assertActionRight(
   section: string,
   action: "create" | "edit" | "delete",
 ): Promise<void> {
+  if ((section === "workspace" || section === "users") && action === "delete") {
+    throw new ApiError(403, section === "workspace"
+      ? "Conversation history is retained and cannot be deleted."
+      : "User accounts are deactivated to preserve their audit history.");
+  }
   if (!(await getPrismMenuScope(user, section))) {
     throw new ApiError(403, `You do not have access to ${section}.`);
   }

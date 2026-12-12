@@ -24,11 +24,19 @@ const SECTIONS = [
 const ALL = SECTIONS.map((s) => s.key) as string[];
 const MARKETING_DEFAULT = ALL.filter((s) => s !== 'users');
 const ACTIONS = ['create', 'edit', 'delete'] as const;
+const SECTION_DEPENDENCIES: Record<string, string[]> = {
+  contacts: ['clients'],
+  projects: ['clients', 'contacts'],
+  workspace: ['clients', 'contacts'],
+  enquiries: ['workspace'],
+  quotes: ['workspace'],
+};
 const ACTION_LABEL: Record<string, string> = { create: 'Create', edit: 'Edit', delete: 'Delete' };
-const allPerms = (sections: string[]) => sections.flatMap((s) => ACTIONS.map((a) => `${s}:${a}`));
+const isProtectedDelete = (section: string, action: string) => action === 'delete' && (section === 'workspace' || section === 'users');
+const allPerms = (sections: string[]) => sections.flatMap((s) => ACTIONS.filter((a) => !isProtectedDelete(s, a)).map((a) => `${s}:${a}`));
 const marketingPerms = (sections: string[]) => sections.flatMap((s) => [`${s}:create`, `${s}:edit`]);
 const permsFor = (sections: string[], admin: boolean, marketing: boolean) => admin ? allPerms(sections) : marketing ? marketingPerms(sections) : [];
-const VALID = new Set(ALL.flatMap((s) => ACTIONS.map((a) => `${s}:${a}`)));
+const VALID = new Set(ALL.flatMap((s) => ACTIONS.filter((a) => !isProtectedDelete(s, a)).map((a) => `${s}:${a}`)));
 
 type Draft = { id: number; loginId: string; name: string; admin: boolean; marketing: boolean; active: boolean; sections: string[]; permissions: string[]; legacy: boolean; password: string; confirm: string };
 
@@ -71,14 +79,47 @@ export default function UserManagement() {
   const set = (patch: Partial<Draft>) => setDraft((d) => (d ? { ...d, ...patch } : d));
   const toggleSection = (key: string) => setDraft((d) => {
     if (!d) return d;
-    if (d.sections.includes(key)) return { ...d, sections: d.sections.filter((s) => s !== key), permissions: d.permissions.filter((p) => !p.startsWith(`${key}:`)) };
-    const add = permsFor([key], d.admin, d.marketing);
-    return { ...d, sections: [...d.sections, key], permissions: Array.from(new Set([...d.permissions, ...add])) };
+    if (d.sections.includes(key)) {
+      const removed = new Set([key]);
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (const [dependent, dependencies] of Object.entries(SECTION_DEPENDENCIES)) {
+          if (!removed.has(dependent) && dependencies.some((dependency) => removed.has(dependency))) {
+            removed.add(dependent);
+            changed = true;
+          }
+        }
+      }
+      return { ...d, sections: d.sections.filter((s) => !removed.has(s)), permissions: d.permissions.filter((p) => ![...removed].some((section) => p.startsWith(`${section}:`))) };
+    }
+    const needed = new Set<string>();
+    const include = (section: string) => {
+      if (needed.has(section)) return;
+      needed.add(section);
+      for (const dependency of SECTION_DEPENDENCIES[section] ?? []) include(dependency);
+    };
+    include(key);
+    const added = [...needed].filter((section) => !d.sections.includes(section));
+    const grantedActions = added.filter((section) => section === key || section === 'workspace' && (key === 'enquiries' || key === 'quotes'));
+    const add = grantedActions.flatMap((section) => permsFor([section], d.admin, d.marketing));
+    const permissions = [...d.permissions, ...add];
+    if (key === 'contacts' && (permissions.includes('contacts:create') || permissions.includes('contacts:edit'))) permissions.push('clients:edit');
+    return { ...d, sections: [...d.sections, ...added], permissions: Array.from(new Set(permissions)) };
   });
   const toggleAction = (key: string, action: string) => setDraft((d) => {
     if (!d) return d;
+    if (isProtectedDelete(key, action)) return d;
     const p = `${key}:${action}`;
-    return { ...d, permissions: d.permissions.includes(p) ? d.permissions.filter((x) => x !== p) : [...d.permissions, p] };
+    const disabling = d.permissions.includes(p);
+    let permissions = disabling ? d.permissions.filter((x) => x !== p) : [...d.permissions, p];
+    if (key === 'clients' && action === 'edit' && disabling) {
+      permissions = permissions.filter((x) => x !== 'contacts:create' && x !== 'contacts:edit');
+    }
+    if (key === 'contacts' && ['create', 'edit'].includes(action) && !disabling) {
+      permissions = [...permissions, 'clients:edit'];
+    }
+    return { ...d, permissions: Array.from(new Set(permissions)) };
   });
   const setAdmin = (v: boolean) => setDraft((d) => {
     if (!d) return d;
@@ -225,7 +266,8 @@ export default function UserManagement() {
 
               <fieldset>
                 <legend className="mb-1 flex items-center gap-1.5 text-sm font-medium"><ShieldCheck className="h-4 w-4 text-primary" aria-hidden /> Section permissions</legend>
-                <p className="mb-2 text-xs text-muted-foreground">Enabling a section grants view. Choose what else this person can do inside it.</p>
+                <p className="mb-2 text-xs text-muted-foreground">Enabling a section grants view. Choose what else this person can do inside it. Workspace history is retained; user accounts are deactivated rather than deleted.</p>
+                <p className="mb-2 text-xs text-muted-foreground">Related access is added automatically: Contacts needs Clients; Projects and Workspace need Clients and Contacts; Enquiries and Quotes also need Workspace.</p>
                 {draft.legacy && (
                   <div role="note" className="mb-2 flex gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200" data-testid="notice-permissions-premigration">
                     <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
@@ -246,10 +288,12 @@ export default function UserManagement() {
                           <div className="panel-in ml-[7px] mt-1.5 flex flex-wrap gap-1.5 border-l-2 border-primary/30 pl-4" role="group" aria-label={`${s.label} actions`}>
                             {ACTIONS.map((a) => {
                               const has = draft.permissions.includes(`${s.key}:${a}`);
+                              const protectedDelete = isProtectedDelete(s.key, a);
+                              const protectedReason = s.key === 'workspace' ? 'Conversation history is retained and cannot be deleted.' : 'User accounts are deactivated to preserve their audit history.';
                               return (
-                                <label key={a} className={cn('flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium', has ? 'border-primary/40 bg-card text-accent-foreground' : 'bg-card/60 text-muted-foreground')}>
-                                  <input type="checkbox" className="h-3.5 w-3.5 accent-[hsl(var(--primary))]" checked={has} onChange={() => toggleAction(s.key, a)} data-testid={`checkbox-perm-${s.key}-${a}`} />
-                                  {ACTION_LABEL[a]}
+                                <label key={a} title={protectedDelete ? protectedReason : undefined} className={cn('flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium', protectedDelete ? 'cursor-not-allowed bg-muted/50 text-muted-foreground/70' : 'cursor-pointer', has && !protectedDelete ? 'border-primary/40 bg-card text-accent-foreground' : 'bg-card/60 text-muted-foreground')}>
+                                  <input type="checkbox" disabled={protectedDelete} className="h-3.5 w-3.5 accent-[hsl(var(--primary))]" checked={has && !protectedDelete} onChange={() => toggleAction(s.key, a)} data-testid={`checkbox-perm-${s.key}-${a}`} />
+                                  {ACTION_LABEL[a]}{protectedDelete && <span className="text-[10px]">Protected</span>}
                                 </label>
                               );
                             })}

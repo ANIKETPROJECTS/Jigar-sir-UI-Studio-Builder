@@ -24,8 +24,7 @@ function Delta({ a, b, money = true }: { a: number; b: number; money?: boolean }
 }
 
 export function CompareDialog({ open, onOpenChange, enquiryId, initial }: { open: boolean; onOpenChange: (b: boolean) => void; enquiryId: number; initial: [number?, number?] }) {
-  const db = useDb();
-  const quotes = db.quotes.filter((q) => q.fkEnquiryId === enquiryId).sort((x, y) => x.VersionNo - y.VersionNo);
+  const quotes = service.getQuotes(enquiryId);
   const [a, setA] = useState<number>(0);
   const [b, setB] = useState<number>(0);
   useEffect(() => {

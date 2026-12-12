@@ -74,6 +74,18 @@ export const HealthCheckResponse = zod.object({
  */
 export const GetPrismBootstrapResponse = zod.object({
   "menus": zod.array(zod.string()),
+  "actionPermissions": zod.array(zod.string()),
+  "archiveItems": zod.array(zod.object({
+  "EntityType": zod.enum(['client', 'contact', 'project', 'enquiry', 'quote']),
+  "EntityId": zod.int(),
+  "ParentId": zod.int(),
+  "Section": zod.string(),
+  "Label": zod.string(),
+  "CreatorUserId": zod.int(),
+  "ArchivedByUserId": zod.int(),
+  "ArchivedAt": zod.coerce.date()
+})),
+  "archivedKeys": zod.array(zod.string()),
   "users": zod.array(zod.object({
   "UserId": zod.int(),
   "UserName": zod.string(),
@@ -506,12 +518,30 @@ export const ExecutePrismCommandBody = zod.union([zod.object({
   "action": zod.enum(['addLookup']),
   "LookupType": zod.enum(['ContType', 'ProjType', 'RoleCode', 'AccServiceType']),
   "Value": zod.string().min(1).max(executePrismCommandBodyNineValueMax)
+}),zod.object({
+  "action": zod.enum(['archiveRecord']),
+  "EntityType": zod.enum(['client', 'contact', 'project', 'enquiry', 'quote']),
+  "EntityId": zod.int(),
+  "ParentId": zod.int(),
+  "Operation": zod.enum(['archive', 'restore', 'purge'])
 })])
 
 export const ExecutePrismCommandResponse = zod.object({
   "affectedId": zod.int(),
   "snapshot": zod.object({
   "menus": zod.array(zod.string()),
+  "actionPermissions": zod.array(zod.string()),
+  "archiveItems": zod.array(zod.object({
+  "EntityType": zod.enum(['client', 'contact', 'project', 'enquiry', 'quote']),
+  "EntityId": zod.int(),
+  "ParentId": zod.int(),
+  "Section": zod.string(),
+  "Label": zod.string(),
+  "CreatorUserId": zod.int(),
+  "ArchivedByUserId": zod.int(),
+  "ArchivedAt": zod.coerce.date()
+})),
+  "archivedKeys": zod.array(zod.string()),
   "users": zod.array(zod.object({
   "UserId": zod.int(),
   "UserName": zod.string(),
