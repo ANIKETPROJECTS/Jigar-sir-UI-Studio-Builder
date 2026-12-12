@@ -76,8 +76,50 @@ export async function insertPrbAudit(
     action: "INSERT" | "UPDATE" | "DELETE";
     oldValue?: string | null;
     newValue?: string | null;
+    entityType?: string;
+    recordLabel?: string;
+    oldRecordLabel?: string;
+    summary?: string;
   },
 ): Promise<void> {
+  const entityType = values.entityType ?? activityEntityFromTable(values.tableName);
+  const verb = values.action === "INSERT"
+    ? "Created"
+    : values.action === "DELETE"
+      ? "Permanently deleted"
+      : "Updated";
+  const entityName: Record<string, string> = {
+    clients: "client",
+    contacts: "contact",
+    projects: "project",
+    enquiries: "enquiry",
+    quotes: "quote",
+    interactions: "interaction",
+    users: "user",
+    lookups: "lookup value",
+    archive: "archive record",
+    authentication: "web login",
+    other: "record",
+  };
+  const summary = values.summary ?? `${verb} ${entityName[entityType] ?? "record"} ${values.recordLabel ?? values.recordId}`;
+  const withMetadata = (raw: string | null | undefined, label: string | undefined): string | null => {
+    if (raw == null) return null;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw) as unknown;
+    } catch {
+      parsed = { value: raw };
+    }
+    const payload: Record<string, unknown> = parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? { ...(parsed as Record<string, unknown>) }
+      : { value: parsed };
+    payload.__activity = {
+      entityType,
+      recordLabel: label ?? values.recordLabel ?? values.recordId,
+      summary,
+    };
+    return JSON.stringify(payload);
+  };
   const logId = await nextPrbId(transaction, "AuditLog");
   await transaction
     .request()
@@ -87,12 +129,27 @@ export async function insertPrbAudit(
     .input("TableName", sql.NVarChar(128), values.tableName)
     .input("RecordId", sql.NVarChar(128), values.recordId)
     .input("Action", sql.NVarChar(12), values.action)
-    .input("OldValue", sql.NVarChar(sql.MAX), values.oldValue ?? null)
-    .input("NewValue", sql.NVarChar(sql.MAX), values.newValue ?? null)
+    .input("OldValue", sql.NVarChar(sql.MAX), withMetadata(values.oldValue, values.oldRecordLabel))
+    .input("NewValue", sql.NVarChar(sql.MAX), withMetadata(values.newValue, values.recordLabel))
     .query(`
       INSERT INTO [mkt].[PRB_AuditLog]
         ([LogId], [LogDate], [fkUserId], [TableName], [RecordId], [Action], [OldValue], [NewValue])
       VALUES
         (@LogId, @LogDate, @UserId, @TableName, @RecordId, @Action, @OldValue, @NewValue)
     `);
+}
+
+function activityEntityFromTable(tableName: string): string {
+  const table = tableName.toLowerCase();
+  if (table.startsWith("archive:")) return "archive";
+  if (table.includes("webclient") || table.includes("mcustomer")) return "clients";
+  if (table.includes("webcontact") || table.includes("mcontact")) return "contacts";
+  if (table.includes("project")) return "projects";
+  if (table.includes("quotemain") || table.includes("quotedet")) return "quotes";
+  if (table.includes("enquiryinteraction")) return "interactions";
+  if (table.includes("enquiry")) return "enquiries";
+  if (table.includes("weblogin")) return "authentication";
+  if (table.includes("webuser")) return "users";
+  if (table.includes("lookup")) return "lookups";
+  return "other";
 }

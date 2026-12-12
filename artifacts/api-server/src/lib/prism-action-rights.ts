@@ -24,18 +24,18 @@ export async function assertActionRight(
   if (!(await getPrismMenuScope(user, section))) {
     throw new ApiError(403, `You do not have access to ${section}.`);
   }
+  if (user.AdminFlg === "Y" && action === "delete") return;
   const pool = requirePrismPool();
   if (!(await actionRightsInstalled())) return;
   const result = await pool.request()
     .input("userId", sql.BigInt, user.UserId)
     .input("section", sql.NVarChar(80), section)
     .input("action", sql.NVarChar(16), action)
-    .query<{ allowed: number }>(`
-      SELECT 1 AS allowed FROM mkt.PRB_ActionRights
+    .query<{ allowFlg: string | null }>(`
+      SELECT AllowFlg AS allowFlg FROM mkt.PRB_ActionRights
       WHERE fkRightsUserId = @userId AND ClientCode = N'DEFAULT'
-        AND MenuCode = @section AND ActionCode = @action AND AllowFlg = 'Y'
+        AND MenuCode = @section AND ActionCode = @action
     `);
-  if (!result.recordset[0]) {
-    throw new ApiError(403, `You do not have ${action} permission for ${section}.`);
-  }
+  if (result.recordset[0]?.allowFlg === "Y") return;
+  throw new ApiError(403, `You do not have ${action} permission for ${section}.`);
 }

@@ -9,6 +9,7 @@ import { canPerformAction, service, type Stage } from '@/mock/live-data';
 import { daysBetween, fmtDateTime, fmtINR, fromLocalInput, isOverdue, toLocalInput } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { effectiveStatus, moveStage, runDbAction, sys, useWs } from './helpers';
+import { ArchiveRecordButton } from '@/components/archive-record-button';
 
 const FLOW: Stage[] = ['New', 'Contacted', 'Quote Sent', 'Negotiation'];
 
@@ -67,6 +68,7 @@ export function ChatHeader({ onToggleLeft, onToggleRight }: { onToggleLeft?: () 
               <PanelRight className="h-4 w-4" />
             </button>
           )}
+          <ArchiveRecordButton entityType="enquiry" entityId={e.EnquiryId} section="enquiries" label={e.EnqNo} />
         </div>
       </div>
 

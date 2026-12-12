@@ -109,7 +109,7 @@ export default function UserManagement() {
   });
   const toggleAction = (key: string, action: string) => setDraft((d) => {
     if (!d) return d;
-    if (isProtectedDelete(key, action)) return d;
+    if (isProtectedDelete(key, action) || (d.admin && action === 'delete')) return d;
     const p = `${key}:${action}`;
     const disabling = d.permissions.includes(p);
     let permissions = disabling ? d.permissions.filter((x) => x !== p) : [...d.permissions, p];
@@ -290,10 +290,12 @@ export default function UserManagement() {
                               const has = draft.permissions.includes(`${s.key}:${a}`);
                               const protectedDelete = isProtectedDelete(s.key, a);
                               const protectedReason = s.key === 'workspace' ? 'Conversation history is retained and cannot be deleted.' : 'User accounts are deactivated to preserve their audit history.';
+                              const adminDelete = draft.admin && a === 'delete' && !protectedDelete;
+                              const disabled = protectedDelete || adminDelete;
                               return (
-                                <label key={a} title={protectedDelete ? protectedReason : undefined} className={cn('flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium', protectedDelete ? 'cursor-not-allowed bg-muted/50 text-muted-foreground/70' : 'cursor-pointer', has && !protectedDelete ? 'border-primary/40 bg-card text-accent-foreground' : 'bg-card/60 text-muted-foreground')}>
-                                  <input type="checkbox" disabled={protectedDelete} className="h-3.5 w-3.5 accent-[hsl(var(--primary))]" checked={has && !protectedDelete} onChange={() => toggleAction(s.key, a)} data-testid={`checkbox-perm-${s.key}-${a}`} />
-                                  {ACTION_LABEL[a]}{protectedDelete && <span className="text-[10px]">Protected</span>}
+                                <label key={a} title={protectedDelete ? protectedReason : adminDelete ? 'Administrators have permanent-delete access in this section.' : undefined} className={cn('flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium', disabled ? 'cursor-not-allowed bg-muted/50 text-muted-foreground/70' : 'cursor-pointer', (has || adminDelete) && !protectedDelete ? 'border-primary/40 bg-card text-accent-foreground' : 'bg-card/60 text-muted-foreground')}>
+                                  <input type="checkbox" disabled={disabled} className="h-3.5 w-3.5 accent-[hsl(var(--primary))]" checked={(has || adminDelete) && !protectedDelete} onChange={() => toggleAction(s.key, a)} data-testid={`checkbox-perm-${s.key}-${a}`} />
+                                  {ACTION_LABEL[a]}{(protectedDelete || adminDelete) && <span className="text-[10px]">{adminDelete ? 'Admin' : 'Protected'}</span>}
                                 </label>
                               );
                             })}

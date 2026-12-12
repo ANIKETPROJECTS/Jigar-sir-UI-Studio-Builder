@@ -122,6 +122,26 @@ async function saveWebClient(
   if (clientId >= -1) {
     throw new ApiError(400, "The independent web client ID is invalid.");
   }
+  const oldClientResult = isNew
+    ? { recordset: [] as SqlRow[] }
+    : await transaction.request().input("ClientId", sql.BigInt, clientId).query<SqlRow>(`
+        SELECT CustName, CustAlias, PanNum, GstNum, CustAddress, CustMail,
+               ContactPerson, Mobile, CustTele, Notes, Active
+        FROM mkt.PRB_WebClient WITH (UPDLOCK, HOLDLOCK)
+        WHERE WebClientId=@ClientId
+      `);
+  const oldContactsResult = isNew
+    ? { recordset: [] as SqlRow[] }
+    : await transaction.request().input("ClientId", sql.BigInt, clientId).query<SqlRow>(`
+        SELECT c.WebContactId AS ContId, c.ContType, c.ContPerson, c.ContAddress,
+               c.ContMobile1, c.ContMobile2, c.ContTele1, c.ContTele2,
+               c.ContMail1, c.ContMail2, c.Notes, c.Active, cc.DefaultFlg
+        FROM mkt.PRB_WebClientContact AS cc
+        INNER JOIN mkt.PRB_WebContact AS c ON c.WebContactId=cc.fkWebContactId
+        WHERE cc.fkWebClientId=@ClientId
+        ORDER BY cc.cpkSrno
+      `);
+  const oldClient = oldClientResult.recordset[0];
 
   const now = new Date();
   const clientRequest = transaction
@@ -329,7 +349,43 @@ async function saveWebClient(
     tableName: "mkt.PRB_WebClient",
     recordId: String(clientId),
     action: isNew ? "INSERT" : "UPDATE",
-    newValue: JSON.stringify({ changedFields: ["client", "contacts"] }),
+    entityType: "clients",
+    recordLabel: input.CustName.trim(),
+    oldRecordLabel: oldClient ? String(oldClient.CustName ?? clientId) : undefined,
+    oldValue: oldClient ? JSON.stringify({
+      client: oldClient,
+      contacts: oldContactsResult.recordset,
+    }) : null,
+    newValue: JSON.stringify({
+      client: {
+        CustName: input.CustName.trim(),
+        CustAlias: input.CustAlias.trim(),
+        PanNum: input.PanNum.trim(),
+        GstNum: input.GstNum.trim(),
+        CustAddress: input.CustAddress.trim(),
+        CustMail: input.CustMail.trim(),
+        ContactPerson: input.ContactPerson.trim(),
+        Mobile: input.Mobile.trim(),
+        CustTele: input.CustTele.trim(),
+        Notes: input.Notes.trim(),
+        Active: input.Active,
+      },
+      contacts: input.contacts.map((contact, index) => ({
+        ContId: resolvedContactIds[index],
+        ContType: contact.ContType.trim(),
+        ContPerson: contact.ContPerson.trim(),
+        ContAddress: contact.ContAddress.trim(),
+        ContMobile1: contact.ContMobile1.trim(),
+        ContMobile2: contact.ContMobile2.trim(),
+        ContTele1: contact.ContTele1.trim(),
+        ContTele2: contact.ContTele2.trim(),
+        ContMail1: contact.ContMail1.trim(),
+        ContMail2: contact.ContMail2.trim(),
+        Notes: contact.Notes.trim(),
+        Active: contact.Active,
+        DefaultFlg: contact.DefaultFlg,
+      })),
+    }),
   });
   return clientId;
 }
@@ -354,8 +410,10 @@ async function saveClient(
   const current = await transaction
     .request()
     .input("CustId", sql.BigInt, customerId)
-    .query<{ CustId: number }>(`
-      SELECT [pkCustID] AS [CustId]
+    .query<SqlRow>(`
+      SELECT [pkCustID] AS [CustId], [CustName], [CustAlias], [PanNum], [GstNum],
+             [CustAddress], [CustTele], [CustMail], [ContactPerson], [Mobile],
+             [Notes], [Active]
       FROM [dbo].[mCustomer] WITH (UPDLOCK, HOLDLOCK)
       WHERE [pkCustID] = @CustId
     `);
@@ -366,6 +424,18 @@ async function saveClient(
   if (!isNew && current.recordset.length === 0) {
     throw new ApiError(404, "The requested client no longer exists.");
   }
+  const oldClient = current.recordset[0];
+  const oldContactsResult = isNew
+    ? { recordset: [] as SqlRow[] }
+    : await transaction.request().input("CustId", sql.BigInt, customerId).query<SqlRow>(`
+        SELECT c.pkContID AS ContId, c.ContType, c.ContPerson, c.ContAddress,
+               c.ContMobile1, c.ContMobile2, c.ContTele1, c.ContTele2,
+               c.ContMail1, c.ContMail2, c.Notes, c.Active, cc.DefaultFlg
+        FROM dbo.mCustomer_Contact AS cc
+        INNER JOIN dbo.mContact AS c ON c.pkContID=cc.fkContId
+        WHERE cc.cpkCustId=@CustId
+        ORDER BY cc.cpkSrno
+      `);
 
   const customerRequest = setLegacyCustomerFields(
     transaction.request().input("CustId", sql.BigInt, customerId),
@@ -541,7 +611,43 @@ async function saveClient(
     tableName: "dbo.mCustomer",
     recordId: String(customerId),
     action: isNew ? "INSERT" : "UPDATE",
-    newValue: JSON.stringify({ changedFields: ["customer", "contacts"] }),
+    entityType: "clients",
+    recordLabel: input.CustName.trim(),
+    oldRecordLabel: oldClient ? String(oldClient["CustName"] ?? customerId) : undefined,
+    oldValue: oldClient ? JSON.stringify({
+      client: oldClient,
+      contacts: oldContactsResult.recordset,
+    }) : null,
+    newValue: JSON.stringify({
+      client: {
+        CustName: input.CustName.trim(),
+        CustAlias: input.CustAlias.trim(),
+        PanNum: input.PanNum.trim(),
+        GstNum: input.GstNum.trim(),
+        CustAddress: input.CustAddress.trim(),
+        CustTele: input.CustTele.trim(),
+        CustMail: input.CustMail.trim(),
+        ContactPerson: input.ContactPerson.trim(),
+        Mobile: input.Mobile.trim(),
+        Notes: input.Notes.trim(),
+        Active: input.Active,
+      },
+      contacts: input.contacts.map((contact, index) => ({
+        ContId: resolvedContactIds[index],
+        ContType: contact.ContType.trim(),
+        ContPerson: contact.ContPerson.trim(),
+        ContAddress: contact.ContAddress.trim(),
+        ContMobile1: contact.ContMobile1.trim(),
+        ContMobile2: contact.ContMobile2.trim(),
+        ContTele1: contact.ContTele1.trim(),
+        ContTele2: contact.ContTele2.trim(),
+        ContMail1: contact.ContMail1.trim(),
+        ContMail2: contact.ContMail2.trim(),
+        Notes: contact.Notes.trim(),
+        Active: contact.Active,
+        DefaultFlg: contact.DefaultFlg,
+      })),
+    }),
   });
   return customerId;
 }
@@ -590,10 +696,15 @@ async function saveProject(
   const current = await transaction
     .request()
     .input("ProjId", sql.BigInt, projectId)
-    .query<{ ProjId: number }>(`
-      SELECT [pkProjId] AS [ProjId]
-      FROM [dbo].[mProject] WITH (UPDLOCK, HOLDLOCK)
-      WHERE [pkProjId] = @ProjId
+    .query<SqlRow>(`
+      SELECT p.[pkProjId] AS [ProjId], p.[fkCustId], p.[fkContId], p.[ProjName],
+             p.[ProjAlias], p.[ProjType], p.[DealHrs], p.[DealMin], p.[Notes],
+             p.[Active], p.[fkProjStatusId], pm.[fkEnquiryId], pm.[MktStatus],
+             pm.[FullProjName], pm.[fkInChargeUserId], pm.[PackageFlg],
+             pm.[DiscountGiven], pm.[DiscountToAdjust], pm.[DiscountAdjusted], pm.[Credits]
+      FROM [dbo].[mProject] AS p WITH (UPDLOCK, HOLDLOCK)
+      LEFT JOIN [mkt].[PRB_ProjectMkt] AS pm ON pm.[fkProjId] = p.[pkProjId]
+      WHERE p.[pkProjId] = @ProjId
     `);
   if (isNew && current.recordset.length > 0) {
     throw new ApiError(409, "The generated Prism project ID is already in use.");
@@ -601,6 +712,19 @@ async function saveProject(
   if (!isNew && current.recordset.length === 0) {
     throw new ApiError(404, "The requested project no longer exists.");
   }
+  const oldProject = current.recordset[0];
+  const oldEstimates = isNew ? [] : (await transaction.request().input("ProjId", sql.BigInt, projectId).query<SqlRow>(`
+    SELECT [AccServiceType], [EstHrs], [LimitValue], [PackageFlg], [AlertPct]
+    FROM [mkt].[PRB_ProjectEstimate] WHERE [fkProjId]=@ProjId ORDER BY [cpkSrno]
+  `)).recordset;
+  const oldRoles = isNew ? [] : (await transaction.request().input("ProjId", sql.BigInt, projectId).query<SqlRow>(`
+    SELECT [RoleCode], [PersonName], [fkContId]
+    FROM [mkt].[PRB_ProjectRole] WHERE [fkProjId]=@ProjId ORDER BY [cpkSrno]
+  `)).recordset;
+  const oldLinks = isNew ? [] : (await transaction.request().input("ProjId", sql.BigInt, projectId).query<SqlRow>(`
+    SELECT [LinkType], [Url], [Notes]
+    FROM [mkt].[PRB_ProjectSocial] WHERE [fkProjId]=@ProjId ORDER BY [cpkSrno]
+  `)).recordset;
 
   const now = new Date();
   const legacyRequest = transaction
@@ -765,9 +889,39 @@ async function saveProject(
     tableName: "dbo.mProject + mkt.PRB_ProjectMkt",
     recordId: String(projectId),
     action: isNew ? "INSERT" : "UPDATE",
+    entityType: "projects",
+    recordLabel: input.ProjName.trim(),
+    oldRecordLabel: oldProject ? String(oldProject["ProjName"] ?? projectId) : undefined,
+    oldValue: oldProject ? JSON.stringify({
+      project: oldProject,
+      estimates: oldEstimates,
+      roles: oldRoles,
+      socialLinks: oldLinks,
+    }) : null,
     newValue: JSON.stringify({
-      changedFields: ["project", "estimates", "roles", "socialLinks"],
-      MktStatus: input.MktStatus,
+      project: {
+        fkCustId: input.fkCustId,
+        fkContId: input.fkContId,
+        ProjName: input.ProjName.trim(),
+        ProjAlias: input.ProjAlias.trim(),
+        ProjType: input.ProjType.trim(),
+        DealHrs: input.DealHrs,
+        DealMin: input.DealMin,
+        Notes: input.Notes.trim(),
+        Active: input.Active,
+        fkEnquiryId: input.fkEnquiryId,
+        MktStatus: input.MktStatus,
+        FullProjName: input.FullProjName.trim() || input.ProjName.trim(),
+        fkInChargeUserId: input.fkInChargeUserId,
+        PackageFlg: input.PackageFlg,
+        DiscountGiven: input.DiscountGiven,
+        DiscountToAdjust: input.DiscountToAdjust,
+        DiscountAdjusted: input.DiscountAdjusted,
+        Credits: input.Credits,
+      },
+      estimates: input.Estimates,
+      roles: input.Roles,
+      socialLinks: input.Links,
     }),
   });
   return projectId;
@@ -903,8 +1057,11 @@ async function saveEnquiry(
   const current = await transaction
     .request()
     .input("EnquiryId", sql.BigInt, enquiryId)
-    .query<{ EnqNo: string }>(`
-      SELECT [EnqNo]
+    .query<SqlRow>(`
+      SELECT [fkCustId], [fkContId], [EnqNo], [EnqDate], [Source], [Requirement],
+             [ExpectedValue], [ExpectedStartDate], [Stage], [PrevStage], [OutcomeFlg],
+             [fkOwnerUserId], [NextFollowUpDate], [FollowUpNote], [LostReason],
+             [LostNotes], [HoldResumeDate], [HoldNote], [fkProjId], [UnreadFlg]
       FROM [mkt].[PRB_Enquiry] WITH (UPDLOCK, HOLDLOCK)
       WHERE [pkEnquiryId] = @EnquiryId
     `);
@@ -914,9 +1071,10 @@ async function saveEnquiry(
   if (!isNew && !current.recordset[0]) {
     throw new ApiError(404, "The requested enquiry no longer exists.");
   }
+  const oldEnquiry = current.recordset[0];
   const enqNo = isNew
     ? await nextBusinessNumber(transaction, "ENQ", actorId)
-    : current.recordset[0]!.EnqNo;
+    : String(oldEnquiry!["EnqNo"]);
   const now = new Date();
   const outcome =
     input.Stage === "Won" || input.Stage === "Lost" ? input.Stage : null;
@@ -987,7 +1145,31 @@ async function saveEnquiry(
     tableName: "mkt.PRB_Enquiry",
     recordId: String(enquiryId),
     action: isNew ? "INSERT" : "UPDATE",
-    newValue: JSON.stringify({ changedFields: ["enquiry"] }),
+    entityType: "enquiries",
+    recordLabel: enqNo,
+    oldRecordLabel: oldEnquiry ? String(oldEnquiry["EnqNo"] ?? enqNo) : undefined,
+    oldValue: oldEnquiry ? JSON.stringify(oldEnquiry) : null,
+    newValue: JSON.stringify({
+      fkCustId: input.fkCustId,
+      fkContId: input.fkContId > 0 || input.fkContId <= -2 ? input.fkContId : null,
+      EnqNo: enqNo,
+      Source: input.Source.trim(),
+      Requirement: input.Requirement.trim(),
+      ExpectedValue: input.ExpectedValue,
+      ExpectedStartDate: input.ExpectedStartDate,
+      Stage: input.Stage.trim(),
+      PrevStage: input.PrevStage,
+      OutcomeFlg: outcome,
+      fkOwnerUserId: input.fkOwnerUserId,
+      NextFollowUpDate: input.NextFollowUpDate,
+      FollowUpNote: input.FollowUpNote.trim(),
+      LostReason: input.LostReason.trim(),
+      LostNotes: input.LostNotes.trim(),
+      HoldResumeDate: input.HoldResumeDate,
+      HoldNote: input.HoldNote.trim(),
+      fkProjId: input.fkProjId,
+      UnreadFlg: input.UnreadFlg,
+    }),
   });
   if (isNew) {
     await appendInteraction(transaction, actorId, {
@@ -1112,10 +1294,30 @@ async function appendInteraction(
     tableName: "mkt.PRB_EnquiryInteraction",
     recordId: String(interactionId),
     action: "INSERT",
+    entityType: "interactions",
+    recordLabel: input.Subject.trim() || `Interaction ${interactionId}`,
+    summary: `Logged ${input.Kind} on enquiry ${input.fkEnquiryId}`,
     newValue: JSON.stringify({
       EnquiryId: input.fkEnquiryId,
       Kind: input.Kind,
+      Direction: input.Direction,
       Channel: input.Channel,
+      InteractionType: input.InteractionType,
+      Subject: input.Subject,
+      Body: input.Body,
+      Attachments: input.Attachments,
+      fkQuoteId: input.fkQuoteId,
+      fkCorrectsId: input.fkCorrectsId,
+      RateAsked: input.RateAsked,
+      RateOffered: input.RateOffered,
+      DiscReqAmt: input.DiscReqAmt,
+      DiscReqPct: input.DiscReqPct,
+      DiscApprAmt: input.DiscApprAmt,
+      DiscApprPct: input.DiscApprPct,
+      Reason: input.Reason,
+      NegApprovalStatus: input.NegApprovalStatus,
+      CallDurationMin: input.CallDurationMin,
+      CallOutcome: input.CallOutcome,
     }),
   });
   return interactionId;
@@ -1154,6 +1356,9 @@ async function updateInteractionStatus(
     tableName: "mkt.PRB_EnquiryInteraction",
     recordId: String(interactionId),
     action: "UPDATE",
+    entityType: "interactions",
+    recordLabel: `Interaction ${interactionId}`,
+    summary: `Updated ${field} on interaction ${interactionId}`,
     oldValue: JSON.stringify({ [field]: row.CurrentValue }),
     newValue: JSON.stringify({ [field]: value }),
   });
@@ -1218,8 +1423,9 @@ async function saveQuote(
     throw new ApiError(400, "The quote does not belong to this enquiry.");
   }
 
+  let existingLines: SqlRow[] = [];
   if (existing) {
-    const existingLines = await transaction
+    const existingLinesResult = await transaction
       .request()
       .input("QuoteId", sql.BigInt, Number(existing["QuoteId"]))
       .query<SqlRow>(`
@@ -1228,9 +1434,10 @@ async function saveQuote(
         FROM [mkt].[PRB_QuoteDet]
         WHERE [fkQuoteId] = @QuoteId ORDER BY [cpkSrno]
       `);
+    existingLines = existingLinesResult.recordset;
     const sameLines =
-      existingLines.recordset.length === input.Lines.length &&
-      existingLines.recordset.every((line, index) => {
+      existingLines.length === input.Lines.length &&
+      existingLines.every((line, index) => {
         const candidate = input.Lines[index];
         return (
           candidate !== undefined &&
@@ -1276,6 +1483,9 @@ async function saveQuote(
         tableName: "mkt.PRB_QuoteMain",
         recordId: String(quoteId),
         action: "UPDATE",
+        entityType: "quotes",
+        recordLabel: `${existing["QuoteNo"]} v${existing["VersionNo"]}`,
+        summary: `Updated quote ${existing["QuoteNo"]} v${existing["VersionNo"]} status`,
         oldValue: JSON.stringify({
           QuoteStatus: existing["QuoteStatus"],
           ApprovalStatus: existing["ApprovalStatus"],
@@ -1369,13 +1579,41 @@ async function saveQuote(
         SET [QuoteStatus] = N'Revised', [fkUserID] = @UserId, [ModifiedDate] = @Now
         WHERE [pkQuoteId] = @QuoteId
       `);
+    await insertPrbAudit(transaction, {
+      userId: actorId,
+      tableName: "mkt.PRB_QuoteMain",
+      recordId: String(existing["QuoteId"]),
+      action: "UPDATE",
+      entityType: "quotes",
+      recordLabel: `${existing["QuoteNo"]} v${existing["VersionNo"]}`,
+      summary: `Marked quote ${existing["QuoteNo"]} v${existing["VersionNo"]} as revised`,
+      oldValue: JSON.stringify({ QuoteStatus: existing["QuoteStatus"] }),
+      newValue: JSON.stringify({ QuoteStatus: "Revised" }),
+    });
   }
   await insertPrbAudit(transaction, {
     userId: actorId,
     tableName: "mkt.PRB_QuoteMain + mkt.PRB_QuoteDet",
     recordId: String(quoteId),
     action: "INSERT",
-    newValue: JSON.stringify({ fkEnquiryId: input.fkEnquiryId, QuoteNo: quoteNo, VersionNo: versionNo }),
+    entityType: "quotes",
+    recordLabel: `${quoteNo} v${versionNo}`,
+    newValue: JSON.stringify({
+      fkEnquiryId: input.fkEnquiryId,
+      QuoteNo: quoteNo,
+      VersionNo: versionNo,
+      QuoteDate: input.QuoteDate,
+      ValidTill: input.ValidTill,
+      QuoteStatus: input.QuoteStatus,
+      ApprovalStatus: input.ApprovalStatus,
+      ScopeOfWork: input.ScopeOfWork,
+      Terms: input.Terms,
+      DiscountAmt: input.DiscountAmt,
+      DiscountAdjustFlg: input.DiscountAdjustFlg,
+      SubTotal: input.SubTotal,
+      TotalAmt: input.TotalAmt,
+      Lines: input.Lines,
+    }),
   });
   return quoteId;
 }
@@ -1419,6 +1657,9 @@ async function addLookup(
     tableName: "mkt.PRB_Lookup",
     recordId: `${lookupType}:${name}`,
     action: "INSERT",
+    entityType: "lookups",
+    recordLabel: name,
+    summary: `Added ${lookupType} lookup value ${name}`,
     newValue: JSON.stringify({ Purpose: lookupType, Code: name }),
   });
   return 0;
@@ -1520,8 +1761,9 @@ export async function executePrismCommand(
         const result = await transaction
           .request()
           .input("QuoteId", sql.BigInt, command.QuoteId)
-          .query<{ QuoteStatus: string; ApprovalStatus: string; EnquiryId: number }>(`
-            SELECT [QuoteStatus], [ApprovalStatus], [fkEnquiryId] AS [EnquiryId]
+        .query<{ QuoteStatus: string; ApprovalStatus: string; EnquiryId: number; QuoteNo: string; VersionNo: number }>(`
+            SELECT [QuoteStatus], [ApprovalStatus], [fkEnquiryId] AS [EnquiryId],
+                   [QuoteNo], [VersionNo]
             FROM [mkt].[PRB_QuoteMain] WITH (UPDLOCK, HOLDLOCK)
             WHERE [pkQuoteId] = @QuoteId
           `);
@@ -1546,6 +1788,9 @@ export async function executePrismCommand(
           tableName: "mkt.PRB_QuoteMain",
           recordId: String(command.QuoteId),
           action: "UPDATE",
+          entityType: "quotes",
+          recordLabel: `${current.QuoteNo} v${current.VersionNo}`,
+          summary: `Updated quote ${current.QuoteNo} v${current.VersionNo} status`,
           oldValue: JSON.stringify({
             QuoteStatus: current.QuoteStatus,
             ApprovalStatus: current.ApprovalStatus,

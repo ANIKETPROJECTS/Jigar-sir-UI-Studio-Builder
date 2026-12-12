@@ -107,7 +107,7 @@ export default function ProjectsList() {
                       <td className="px-3 py-2 text-right" onClick={(event) => event.stopPropagation()}>
                         <div className="inline-flex items-center gap-1">
                           {canEdit && <Button type="button" variant="ghost" size="icon" aria-label={`Edit ${p.ProjName}`} onClick={() => navigate(`/projects/${p.ProjId}`)}><Pencil className="h-4 w-4" /></Button>}
-                          <ArchiveRecordButton entityType="project" entityId={p.ProjId} section="projects" label={p.ProjName} compact />
+                          <ArchiveRecordButton entityType="project" entityId={p.ProjId} section="projects" label={p.ProjName} />
                         </div>
                       </td>
                     </tr>

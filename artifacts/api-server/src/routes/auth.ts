@@ -165,7 +165,10 @@ router.post("/auth/bootstrap", async (request, response) => {
       tableName: "mkt.PRB_WebLogin",
       recordId: String(user.UserId),
       action: "INSERT",
-      newValue: JSON.stringify({ userId: user.UserId }),
+      entityType: "authentication",
+      recordLabel: user.UserName,
+      summary: `Set up web login for ${user.UserName}`,
+      newValue: JSON.stringify({ userId: user.UserId, loginId: user.UserLoginId }),
     });
     await transaction.commit();
     transaction = null;

@@ -113,6 +113,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
   for (const menu of ["clients", "contacts", "projects", "workspace", "enquiries", "quotes", "users"]) {
     menus.set(menu, await getPrismMenuScope(user, menu, userManagementInstalled));
   }
+  menus.set("activity", user.AdminFlg === "Y" ? "all" : null);
   const actionRightsReady = await pool.request().query<{ installed: number }>(`
     SELECT CASE WHEN OBJECT_ID(N'mkt.PRB_ActionRights', N'U') IS NULL THEN 0 ELSE 1 END AS installed
   `);
@@ -120,12 +121,18 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
   if (actionRightsReady.recordset[0]?.installed === 1) {
     const rights = await pool.request().input("userId", sql.BigInt, user.UserId)
       .query<SqlRow>(`
-        SELECT MenuCode, ActionCode FROM mkt.PRB_ActionRights
-        WHERE fkRightsUserId=@userId AND ClientCode=N'DEFAULT' AND AllowFlg='Y'
+        SELECT MenuCode, ActionCode, AllowFlg FROM mkt.PRB_ActionRights
+        WHERE fkRightsUserId=@userId AND ClientCode=N'DEFAULT'
       `);
     actionPermissions = rights.recordset
-      .filter(row => Boolean(menus.get(stringValue(row, "MenuCode"))))
+      .filter(row => stringValue(row, "AllowFlg") === "Y" && Boolean(menus.get(stringValue(row, "MenuCode"))))
       .map(row => `${stringValue(row, "MenuCode")}:${stringValue(row, "ActionCode")}`);
+    if (user.AdminFlg === "Y") {
+      for (const [menu, scope] of menus.entries()) {
+        if (!scope || menu === "workspace" || menu === "users") continue;
+        actionPermissions.push(`${menu}:delete`);
+      }
+    }
   } else {
     for (const [menu, scope] of menus.entries()) {
       if (!scope) continue;

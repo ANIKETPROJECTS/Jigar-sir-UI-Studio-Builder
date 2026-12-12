@@ -108,7 +108,7 @@ export default function ClientsList() {
                       <td className="px-3 py-2 text-right" onClick={(event) => event.stopPropagation()}>
                         <div className="inline-flex items-center gap-1">
                           {canEdit && <Button type="button" variant="ghost" size="icon" aria-label={`Edit ${c.CustName}`} onClick={() => navigate(`/clients/${c.CustId}`)}><Pencil className="h-4 w-4" /></Button>}
-                          <ArchiveRecordButton entityType="client" entityId={c.CustId} section="clients" label={c.CustName} compact />
+                          <ArchiveRecordButton entityType="client" entityId={c.CustId} section="clients" label={c.CustName} />
                         </div>
                       </td>
                     </tr>

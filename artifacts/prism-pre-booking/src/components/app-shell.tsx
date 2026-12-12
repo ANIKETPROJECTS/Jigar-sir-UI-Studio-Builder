@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation } from 'wouter';
-import { Archive, Briefcase, Building2, ChevronDown, Clapperboard, ContactRound, FilePlus2, FolderPlus, LogOut, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Sun, UserPlus, FileText, ListChecks, UsersRound } from 'lucide-react';
+import { Activity, Archive, Briefcase, Building2, ChevronDown, Clapperboard, ContactRound, FilePlus2, FolderPlus, LogOut, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Sun, UserPlus, FileText, ListChecks, UsersRound } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -20,6 +20,7 @@ const NAV = [
   { href: '/contacts', label: 'Contacts', menu: 'contacts', icon: ContactRound, match: (p: string) => p.startsWith('/contacts') },
   { href: '/projects', label: 'Projects', menu: 'projects', icon: Clapperboard, match: (p: string) => p.startsWith('/projects') },
   { href: '/archive', label: 'Archive', menu: 'archive', icon: Archive, match: (p: string) => p.startsWith('/archive') },
+  { href: '/activity', label: 'Activity Log', menu: 'activity', icon: Activity, match: (p: string) => p.startsWith('/activity') },
   { href: '/users', label: 'User Management', menu: 'users', icon: UsersRound, match: (p: string) => p.startsWith('/users') },
 ];
 

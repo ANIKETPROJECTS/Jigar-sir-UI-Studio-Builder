@@ -4,7 +4,7 @@ import { ApiError, insertPrbAudit, requirePrismPool } from "./prism-database";
 
 type EntityType = ArchiveCommand["EntityType"];
 type Operation = ArchiveCommand["Operation"];
-type Target = { CreatorUserId: number | string; Active: string | null };
+type Target = { CreatorUserId: number | string; Active: string | null; Label: string };
 
 export function archiveSection(entityType: EntityType): string {
   switch (entityType) {
@@ -23,36 +23,36 @@ async function getTarget(
 ): Promise<Target | undefined> {
   if (entityType === "client" && entityId < 0) {
     const result = await transaction.request().input("id", sql.BigInt, entityId)
-      .query<Target>("SELECT fkUserIDO AS CreatorUserId, Active FROM mkt.PRB_WebClient WHERE WebClientId=@id");
+      .query<Target>("SELECT fkUserIDO AS CreatorUserId, Active, CustName AS Label FROM mkt.PRB_WebClient WHERE WebClientId=@id");
     return result.recordset[0];
   }
   if (entityType === "client") {
     const result = await transaction.request().input("id", sql.BigInt, entityId)
-      .query<Target>("SELECT fkUserIDO AS CreatorUserId, Active FROM dbo.mCustomer WHERE pkCustID=@id");
+      .query<Target>("SELECT fkUserIDO AS CreatorUserId, Active, CustName AS Label FROM dbo.mCustomer WHERE pkCustID=@id");
     return result.recordset[0];
   }
   if (entityType === "contact" && entityId < 0) {
     const result = await transaction.request().input("id", sql.BigInt, entityId)
-      .query<Target>("SELECT fkUserIDO AS CreatorUserId, Active FROM mkt.PRB_WebContact WHERE WebContactId=@id");
+      .query<Target>("SELECT fkUserIDO AS CreatorUserId, Active, ContPerson AS Label FROM mkt.PRB_WebContact WHERE WebContactId=@id");
     return result.recordset[0];
   }
   if (entityType === "contact") {
     const result = await transaction.request().input("id", sql.BigInt, entityId)
-      .query<Target>("SELECT fkUserIDO AS CreatorUserId, Active FROM dbo.mContact WHERE pkContID=@id");
+      .query<Target>("SELECT fkUserIDO AS CreatorUserId, Active, ContPerson AS Label FROM dbo.mContact WHERE pkContID=@id");
     return result.recordset[0];
   }
   if (entityType === "project") {
     const result = await transaction.request().input("id", sql.BigInt, entityId)
-      .query<Target>("SELECT fkUserIDO AS CreatorUserId, Active FROM dbo.mProject WHERE pkProjId=@id");
+      .query<Target>("SELECT fkUserIDO AS CreatorUserId, Active, ProjName AS Label FROM dbo.mProject WHERE pkProjId=@id");
     return result.recordset[0];
   }
   if (entityType === "enquiry") {
     const result = await transaction.request().input("id", sql.BigInt, entityId)
-      .query<Target>("SELECT fkUserIDO AS CreatorUserId, CAST(NULL AS varchar(1)) AS Active FROM mkt.PRB_Enquiry WHERE pkEnquiryId=@id");
+    .query<Target>("SELECT fkUserIDO AS CreatorUserId, CAST(NULL AS varchar(1)) AS Active, EnqNo AS Label FROM mkt.PRB_Enquiry WHERE pkEnquiryId=@id");
     return result.recordset[0];
   }
   const result = await transaction.request().input("id", sql.BigInt, entityId)
-    .query<Target>("SELECT fkUserIDO AS CreatorUserId, CAST(NULL AS varchar(1)) AS Active FROM mkt.PRB_QuoteMain WHERE pkQuoteId=@id");
+    .query<Target>("SELECT fkUserIDO AS CreatorUserId, CAST(NULL AS varchar(1)) AS Active, QuoteNo + N' v' + CONVERT(nvarchar(10), VersionNo) AS Label FROM mkt.PRB_QuoteMain WHERE pkQuoteId=@id");
   return result.recordset[0];
 }
 
@@ -188,8 +188,11 @@ export async function applyArchiveOperation(
       tableName: `Archive:${EntityType}`,
       recordId: String(EntityId),
       action: "UPDATE",
-      oldValue: JSON.stringify({ archived: false }),
-      newValue: JSON.stringify({ archived: true }),
+      entityType: "archive",
+      recordLabel: target.Label,
+      summary: `Archived ${EntityType} ${target.Label}`,
+      oldValue: JSON.stringify({ archived: false, active: previousActive }),
+      newValue: JSON.stringify({ archived: true, active: "N" }),
     });
     return EntityId;
   }
@@ -226,12 +229,17 @@ export async function applyArchiveOperation(
       tableName: `Archive:${EntityType}`,
       recordId: String(EntityId),
       action: "UPDATE",
+      entityType: "archive",
+      recordLabel: target.Label,
+      summary: `Restored ${EntityType} ${target.Label}`,
       oldValue: JSON.stringify({ archived: true }),
-      newValue: JSON.stringify({ archived: false }),
+      newValue: JSON.stringify({ archived: false, active: existing.PreviousActive ?? target.Active }),
     });
     return EntityId;
   }
 
+  const purgeTarget = await getTarget(transaction, EntityType, EntityId);
+  if (!purgeTarget) throw new ApiError(404, "This archived record no longer exists.");
   await assertPurgeSafe(transaction, EntityType, EntityId);
   try {
     if (EntityType === "client" && EntityId < 0) {
@@ -267,7 +275,10 @@ export async function applyArchiveOperation(
     tableName: `Archive:${EntityType}`,
     recordId: String(EntityId),
     action: "DELETE",
-    oldValue: JSON.stringify({ archived: true }),
+    entityType: "archive",
+    recordLabel: purgeTarget.Label,
+    summary: `Permanently deleted ${EntityType} ${purgeTarget.Label}`,
+    oldValue: JSON.stringify({ archived: true, label: purgeTarget.Label, active: purgeTarget.Active }),
     newValue: null,
   });
   await transaction.request().input("type", sql.NVarChar(24), EntityType)

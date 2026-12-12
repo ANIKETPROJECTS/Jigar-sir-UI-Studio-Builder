@@ -121,7 +121,7 @@ export default function ContactsList() {
                         <td className="px-3 py-2 text-right">
                           <div className="inline-flex items-center gap-1">
                             {canEdit && <Button type="button" variant="ghost" size="sm" onClick={() => navigate(`/clients/${contact.fkCustId}`)} data-testid={`button-edit-contact-${contact.ContId}`}>Edit</Button>}
-                            <ArchiveRecordButton entityType="contact" entityId={contact.ContId} section="contacts" label={contact.ContPerson} compact />
+                            <ArchiveRecordButton entityType="contact" entityId={contact.ContId} section="contacts" label={contact.ContPerson} />
                           </div>
                         </td>
                       </tr>

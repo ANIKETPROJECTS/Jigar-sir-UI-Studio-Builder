@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, ArrowDown, Check, CheckCheck, Clock, History, Mail, MessageCircle, MessageSquareText, MoreHorizontal, PencilLine, Phone, RotateCw, Search, StickyNote, Users, X } from 'lucide-react';
+import { ArrowDown, History, Mail, MessageCircle, MessageSquareText, MoreHorizontal, PencilLine, Phone, Search, StickyNote, Users, X } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { EmptyState, UserAvatar, inputCls } from '@/components/common';
 import { useDb } from '@/mock/store';
@@ -7,7 +7,7 @@ import type { Channel, EnquiryInteraction } from '@/mock/live-data';
 import { fmtDay, fmtTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { AttachmentCard, CallCard, NegotiationCard, QuoteCard } from './cards';
-import { simulateDelivery, useWs } from './helpers';
+import { useWs } from './helpers';
 
 export const ChannelIcon = ({ c, className }: { c: Channel | null; className?: string }) => {
   const I = c === 'Call' ? Phone : c === 'WhatsApp' ? MessageCircle : c === 'Email' ? Mail : c === 'SMS' ? MessageSquareText : c === 'Meeting' ? Users : MessageSquareText;
@@ -24,27 +24,6 @@ const match = (i: EnquiryInteraction, f: Filter) => {
   if (f === 'Notes') return i.Kind === 'note';
   return i.Kind === 'attachment';
 };
-
-function Ticks({ i }: { i: EnquiryInteraction }) {
-  const s = i.DeliveryStatus;
-  if (!s) return null;
-  if (s === 'Failed')
-    return (
-      <span className="flex items-center gap-1 text-destructive">
-        <AlertCircle className="h-3 w-3" /> Failed
-        <button onClick={() => simulateDelivery(i.InteractionId, i.Channel)} className="ml-0.5 flex items-center gap-0.5 rounded px-1 font-semibold underline-offset-2 hover:underline" data-testid={`button-retry-${i.InteractionId}`}>
-          <RotateCw className="h-2.5 w-2.5" /> Retry
-        </button>
-      </span>
-    );
-  const I = s === 'Queued' ? Clock : s === 'Sent' ? Check : CheckCheck;
-  return (
-    <span title={s} className={cn('flex items-center gap-0.5 transition-colors', s === 'Read' ? 'text-teal-600 dark:text-teal-400' : '')} data-testid={`status-delivery-${i.InteractionId}`}>
-      <I className="h-3.5 w-3.5" />
-      <span className="text-[10px]">{s}</span>
-    </span>
-  );
-}
 
 function EntryMenu({ i }: { i: EnquiryInteraction }) {
   const ws = useWs();
@@ -85,7 +64,6 @@ function Entry({ i, all }: { i: EnquiryInteraction; all: EnquiryInteraction[] })
       {i.InteractionType && <span className="rounded bg-black/5 px-1.5 py-px font-semibold dark:bg-white/10">{i.InteractionType}</span>}
       {i.CorrectedFlg === 'Y' && <span className="rounded bg-amber-200/70 px-1.5 py-px font-semibold text-amber-900">Corrected</span>}
       <span className="flex items-center gap-1"><UserAvatar userId={i.fkUserId} size="xs" /></span>
-      {i.Direction === 'Marketing → Client' && <Ticks i={i} />}
       <EntryMenu i={i} />
     </div>
   );

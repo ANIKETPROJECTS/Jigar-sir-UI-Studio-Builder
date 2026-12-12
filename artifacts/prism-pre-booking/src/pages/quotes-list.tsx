@@ -113,7 +113,7 @@ export default function QuotesList() {
                         <td className="px-4 py-2 text-right" onClick={(event) => event.stopPropagation()}>
                           <div className="inline-flex items-center gap-1">
                             {canEdit && <Button type="button" variant="ghost" size="icon" aria-label={`Edit ${quote.QuoteNo}`} onClick={() => navigate(`/?enq=${quote.fkEnquiryId}&editQuote=${quote.QuoteId}`)}><Pencil className="h-4 w-4" /></Button>}
-                            <ArchiveRecordButton entityType="quote" entityId={quote.QuoteId} section="quotes" label={quote.QuoteNo} compact />
+                            <ArchiveRecordButton entityType="quote" entityId={quote.QuoteId} section="quotes" label={quote.QuoteNo} />
                           </div>
                         </td>
                       </tr>

@@ -127,7 +127,7 @@ export default function EnquiriesList() {
                         <td className="px-4 py-2 text-right" onClick={(event) => event.stopPropagation()}>
                           <div className="inline-flex items-center gap-1">
                             {canEdit && <Button type="button" variant="ghost" size="icon" aria-label={`Edit ${enquiry.EnqNo}`} onClick={() => navigate(`/?enq=${enquiry.EnquiryId}`)}><Pencil className="h-4 w-4" /></Button>}
-                            <ArchiveRecordButton entityType="enquiry" entityId={enquiry.EnquiryId} section="enquiries" label={enquiry.EnqNo} compact />
+                            <ArchiveRecordButton entityType="enquiry" entityId={enquiry.EnquiryId} section="enquiries" label={enquiry.EnqNo} />
                           </div>
                         </td>
                       </tr>

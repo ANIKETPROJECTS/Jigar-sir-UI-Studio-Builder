@@ -580,6 +580,40 @@ export interface PrismBootstrap {
   seq: SequenceState;
 }
 
+export type PrismActivityEntryAction = typeof PrismActivityEntryAction[keyof typeof PrismActivityEntryAction];
+
+
+export const PrismActivityEntryAction = {
+  INSERT: 'INSERT',
+  UPDATE: 'UPDATE',
+  DELETE: 'DELETE',
+} as const;
+
+export interface PrismActivityEntry {
+  LogId: number;
+  LogDate: string;
+  UserId: number;
+  UserName: string;
+  TableName: string;
+  RecordId: string;
+  Action: PrismActivityEntryAction;
+  EntityType: string;
+  RecordLabel: string;
+  Summary: string;
+  /** @nullable */
+  OldValue: string | null;
+  /** @nullable */
+  NewValue: string | null;
+}
+
+export interface PrismActivityPage {
+  entries: PrismActivityEntry[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
 export type AuthUserRole = typeof AuthUserRole[keyof typeof AuthUserRole];
 
 
@@ -1295,4 +1329,77 @@ export interface PrismCommandResult {
   affectedId: number;
   snapshot: PrismBootstrap;
 }
+
+export type GetPrismActivityParams = {
+/**
+ * @maxLength 200
+ */
+search?: string;
+action?: GetPrismActivityAction;
+entityType?: GetPrismActivityEntityType;
+userId?: number;
+from?: string;
+to?: string;
+sortBy?: GetPrismActivitySortBy;
+sortOrder?: GetPrismActivitySortOrder;
+/**
+ * @minimum 1
+ */
+page?: number;
+pageSize?: GetPrismActivityPageSize;
+};
+
+export type GetPrismActivityAction = typeof GetPrismActivityAction[keyof typeof GetPrismActivityAction];
+
+
+export const GetPrismActivityAction = {
+  INSERT: 'INSERT',
+  UPDATE: 'UPDATE',
+  DELETE: 'DELETE',
+} as const;
+
+export type GetPrismActivityEntityType = typeof GetPrismActivityEntityType[keyof typeof GetPrismActivityEntityType];
+
+
+export const GetPrismActivityEntityType = {
+  clients: 'clients',
+  contacts: 'contacts',
+  projects: 'projects',
+  enquiries: 'enquiries',
+  quotes: 'quotes',
+  interactions: 'interactions',
+  users: 'users',
+  lookups: 'lookups',
+  archive: 'archive',
+  authentication: 'authentication',
+  other: 'other',
+} as const;
+
+export type GetPrismActivitySortBy = typeof GetPrismActivitySortBy[keyof typeof GetPrismActivitySortBy];
+
+
+export const GetPrismActivitySortBy = {
+  timestamp: 'timestamp',
+  user: 'user',
+  entity: 'entity',
+  action: 'action',
+  record: 'record',
+} as const;
+
+export type GetPrismActivitySortOrder = typeof GetPrismActivitySortOrder[keyof typeof GetPrismActivitySortOrder];
+
+
+export const GetPrismActivitySortOrder = {
+  asc: 'asc',
+  desc: 'desc',
+} as const;
+
+export type GetPrismActivityPageSize = typeof GetPrismActivityPageSize[keyof typeof GetPrismActivityPageSize];
+
+
+export const GetPrismActivityPageSize = {
+  NUMBER_25: 25,
+  NUMBER_50: 50,
+  NUMBER_100: 100,
+} as const;
 

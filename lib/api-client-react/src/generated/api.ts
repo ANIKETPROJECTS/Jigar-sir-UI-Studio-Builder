@@ -28,9 +28,11 @@ import type {
   AuthBootstrapInput,
   AuthLoginInput,
   AuthSession,
+  GetPrismActivityParams,
   HealthStatus,
   ManagedWebUser,
   ManagedWebUserInput,
+  PrismActivityPage,
   PrismBootstrap,
   PrismCommandInput,
   PrismCommandResult
@@ -542,6 +544,114 @@ export const useExecutePrismCommand = <TError = ErrorType<void>,
       > => {
       return useMutation(getExecutePrismCommandMutationOptions(options), queryClient);
     }
+
+export const getGetPrismActivityUrl = (params?: GetPrismActivityParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/prism/activity?${stringifiedParams}` : `/api/prism/activity`
+}
+
+/**
+ * @summary Search and paginate the administrator activity log
+ */
+export const getPrismActivity = async (params?: GetPrismActivityParams, options?: Parameters<typeof customFetch>[1]): Promise<PrismActivityPage> => {
+
+  return customFetch<PrismActivityPage>(getGetPrismActivityUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPrismActivityQueryKey = (params?: GetPrismActivityParams,) => {
+    return [
+    `/api/prism/activity`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetPrismActivityQueryOptions = <TData = Awaited<ReturnType<typeof getPrismActivity>>, TError = ErrorType<void>>(params?: GetPrismActivityParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPrismActivity>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPrismActivityQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPrismActivity>>> = ({ signal }) => getPrismActivity(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPrismActivity>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetPrismActivityQueryResult = NonNullable<Awaited<ReturnType<typeof getPrismActivity>>>
+export type GetPrismActivityQueryError = ErrorType<void>
+
+
+export function useGetPrismActivity<TData = Awaited<ReturnType<typeof getPrismActivity>>, TError = ErrorType<void>>(
+ params: undefined |  GetPrismActivityParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPrismActivity>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPrismActivity>>,
+          TError,
+          Awaited<ReturnType<typeof getPrismActivity>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPrismActivity<TData = Awaited<ReturnType<typeof getPrismActivity>>, TError = ErrorType<void>>(
+ params?: GetPrismActivityParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPrismActivity>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPrismActivity>>,
+          TError,
+          Awaited<ReturnType<typeof getPrismActivity>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPrismActivity<TData = Awaited<ReturnType<typeof getPrismActivity>>, TError = ErrorType<void>>(
+ params?: GetPrismActivityParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPrismActivity>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Search and paginate the administrator activity log
+ */
+
+export function useGetPrismActivity<TData = Awaited<ReturnType<typeof getPrismActivity>>, TError = ErrorType<void>>(
+ params?: GetPrismActivityParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPrismActivity>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetPrismActivityQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGetAuthSessionUrl = () => {
 

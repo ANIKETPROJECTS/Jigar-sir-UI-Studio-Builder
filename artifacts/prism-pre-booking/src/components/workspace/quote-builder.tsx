@@ -243,7 +243,7 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
           {sendOpen && (
             <div className="panel-in rounded-xl border-2 border-primary/30 bg-accent/30 p-4">
               <div className="mb-3 flex flex-wrap items-center gap-2">
-                <span className="text-sm font-bold">Send to client</span>
+                <span className="text-sm font-bold">Log quote communication</span>
                 <div className="ml-auto flex gap-1">
                   {(['SMS', 'WhatsApp', 'Email'] as Channel[]).map((c) => (
                     <button key={c} onClick={() => setCh(c)} className={cn('flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[12px] font-semibold', ch === c ? 'border-primary bg-primary text-primary-foreground' : 'bg-card text-muted-foreground')} data-testid={`send-channel-${c}`}>
@@ -254,7 +254,7 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
               </div>
               {ch === 'Email' && <input className={cn(inputCls, 'mb-2')} value={subject} onChange={(ev) => setSubject(ev.target.value)} placeholder="Subject" data-testid="input-send-subject" />}
               <textarea rows={4} className={inputCls} value={msg} onChange={(ev) => setMsg(ev.target.value)} data-testid="input-send-message" />
-              <p className="mt-1.5 text-[11px] text-muted-foreground">Template "{q.VersionNo > 1 ? 'Revised Quote' : 'Quote Sent'}" · delivery is simulated (Queued → Sent → Delivered).</p>
+              <p className="mt-1.5 text-[11px] text-muted-foreground">This saves the message and marks the quote as sent in PRISM. It does not send a message or track delivery.</p>
             </div>
           )}
         </div>
@@ -266,9 +266,9 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
             <Button variant="outline" className="gap-1.5" onClick={() => onPreview({ ...q, SubTotal: totals.SubTotal, TotalAmt: totals.TotalAmt })} data-testid="button-preview-pdf"><Eye className="h-4 w-4" /> Preview PDF</Button>
             <Button variant="outline" className="gap-1.5" onClick={saveDraft} data-testid="button-save-draft"><Save className="h-4 w-4" /> Save Draft</Button>
             {canSend && sendOpen ? (
-              <Button className="gap-1.5" onClick={send} data-testid="button-confirm-send"><SendHorizontal className="h-4 w-4" /> Send on {ch}</Button>
+              <Button className="gap-1.5" onClick={send} data-testid="button-confirm-send"><SendHorizontal className="h-4 w-4" /> Log as sent via {ch}</Button>
             ) : canSend ? (
-              <Button className="gap-1.5" onClick={() => setSendOpen(true)} data-testid="button-send-to-client"><SendHorizontal className="h-4 w-4" /> Send to client…</Button>
+              <Button className="gap-1.5" onClick={() => setSendOpen(true)} data-testid="button-send-to-client"><SendHorizontal className="h-4 w-4" /> Log quote as sent…</Button>
             ) : null}
           </div>
         </div>

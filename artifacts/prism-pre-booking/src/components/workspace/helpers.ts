@@ -19,13 +19,6 @@ export async function runDbAction<T>(
   }
 }
 
-export function simulateDelivery(id: number, channel: Channel | null) {
-  if (!canPerformAction('workspace', 'edit')) return;
-  setTimeout(() => void runDbAction(() => service.setDeliveryStatus(id, 'Sent'), 'Message status could not be updated'), 900);
-  setTimeout(() => void runDbAction(() => service.setDeliveryStatus(id, 'Delivered'), 'Message status could not be updated'), 2200);
-  if (channel === 'WhatsApp') setTimeout(() => void runDbAction(() => service.setDeliveryStatus(id, 'Read'), 'Message status could not be updated'), 6000);
-}
-
 export async function moveStage(e: Enquiry, to: Stage, extra: Partial<Enquiry> = {}) {
   if (!canPerformAction('enquiries', 'edit')) return e;
   if (e.Stage === to && !Object.keys(extra).length) return e;
@@ -82,11 +75,10 @@ export async function sendQuote(q: Quote, e: Enquiry, channel: Channel, body: st
   }
   await sys(e.EnquiryId, `${saved.QuoteNo} V${saved.VersionNo} sent via ${channel}`);
   const msg = await runDbAction(
-    () => service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'message', Direction: 'Marketing → Client', Channel: channel, InteractionType: type, Body: body, Subject: channel === 'Email' ? subject : '', DeliveryStatus: 'Queued', fkQuoteId: saved.QuoteId }),
-    'Quote message could not be saved',
+    () => service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'message', Direction: 'Marketing → Client', Channel: channel, InteractionType: type, Body: body, Subject: channel === 'Email' ? subject : '', DeliveryStatus: null, fkQuoteId: saved.QuoteId }),
+    'Quote conversation log could not be saved',
   );
   if (!msg) return undefined;
-  simulateDelivery(msg.InteractionId, channel);
   const cur = service.getEnquiries().find((x) => x.EnquiryId === e.EnquiryId) ?? e;
   if (stageIdx(cur.Stage) < stageIdx('Quote Sent')) await moveStage(cur, 'Quote Sent');
   return saved;

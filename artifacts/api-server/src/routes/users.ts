@@ -52,12 +52,21 @@ async function listUsers(): Promise<ManagedWebUser[]> {
   }
   if (installed.recordset[0]?.ready === 1) {
     for (const user of users.values()) user.permissions = [];
-    const rights = await pool.request().query<{ fkRightsUserId: number; MenuCode: string; ActionCode: string }>(`
-      SELECT fkRightsUserId, MenuCode, ActionCode FROM mkt.PRB_ActionRights
-      WHERE ClientCode = N'DEFAULT' AND AllowFlg = 'Y'
+    const rights = await pool.request().query<{ fkRightsUserId: number; MenuCode: string; ActionCode: string; AllowFlg: string }>(`
+      SELECT fkRightsUserId, MenuCode, ActionCode, AllowFlg FROM mkt.PRB_ActionRights
+      WHERE ClientCode = N'DEFAULT'
     `);
     for (const row of rights.recordset) {
-      users.get(Number(row.fkRightsUserId))?.permissions?.push(`${row.MenuCode}:${row.ActionCode}`);
+      if (row.AllowFlg === "Y") {
+        users.get(Number(row.fkRightsUserId))?.permissions?.push(`${row.MenuCode}:${row.ActionCode}`);
+      }
+    }
+    for (const user of users.values()) {
+      if (!user.admin) continue;
+      for (const section of user.sections) {
+        if (section === "workspace" || section === "users") continue;
+        user.permissions?.push(`${section}:delete`);
+      }
     }
   }
   return [...users.values()];
@@ -112,10 +121,26 @@ router.post("/prism/users", async (request, response) => {
     tx = new sql.Transaction(pool);
     await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
     const t = tx;
-    const existing = await t.request().input("id", sql.BigInt, input.id).query<{ WebUserId: number }>(
-      "SELECT WebUserId FROM mkt.PRB_WebUser WITH (UPDLOCK, HOLDLOCK) WHERE WebUserId = @id",
+    const existing = await t.request().input("id", sql.BigInt, input.id).query<{
+      WebUserId: number; LoginId: string; DisplayName: string; AdminFlg: string;
+      MarketingFlg: string; ActiveFlg: string;
+    }>(
+      "SELECT WebUserId, LoginId, DisplayName, AdminFlg, MarketingFlg, ActiveFlg FROM mkt.PRB_WebUser WITH (UPDLOCK, HOLDLOCK) WHERE WebUserId = @id",
     );
     if (input.id !== 0 && !existing.recordset[0]) throw new ApiError(404, "The user no longer exists.");
+    const oldUser = existing.recordset[0];
+    const oldSections = oldUser
+      ? (await t.request().input("id", sql.BigInt, input.id).query<{ MenuCode: string }>(`
+          SELECT MenuCode FROM mkt.PRB_UserRights
+          WHERE fkRightsUserId=@id AND ClientCode=N'DEFAULT' AND AllowFlg='Y'
+        `)).recordset.map(row => row.MenuCode)
+      : [];
+    const oldPermissions = oldUser && installed.recordset[0]?.ready === 1
+      ? (await t.request().input("id", sql.BigInt, input.id).query<{ MenuCode: string; ActionCode: string }>(`
+          SELECT MenuCode, ActionCode FROM mkt.PRB_ActionRights
+          WHERE fkRightsUserId=@id AND ClientCode=N'DEFAULT' AND AllowFlg='Y'
+        `)).recordset.map(row => `${row.MenuCode}:${row.ActionCode}`)
+      : [];
     const duplicate = await t.request().input("login", sql.NVarChar(80), loginId).input("id", sql.BigInt, input.id)
       .query("SELECT WebUserId FROM mkt.PRB_WebUser WHERE LoginId = @login AND WebUserId <> @id");
     if (duplicate.recordset.length) throw new ApiError(409, "That login ID is already in use.");
@@ -182,7 +207,36 @@ router.post("/prism/users", async (request, response) => {
         }
       }
     }
-    await insertPrbAudit(t, { userId: actor.UserId, tableName: "mkt.PRB_WebUser", recordId: String(id), action: input.id === 0 ? "INSERT" : "UPDATE", newValue: JSON.stringify({loginId, admin:input.admin, marketing:input.marketing, active:input.active, sections}) });
+    const isDeactivation = Boolean(oldUser?.ActiveFlg === "Y" && !input.active);
+    await insertPrbAudit(t, {
+      userId: actor.UserId,
+      tableName: "mkt.PRB_WebUser",
+      recordId: String(id),
+      action: input.id === 0 ? "INSERT" : "UPDATE",
+      entityType: "users",
+      recordLabel: name,
+      oldRecordLabel: oldUser?.DisplayName,
+      summary: isDeactivation ? `Deactivated user ${name}` : `${input.id === 0 ? "Created" : "Updated"} user ${name}`,
+      oldValue: oldUser ? JSON.stringify({
+        loginId: oldUser.LoginId,
+        name: oldUser.DisplayName,
+        admin: oldUser.AdminFlg === "Y",
+        marketing: oldUser.MarketingFlg === "Y",
+        active: oldUser.ActiveFlg === "Y",
+        sections: oldSections,
+        permissions: oldPermissions,
+      }) : null,
+      newValue: JSON.stringify({
+        loginId,
+        name,
+        admin: input.admin,
+        marketing: input.marketing,
+        active: input.active,
+        sections,
+        permissions,
+        passwordChanged: Boolean(input.password),
+      }),
+    });
     await t.commit(); tx = null;
     const saved = (await listUsers()).find(user => user.id === id);
     if (!saved) throw new ApiError(500, "Saved user could not be loaded.");

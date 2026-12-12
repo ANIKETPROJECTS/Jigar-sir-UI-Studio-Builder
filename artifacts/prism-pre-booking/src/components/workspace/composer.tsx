@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
 import { ChannelIcon } from './timeline';
 import { FileIcon } from './cards';
-import { fileTypeOf, fillTemplate, moveStage, runDbAction, simulateDelivery, stageIdx, sys, templateCtx, useWs } from './helpers';
+import { fileTypeOf, fillTemplate, moveStage, runDbAction, stageIdx, sys, templateCtx, useWs } from './helpers';
 
 type Panel = null | 'note' | 'call' | 'message' | 'negotiation' | 'attach' | 'followup';
 const M2C: Direction = 'Marketing → Client';
@@ -103,9 +103,8 @@ export function Composer() {
   const sendText = async () => {
     const body = text.trim();
     if (!body) return;
-    const rec = await runDbAction(() => service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'message', Direction: dir, Channel: channel, InteractionType: type, Body: body, Subject: '', DeliveryStatus: dir === M2C && channel !== 'Call' && channel !== 'Meeting' ? 'Queued' : null, fkQuoteId: null }), 'Message could not be saved');
+    const rec = await runDbAction(() => service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'message', Direction: dir, Channel: channel, InteractionType: type, Body: body, Subject: '', DeliveryStatus: null, fkQuoteId: null }), 'Message log could not be saved');
     if (!rec) return;
-    if (rec.DeliveryStatus) simulateDelivery(rec.InteractionId, channel);
     if (e.Stage === 'New') moveStage(e, 'Contacted');
     setText('');
   };
@@ -285,14 +284,13 @@ function MessagePanel({ onClose }: { onClose: () => void }) {
     setSubject(fillTemplate(t.subject, ctx));
   }, [tpl]); // eslint-disable-line react-hooks/exhaustive-deps
   const send = async () => {
-    const rec = await runDbAction(() => service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'message', Direction: M2C, Channel: ch, InteractionType: tpl as InteractionType, Body: body, Subject: ch === 'Email' ? subject : '', DeliveryStatus: 'Queued', fkQuoteId: latest?.QuoteId ?? null }), 'Message could not be sent');
+    const rec = await runDbAction(() => service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'message', Direction: M2C, Channel: ch, InteractionType: tpl as InteractionType, Body: body, Subject: ch === 'Email' ? subject : '', DeliveryStatus: null, fkQuoteId: latest?.QuoteId ?? null }), 'Message log could not be saved');
     if (!rec) return;
-    simulateDelivery(rec.InteractionId, ch);
-    toast({ title: `Queued on ${ch}` });
+    toast({ title: `Message logged via ${ch}` });
     onClose();
   };
   return (
-    <PanelShell title="Message with template" onClose={onClose} footer={<><Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" onClick={send} disabled={!body.trim()} className="gap-1" data-testid="button-send-template"><SendHorizontal className="h-3.5 w-3.5" /> Send</Button></>}>
+      <PanelShell title="Log message from template" onClose={onClose} footer={<><Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" onClick={send} disabled={!body.trim()} className="gap-1" data-testid="button-send-template"><MessageSquareQuote className="h-3.5 w-3.5" /> Log message</Button></>}>
       <div className="grid gap-3 md:grid-cols-[220px_1fr]">
         <div className="space-y-3">
           <div><span className={lbl}>Template</span><NativeSelect value={tpl} onChange={setTpl} testid="select-template">{TEMPLATES.map((x) => <option key={x.name}>{x.name}</option>)}</NativeSelect></div>
@@ -388,9 +386,8 @@ function AttachPanel({ onClose, initial }: { onClose: () => void; initial: File[
   const send = async () => {
     if (!files.length) return;
     const atts = await Promise.all(files.map(readFile));
-    const rec = await runDbAction(() => service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'attachment', Direction: dir, Channel: 'WhatsApp', InteractionType: null, Body: caption.trim(), Attachments: atts, Subject: '', DeliveryStatus: dir === M2C ? 'Queued' : null, fkQuoteId: null }), 'Attachment could not be saved');
+    const rec = await runDbAction(() => service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'attachment', Direction: dir, Channel: 'WhatsApp', InteractionType: null, Body: caption.trim(), Attachments: atts, Subject: '', DeliveryStatus: null, fkQuoteId: null }), 'Attachment could not be saved');
     if (!rec) return;
-    if (rec.DeliveryStatus) simulateDelivery(rec.InteractionId, 'WhatsApp');
     toast({ title: `${atts.length} file(s) attached` });
     onClose();
   };

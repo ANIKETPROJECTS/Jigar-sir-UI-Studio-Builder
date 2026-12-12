@@ -742,6 +742,52 @@ export const ExecutePrismCommandResponse = zod.object({
 
 
 /**
+ * @summary Search and paginate the administrator activity log
+ */
+export const getPrismActivityQuerySearchMax = 200;
+
+export const getPrismActivityQuerySortByDefault = `timestamp`;
+export const getPrismActivityQuerySortOrderDefault = `desc`;
+export const getPrismActivityQueryPageDefault = 1;
+
+export const getPrismActivityQueryPageSizeDefault = 25;
+
+export const GetPrismActivityQueryParams = zod.object({
+  "search": zod.coerce.string().max(getPrismActivityQuerySearchMax).optional(),
+  "action": zod.enum(['INSERT', 'UPDATE', 'DELETE']).optional(),
+  "entityType": zod.enum(['clients', 'contacts', 'projects', 'enquiries', 'quotes', 'interactions', 'users', 'lookups', 'archive', 'authentication', 'other']).optional(),
+  "userId": zod.coerce.number().int().optional(),
+  "from": zod.date().optional(),
+  "to": zod.date().optional(),
+  "sortBy": zod.enum(['timestamp', 'user', 'entity', 'action', 'record']).default(getPrismActivityQuerySortByDefault),
+  "sortOrder": zod.enum(['asc', 'desc']).default(getPrismActivityQuerySortOrderDefault),
+  "page": zod.coerce.number().int().min(1).default(getPrismActivityQueryPageDefault),
+  "pageSize": zod.union([zod.literal(25),zod.literal(50),zod.literal(100)]).default(getPrismActivityQueryPageSizeDefault)
+})
+
+export const GetPrismActivityResponse = zod.object({
+  "entries": zod.array(zod.object({
+  "LogId": zod.int(),
+  "LogDate": zod.coerce.date(),
+  "UserId": zod.int(),
+  "UserName": zod.string(),
+  "TableName": zod.string(),
+  "RecordId": zod.string(),
+  "Action": zod.enum(['INSERT', 'UPDATE', 'DELETE']),
+  "EntityType": zod.string(),
+  "RecordLabel": zod.string(),
+  "Summary": zod.string(),
+  "OldValue": zod.string().nullable(),
+  "NewValue": zod.string().nullable()
+})),
+  "totalCount": zod.int(),
+  "page": zod.int(),
+  "pageSize": zod.int(),
+  "totalPages": zod.int()
+})
+
+
+/**
  * @summary Get the current web session
  */
 export const GetAuthSessionResponse = zod.object({
