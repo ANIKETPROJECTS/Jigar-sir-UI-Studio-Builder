@@ -336,6 +336,8 @@ components:
       properties:
         UserId: { type: integer }
         UserName: { type: string }
+        EmployeeId: { type: ["integer", "null"] }
+        OwnerAdminUserId: { type: ["integer", "null"] }
         Role:
           type: string
           enum: [Marketing Executive, Marketing Head, Admin]
@@ -407,7 +409,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/Audit"
         - type: object
-          required: [ProjId, fkCustId, fkContId, ProjName, ProjAlias, ProjType, DealHrs, DealMin, Notes, Active, fkProjStatusId, FullProjName, MktStatus, fkInChargeUserId, fkEnquiryId, PackageFlg, DiscountGiven, DiscountToAdjust, DiscountAdjusted, AllowJobEntry, AllowChallan, Credits, Estimates, Roles, Links]
+          required: [ProjId, fkCustId, fkContId, ProjName, ProjAlias, ProjType, DealHrs, DealMin, Notes, Active, fkProjStatusId, FullProjName, MktStatus, fkInChargeUserId, fkProjectInChargeUserId, projectEmployeeAssignmentRestricted, fkEnquiryId, PackageFlg, DiscountGiven, DiscountToAdjust, DiscountAdjusted, AllowJobEntry, AllowChallan, Credits, Estimates, Roles, Links]
           properties:
             ProjId: { type: integer }
             fkCustId: { type: integer }
@@ -425,6 +427,8 @@ components:
               type: string
               enum: [Discussion, Project Approved, Work In Progress, Work Done, Closed]
             fkInChargeUserId: { type: integer }
+            fkProjectInChargeUserId: { type: ["integer", "null"] }
+            projectEmployeeAssignmentRestricted: { type: boolean }
             fkEnquiryId: { type: ["integer", "null"] }
             PackageFlg: { type: string, enum: [Y, N] }
             DiscountGiven: { type: number }
@@ -560,7 +564,7 @@ components:
         quote: { type: integer }
     PrismBootstrap:
       type: object
-      required: [menus, actionPermissions, archiveItems, archivedKeys, users, customers, contacts, projects, enquiries, interactions, quotes, lookups, seq]
+      required: [menus, actionPermissions, archiveItems, archivedKeys, users, customers, contacts, projects, enquiries, interactions, quotes, lookups, seq, employeeAssignmentsReady]
       properties:
         menus: { type: array, items: { type: string } }
         actionPermissions: { type: array, items: { type: string } }
@@ -575,6 +579,7 @@ components:
         quotes: { type: array, items: { $ref: "#/components/schemas/Quote" } }
         lookups: { $ref: "#/components/schemas/LookupCollections" }
         seq: { $ref: "#/components/schemas/SequenceState" }
+        employeeAssignmentsReady: { type: boolean }
     PrismActivityEntry:
       type: object
       required: [LogId, LogDate, UserId, UserName, TableName, RecordId, Action, EntityType, RecordLabel, Summary, OldValue, NewValue]
@@ -665,7 +670,7 @@ components:
         DefaultFlg: { type: string, enum: [Y, N] }
     ProjectInput:
       type: object
-      required: [ProjId, fkCustId, fkContId, ProjName, ProjAlias, ProjType, DealHrs, DealMin, Notes, Active, FullProjName, MktStatus, fkInChargeUserId, fkEnquiryId, PackageFlg, DiscountGiven, DiscountToAdjust, DiscountAdjusted, Credits, Estimates, Roles, Links]
+      required: [ProjId, fkCustId, fkContId, ProjName, ProjAlias, ProjType, DealHrs, DealMin, Notes, Active, FullProjName, MktStatus, fkInChargeUserId, fkProjectInChargeUserId, fkEnquiryId, PackageFlg, DiscountGiven, DiscountToAdjust, DiscountAdjusted, Credits, Estimates, Roles, Links]
       properties:
         ProjId: { type: integer }
         fkCustId: { type: integer }
@@ -680,6 +685,7 @@ components:
         FullProjName: { type: string, maxLength: 200 }
         MktStatus: { type: string, enum: [Discussion, Project Approved, Work In Progress, Work Done, Closed] }
         fkInChargeUserId: { type: integer }
+        fkProjectInChargeUserId: { type: ["integer", "null"] }
         fkEnquiryId: { type: ["integer", "null"] }
         PackageFlg: { type: string, enum: [Y, N] }
         DiscountGiven: { type: number }

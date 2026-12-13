@@ -161,6 +161,7 @@ const emptyDb: Db = {
   quotes: [],
   lookups: { ContType: [], ProjType: [], RoleCode: [], AccServiceType: [] },
   seq: { enq: 0, quote: 0 },
+  employeeAssignmentsReady: false,
 };
 
 let db: Db = emptyDb;
@@ -332,6 +333,7 @@ export const service: DataService = {
         FullProjName: project.FullProjName,
         MktStatus: project.MktStatus,
         fkInChargeUserId: project.fkInChargeUserId,
+        fkProjectInChargeUserId: project.fkProjectInChargeUserId,
         fkEnquiryId: project.fkEnquiryId,
         PackageFlg: project.PackageFlg,
         DiscountGiven: project.DiscountGiven,

@@ -81,6 +81,10 @@ export const MktUserRole = {
 export interface MktUser {
   UserId: number;
   UserName: string;
+  /** @nullable */
+  EmployeeId?: number | null;
+  /** @nullable */
+  OwnerAdminUserId?: number | null;
   Role: MktUserRole;
 }
 
@@ -247,6 +251,9 @@ export type Project = Audit & ({
   FullProjName: string;
   MktStatus: ProjectMktStatus;
   fkInChargeUserId: number;
+  /** @nullable */
+  fkProjectInChargeUserId: number | null;
+  projectEmployeeAssignmentRestricted: boolean;
   /** @nullable */
   fkEnquiryId: number | null;
   PackageFlg: ProjectPackageFlg;
@@ -597,6 +604,7 @@ export interface PrismBootstrap {
   quotes: Quote[];
   lookups: LookupCollections;
   seq: SequenceState;
+  employeeAssignmentsReady: boolean;
 }
 
 export type PrismActivityEntryAction = typeof PrismActivityEntryAction[keyof typeof PrismActivityEntryAction];
@@ -863,6 +871,8 @@ export interface ProjectInput {
   FullProjName: string;
   MktStatus: ProjectInputMktStatus;
   fkInChargeUserId: number;
+  /** @nullable */
+  fkProjectInChargeUserId: number | null;
   /** @nullable */
   fkEnquiryId: number | null;
   PackageFlg: ProjectInputPackageFlg;

@@ -30,4 +30,5 @@ export interface PrismBootstrap {
   quotes: Quote[];
   lookups: LookupCollections;
   seq: SequenceState;
+  employeeAssignmentsReady: boolean;
 }

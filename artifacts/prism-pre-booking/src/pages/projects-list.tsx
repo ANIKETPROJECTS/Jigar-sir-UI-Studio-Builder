@@ -76,10 +76,10 @@ export default function ProjectsList() {
             <EmptyState icon={<Clapperboard className="h-5 w-5" />} title="No projects match" body="Projects are usually created by converting a won enquiry, or registered directly." action={canCreate ? <Button onClick={() => navigate('/projects/new')}>+ New Project</Button> : undefined} />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[960px] text-sm">
+              <table className="w-full min-w-[1120px] text-sm">
                 <thead className="border-b bg-muted/40 text-[11.5px] font-semibold uppercase tracking-wide text-muted-foreground">
                   <tr>
-                    {['Project Name', 'Short Name', 'Project Type', 'Customer Name', 'Status', 'Package', 'In-charge', 'Active'].map((h) => (
+                    {['Project Name', 'Short Name', 'Project Type', 'Customer Name', 'Status', 'Package', 'Studio In Charge', 'Project In-charge', 'Active'].map((h) => (
                       <th key={h} className="px-3 py-2.5 text-left">{h}</th>
                     ))}
                     <th className="px-3 py-2.5 text-right">Actions</th>
@@ -102,6 +102,11 @@ export default function ProjectsList() {
                       <td className="px-3 py-3">{p.PackageFlg === 'Y' ? <Chip tone="primary"><Package className="h-3 w-3" /> Package</Chip> : <span className="text-muted-foreground">—</span>}</td>
                       <td className="px-3 py-3">
                         <span className="flex items-center gap-2"><UserAvatar userId={p.fkInChargeUserId} size="xs" />{db.users.find((u) => u.UserId === p.fkInChargeUserId)?.UserName}</span>
+                      </td>
+                      <td className="px-3 py-3">
+                        {p.fkProjectInChargeUserId != null
+                          ? db.users.find((u) => u.UserId === p.fkProjectInChargeUserId)?.UserName ?? 'Employee unavailable'
+                          : p.projectEmployeeAssignmentRestricted ? 'Assigned employee' : <span className="text-muted-foreground">—</span>}
                       </td>
                       <td className="px-3 py-3">{p.Active === 'Y' ? <Chip tone="teal">Active</Chip> : <Chip>Inactive</Chip>}</td>
                       <td className="px-3 py-2 text-right" onClick={(event) => event.stopPropagation()}>

@@ -29,3 +29,8 @@ New employees are users with separate employee profiles, visible and manageable 
 
 **Why:** The user specified separate employee storage and per-administrator ownership, and chose to apply it only to new employees.
 **How to apply:** Preserve existing user logins and permissions; enforce employee ownership on every employee-management operation and user-facing employee list.
+
+Only active administrators can be selected as Studio In Charge. Project In-charge is a separate assignment to an employee profile created by that administrator. An employee can access only the project assigned to them and that project's client record, not the client's other projects.
+
+**Why:** The user specified the two distinct project roles and confirmed the employee's access must stay limited to the assigned project.
+**How to apply:** Keep assignments in new `mkt` tables and enforce project, client, contact, and assignment visibility in the API as well as the UI. Preserve project action permissions and project locking.

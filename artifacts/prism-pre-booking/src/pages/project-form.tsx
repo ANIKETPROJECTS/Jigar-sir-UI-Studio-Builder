@@ -7,7 +7,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { AuditFooter, Chip, EditableList, EmptyState, FieldLabel, NativeSelect, SectionCard, TextField, YNToggle, inputCls } from '@/components/common';
 import { CustomerPicker } from '@/components/customer-picker';
 import { QuickClientDialog } from '@/components/quick-client-dialog';
-import { useDb, useUi } from '@/mock/store';
+import { useAuth, useDb, useUi } from '@/mock/store';
 import { canPerformAction, isArchivedRecord, MKT_STATUSES, entryFlags, mktToDesktop, service, type Project, type ProjectLink } from '@/mock/live-data';
 import { blankProject } from '@/lib/blank';
 import { fmtINR } from '@/lib/format';
@@ -24,12 +24,20 @@ export default function ProjectForm() {
   const isNew = !params.id || params.id === 'new';
   const id = isNew ? 0 : Number(params.id);
   const db = useDb();
+  const { user: authUser } = useAuth();
   const ui = useUi();
   const [, navigate] = useLocation();
   const existing = db.projects.find((p) => p.ProjId === id);
+  const studioAdmins = db.users.filter((user) => user.Role === 'Admin');
+  const studioAdminIdsKey = studioAdmins.map((user) => user.UserId).join(',');
+  const employeeOptions = db.users.filter((user) => user.EmployeeId != null);
+  const signedInUser = db.users.find((user) => user.UserId === authUser?.UserId);
+  const defaultStudioInCharge = authUser?.AdminFlg === 'Y'
+    ? authUser.UserId
+    : signedInUser?.OwnerAdminUserId ?? studioAdmins[0]?.UserId ?? authUser?.UserId ?? 0;
   const blockedByArchive = !isNew && isArchivedRecord('project', id);
   const canSave = canPerformAction('projects', isNew ? 'create' : 'edit') && !blockedByArchive;
-  const start = existing ?? blankProject(Number(search.get('cust')) || 0);
+  const start = existing ?? blankProject(Number(search.get('cust')) || 0, defaultStudioInCharge);
   const [p, setP] = useState<Project>(start);
   const initial = useRef(JSON.stringify(start));
   const [tab, setTab] = useState<Tab>('Basic');
@@ -48,6 +56,16 @@ export default function ProjectForm() {
     ? 'This project is completed. Project details, estimates and roles are locked for everyone.'
     : 'This project is confirmed. Project details, estimates and roles are locked for everyone.';
   const dirty = JSON.stringify(p) !== initial.current;
+  useEffect(() => {
+    if (locked || !studioAdmins.length || studioAdmins.some((admin) => admin.UserId === p.fkInChargeUserId)) return;
+    const nextStudioId = defaultStudioInCharge || studioAdmins[0].UserId;
+    setP((current) => {
+      if (studioAdmins.some((admin) => admin.UserId === current.fkInChargeUserId)) return current;
+      const next = { ...current, fkInChargeUserId: nextStudioId };
+      if (isNew && !current.ProjName.trim()) initial.current = JSON.stringify(next);
+      return next;
+    });
+  }, [defaultStudioInCharge, isNew, locked, p.fkInChargeUserId, studioAdminIdsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     ui.setDirty(dirty);
   }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -220,10 +238,14 @@ export default function ProjectForm() {
                   <fieldset disabled={locked} title={locked ? lockReason : undefined} className={cn('space-y-5', locked && 'opacity-75')} onClickCapture={() => { if (locked) toast({ title: 'Fields locked', description: lockReason }); }}>
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     <div className="space-y-1.5">
-                      <FieldLabel>Project In-charge (studio) <span className="ml-1 font-mono text-[10px] font-normal text-muted-foreground">fkInChargeUserId</span></FieldLabel>
+                      <FieldLabel>Studio In Charge <span className="ml-1 font-mono text-[10px] font-normal text-muted-foreground">fkInChargeUserId</span></FieldLabel>
                       <NativeSelect value={p.fkInChargeUserId} onChange={(v) => set('fkInChargeUserId', Number(v))} testid="select-incharge">
-                        {db.users.map((u) => <option key={u.UserId} value={u.UserId}>{u.UserName}</option>)}
+                        {!studioAdmins.some((admin) => admin.UserId === p.fkInChargeUserId) && (
+                          <option value={p.fkInChargeUserId} disabled>Existing non-admin assignment</option>
+                        )}
+                        {studioAdmins.map((admin) => <option key={admin.UserId} value={admin.UserId}>{admin.UserName}</option>)}
                       </NativeSelect>
+                      <p className="text-xs text-muted-foreground">Administrators only. Defaults to the current administrator.</p>
                     </div>
                     <div className="space-y-1.5">
                       <FieldLabel>Linked Enquiry <span className="ml-1 font-mono text-[10px] font-normal text-muted-foreground">fkEnquiryId</span></FieldLabel>
@@ -236,6 +258,34 @@ export default function ProjectForm() {
                           <span className="text-muted-foreground">Not linked</span>
                         )}
                       </div>
+                    </div>
+                    <div className="space-y-1.5 md:col-span-2">
+                      <FieldLabel>Project In-charge <span className="ml-1 font-mono text-[10px] font-normal text-muted-foreground">employee assignment</span></FieldLabel>
+                      <NativeSelect
+                        value={p.projectEmployeeAssignmentRestricted ? '__restricted__' : p.fkProjectInChargeUserId ?? ''}
+                        disabled={!db.employeeAssignmentsReady || authUser?.AdminFlg !== 'Y' || p.projectEmployeeAssignmentRestricted}
+                        onChange={(v) => set('fkProjectInChargeUserId', v === '' ? null : Number(v))}
+                        testid="select-project-incharge"
+                      >
+                        {p.projectEmployeeAssignmentRestricted
+                          ? <option value="__restricted__" disabled>Assigned by another administrator</option>
+                          : <>
+                              <option value="">Unassigned</option>
+                              {p.fkProjectInChargeUserId != null && !employeeOptions.some((employee) => employee.UserId === p.fkProjectInChargeUserId) && (
+                                <option value={p.fkProjectInChargeUserId} disabled>Assigned employee unavailable</option>
+                              )}
+                              {employeeOptions.map((employee) => <option key={employee.UserId} value={employee.UserId}>{employee.UserName}</option>)}
+                            </>}
+                      </NativeSelect>
+                      <p className="text-xs text-muted-foreground">
+                        {p.projectEmployeeAssignmentRestricted
+                          ? 'This employee assignment belongs to another administrator and is hidden.'
+                          : !db.employeeAssignmentsReady
+                            ? 'Run migration 007 before assigning employees to projects.'
+                            : authUser?.AdminFlg !== 'Y'
+                              ? 'Only an administrator can assign or change the project employee.'
+                              : 'Assign an employee you created. They can access this project and its client, not the client’s other projects.'}
+                      </p>
                     </div>
                   </div>
                   <YNToggle label="Package Deal" value={p.PackageFlg} onChange={(v) => set('PackageFlg', v)} testid="switch-package" hint="PackageFlg" />

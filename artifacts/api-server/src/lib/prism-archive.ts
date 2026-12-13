@@ -286,7 +286,13 @@ export async function applyArchiveOperation(
         .query("DELETE FROM dbo.mContact WHERE pkContID=@id");
     } else if (EntityType === "project") {
       await transaction.request().input("id", sql.BigInt, EntityId)
-        .query("DELETE FROM mkt.PRB_ProjectMkt WHERE fkProjId=@id; DELETE FROM dbo.mProject WHERE pkProjId=@id");
+        .query(`
+          IF OBJECT_ID(N'mkt.PRB_ProjectEmployee', N'U') IS NOT NULL
+            EXEC sp_executesql N'DELETE FROM mkt.PRB_ProjectEmployee WHERE fkProjId=@id',
+              N'@id bigint', @id=@id;
+          DELETE FROM mkt.PRB_ProjectMkt WHERE fkProjId=@id;
+          DELETE FROM dbo.mProject WHERE pkProjId=@id
+        `);
     } else if (EntityType === "enquiry") {
       await transaction.request().input("id", sql.BigInt, EntityId)
         .query("DELETE FROM mkt.PRB_Enquiry WHERE pkEnquiryId=@id");

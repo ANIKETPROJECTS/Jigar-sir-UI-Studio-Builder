@@ -16,6 +16,7 @@ import {
 import { executePrismCommand } from "../lib/prism-mutations";
 import { loadCurrentWebUser } from "../lib/prism-web-users";
 import { webClientStorageInstalled } from "../lib/prism-web-clients";
+import { employeeStorageInstalled, projectEmployeeAssignmentsInstalled } from "../lib/prism-employees";
 import { actionRightsInstalled, assertActionRight } from "../lib/prism-action-rights";
 import { archiveSection } from "../lib/prism-archive";
 import {
@@ -26,6 +27,41 @@ import {
 } from "../lib/prism-document-storage";
 
 const router: IRouter = Router();
+
+async function employeeHasProjectForClient(userId: number, customerId: number): Promise<boolean> {
+  if (!(await projectEmployeeAssignmentsInstalled())) return false;
+  const result = await requirePrismPool().request()
+    .input("userId", sql.BigInt, userId)
+    .input("customerId", sql.BigInt, customerId)
+    .query<{ assigned: number }>(`
+      SELECT TOP (1) 1 AS assigned
+      FROM mkt.PRB_ProjectEmployee AS assignment
+      INNER JOIN dbo.mProject AS project ON project.pkProjId=assignment.fkProjId
+      INNER JOIN mkt.Employee AS employee
+        ON employee.WebUserId=assignment.fkEmployeeWebUserId AND employee.ArchivedFlg='N'
+      INNER JOIN mkt.PRB_WebUser AS webUser
+        ON webUser.WebUserId=employee.WebUserId AND webUser.ActiveFlg='Y'
+      WHERE assignment.fkEmployeeWebUserId=@userId AND project.fkCustId=@customerId
+    `);
+  return result.recordset.length > 0;
+}
+
+async function employeeHasAssignedProject(userId: number, projectId: number): Promise<boolean> {
+  if (!(await projectEmployeeAssignmentsInstalled())) return false;
+  const result = await requirePrismPool().request()
+    .input("userId", sql.BigInt, userId)
+    .input("projectId", sql.BigInt, projectId)
+    .query<{ assigned: number }>(`
+      SELECT TOP (1) 1 AS assigned
+      FROM mkt.PRB_ProjectEmployee AS assignment
+      INNER JOIN mkt.Employee AS employee
+        ON employee.WebUserId=assignment.fkEmployeeWebUserId AND employee.ArchivedFlg='N'
+      INNER JOIN mkt.PRB_WebUser AS webUser
+        ON webUser.WebUserId=employee.WebUserId AND webUser.ActiveFlg='Y'
+      WHERE assignment.fkEmployeeWebUserId=@userId AND assignment.fkProjId=@projectId
+    `);
+  return result.recordset.length > 0;
+}
 
 function sendPrismError(
   response: Response,
@@ -120,8 +156,9 @@ async function assertRecordScope(
           FROM [mkt].[PRB_WebClient]
           WHERE [WebClientId] = @CustId
         `);
-      if (Number(result.recordset[0]?.CreatedBy) !== user.UserId) {
-        throw new ApiError(403, "You can only edit clients you created.");
+      if (Number(result.recordset[0]?.CreatedBy) !== user.UserId &&
+          !(await employeeHasProjectForClient(user.UserId, command.client.CustId))) {
+        throw new ApiError(403, "You can edit clients you created or clients linked to an assigned project.");
       }
       return;
     }
@@ -134,8 +171,9 @@ async function assertRecordScope(
         WHERE [pkCustID] = @CustId
       `);
     const row = result.recordset[0];
-    if (!row || Number(row.CreatedBy) !== user.UserId) {
-      throw new ApiError(403, "You can only edit clients you created.");
+    if (!row || (Number(row.CreatedBy) !== user.UserId &&
+        !(await employeeHasProjectForClient(user.UserId, command.client.CustId)))) {
+      throw new ApiError(403, "You can edit clients you created or clients linked to an assigned project.");
     }
     return;
   }
@@ -150,15 +188,29 @@ async function assertRecordScope(
     const result = await pool
       .request()
       .input("ProjId", sql.BigInt, command.project.ProjId)
-      .query<{ CreatedBy: number; InChargeUserId: number | null }>(`
-        SELECT p.[fkUserIDO] AS [CreatedBy], pm.[fkInChargeUserId] AS [InChargeUserId]
+      .query<{ CreatedBy: number; InChargeUserId: number | null; CustomerId: number }>(`
+        SELECT p.[fkUserIDO] AS [CreatedBy], pm.[fkInChargeUserId] AS [InChargeUserId],
+               p.[fkCustId] AS [CustomerId]
         FROM [dbo].[mProject] AS p
         LEFT JOIN [mkt].[PRB_ProjectMkt] AS pm ON pm.[fkProjId] = p.[pkProjId]
         WHERE p.[pkProjId] = @ProjId
       `);
     const row = result.recordset[0];
-    if (!row || Number(row.CreatedBy) !== user.UserId) {
-      throw new ApiError(403, "You can only edit projects you created.");
+    const employeesReady = await employeeStorageInstalled();
+    const employeeProfile = employeesReady
+      ? await pool.request()
+          .input("userId", sql.BigInt, user.UserId)
+          .query<{ exists: number }>(`
+            SELECT TOP (1) 1 AS exists
+            FROM mkt.Employee
+            WHERE WebUserId=@userId AND ArchivedFlg='N'
+          `)
+      : { recordset: [] as Array<{ exists: number }> };
+    const assigned = await employeeHasAssignedProject(user.UserId, command.project.ProjId);
+    if (!row || (employeeProfile.recordset.length > 0
+      ? !assigned
+      : Number(row.CreatedBy) !== user.UserId && !assigned)) {
+      throw new ApiError(403, "You can only edit projects you created or that are assigned to you.");
     }
     return;
   }

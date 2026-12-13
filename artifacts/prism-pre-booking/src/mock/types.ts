@@ -12,6 +12,8 @@ export interface MktUser {
   UserId: number;
   UserName: string;
   Role: UserRole;
+  EmployeeId?: number | null;
+  OwnerAdminUserId?: number | null;
 }
 
 export interface Customer extends Audit {
@@ -98,6 +100,8 @@ export interface Project extends Audit {
   FullProjName: string;
   MktStatus: MktStatus;
   fkInChargeUserId: number;
+  fkProjectInChargeUserId: number | null;
+  projectEmployeeAssignmentRestricted: boolean;
   fkEnquiryId: number | null;
   PackageFlg: YN;
   DiscountGiven: number;
@@ -271,4 +275,5 @@ export interface Db {
     AccServiceType: string[];
   };
   seq: { enq: number; quote: number };
+  employeeAssignmentsReady: boolean;
 }

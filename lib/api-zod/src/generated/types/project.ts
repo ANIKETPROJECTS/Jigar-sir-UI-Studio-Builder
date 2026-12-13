@@ -33,6 +33,9 @@ export type Project = Audit & ({
   MktStatus: ProjectMktStatus;
   fkInChargeUserId: number;
   /** @nullable */
+  fkProjectInChargeUserId: number | null;
+  projectEmployeeAssignmentRestricted: boolean;
+  /** @nullable */
   fkEnquiryId: number | null;
   PackageFlg: ProjectPackageFlg;
   DiscountGiven: number;

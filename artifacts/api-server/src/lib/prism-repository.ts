@@ -1,5 +1,5 @@
 import sql from "mssql";
-import { employeeStorageInstalled } from "./prism-employees";
+import { canAccessProject, canEmployeeAccessAssignedProject, employeeStorageInstalled, projectEmployeeAssignmentsInstalled } from "./prism-employees";
 import type {
   Contact,
   Customer,
@@ -163,18 +163,18 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
     today.getMonth() >= 3 ? today.getFullYear() : today.getFullYear() - 1;
   const fiscalYear = `${String(fiscalStartYear).slice(-2)}-${String(fiscalStartYear + 1).slice(-2)}`;
   const employeesReady = userManagementInstalled && await employeeStorageInstalled();
+  const projectAssignmentsReady = employeesReady && await projectEmployeeAssignmentsInstalled();
   const [userRows, lookupRows, counterRows] = await Promise.all([
     pool.request().input("CurrentUserId", sql.BigInt, user.UserId).query<SqlRow>(userManagementInstalled ? `
-      SELECT WebUserId AS UserId, DisplayName AS UserName, AdminFlg
-      FROM mkt.PRB_WebUser
-      WHERE ActiveFlg = 'Y' AND (MarketingFlg = 'Y' OR WebUserId = @CurrentUserId)
-      ${employeesReady ? `AND NOT EXISTS (
-        SELECT 1 FROM mkt.Employee AS employee
-        WHERE employee.WebUserId = mkt.PRB_WebUser.WebUserId
-          AND employee.OwnerAdminUserId <> @CurrentUserId
-          AND employee.WebUserId <> @CurrentUserId
-      )` : ""}
-      ORDER BY DisplayName, WebUserId
+      SELECT webUser.WebUserId AS UserId, webUser.DisplayName AS UserName, webUser.AdminFlg,
+             ${employeesReady ? "employee.EmployeeId" : "CAST(NULL AS bigint) AS EmployeeId"},
+             ${employeesReady ? "employee.OwnerAdminUserId" : "CAST(NULL AS bigint) AS OwnerAdminUserId"}
+      FROM mkt.PRB_WebUser AS webUser
+      ${employeesReady ? "LEFT JOIN mkt.Employee AS employee ON employee.WebUserId=webUser.WebUserId AND employee.ArchivedFlg='N'" : ""}
+      WHERE webUser.ActiveFlg = 'Y'
+        AND (webUser.AdminFlg = 'Y' OR webUser.MarketingFlg = 'Y' OR webUser.WebUserId = @CurrentUserId)
+        ${employeesReady ? "AND (employee.EmployeeId IS NULL OR employee.OwnerAdminUserId=@CurrentUserId OR employee.WebUserId=@CurrentUserId OR webUser.AdminFlg='Y')" : ""}
+      ORDER BY webUser.DisplayName, webUser.WebUserId
     ` : `
       SELECT [pkUserId] AS [UserId], [UserName], [AdminFlg]
       FROM [dbo].[mUser]
@@ -203,12 +203,34 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
     return {
       UserId: numberValue(row, "UserId"),
       UserName: stringValue(row, "UserName"),
+      EmployeeId: nullableNumber(row, "EmployeeId"),
+      OwnerAdminUserId: nullableNumber(row, "OwnerAdminUserId"),
       Role: isAdmin ? "Admin" : "Marketing Executive",
     };
   });
   if (user.AdminFlg !== "Y") {
-    users = users.filter((candidate) => candidate.UserId === user.UserId);
+    users = users.filter((candidate) => candidate.Role === "Admin" || candidate.UserId === user.UserId);
   }
+  const currentUserIsEmployee = users.some(candidate =>
+    candidate.UserId === user.UserId && candidate.EmployeeId != null
+  );
+  const assignmentRows = projectAssignmentsReady && user.AdminFlg !== "Y"
+    ? await pool.request().input("UserId", sql.BigInt, user.UserId).query<SqlRow>(`
+        SELECT assignment.fkProjId AS ProjId, project.fkCustId AS CustId
+        FROM mkt.PRB_ProjectEmployee AS assignment
+        INNER JOIN dbo.mProject AS project ON project.pkProjId=assignment.fkProjId
+        INNER JOIN mkt.Employee AS employee
+          ON employee.WebUserId=assignment.fkEmployeeWebUserId AND employee.ArchivedFlg='N'
+        INNER JOIN mkt.PRB_WebUser AS webUser
+          ON webUser.WebUserId=employee.WebUserId AND webUser.ActiveFlg='Y'
+        WHERE assignment.fkEmployeeWebUserId=@UserId
+      `)
+    : { recordset: [] as SqlRow[] };
+  const assignedProjectIds = new Set(assignmentRows.recordset.map(row => numberValue(row, "ProjId")));
+  const assignedEmployeeByProject = new Map(
+    assignmentRows.recordset.map(row => [numberValue(row, "ProjId"), user.UserId]),
+  );
+  const assignedClientIds = new Set(assignmentRows.recordset.map(row => numberValue(row, "CustId")));
 
   const lookupCollections: PrismBootstrap["lookups"] = {
     ContType: [],
@@ -330,28 +352,40 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
     if (clientScope === "own") {
       const ownClientIds = new Set(
         customers
-          .filter((customer) => customer.fkUserIDO === user.UserId)
+          .filter((customer) => customer.fkUserIDO === user.UserId || assignedClientIds.has(customer.CustId))
           .map((customer) => customer.CustId),
       );
       customers = customers.filter((customer) => ownClientIds.has(customer.CustId));
-      contacts = contacts.filter((contact) => contact.fkUserIDO === user.UserId);
+      contacts = contacts.filter((contact) => ownClientIds.has(contact.fkCustId) || contact.fkUserIDO === user.UserId);
     }
   }
 
   if (projectScope) {
     const [projectRows, estimateRows, roleRows, socialRows] = await Promise.all([
-      pool.request().query<SqlRow>(`
+      pool.request().input("CurrentUserId", sql.BigInt, user.UserId).query<SqlRow>(`
         SELECT p.[pkProjId] AS [ProjId], p.[fkCustId], p.[fkContId],
                p.[ProjName], p.[ProjAlias], p.[ProjType], p.[DealHrs], p.[DealMin],
                p.[Notes], p.[Active], p.[fkUserIDO], p.[fkUserID],
                p.[CreateDate], p.[ModifiedDate], ps.[ProjStatusCode] AS [DesktopStatus],
                pm.[FullProjName], pm.[MktStatus], pm.[fkEnquiryId],
                pm.[fkInChargeUserId], pm.[PackageFlg], pm.[DiscountGiven],
+               ${projectAssignmentsReady ? `CASE
+                 WHEN (webUser.AdminFlg='Y' AND projectEmployee.fkAssignedByAdminUserId=@CurrentUserId)
+                   OR (webUser.AdminFlg<>'Y' AND projectEmployee.fkEmployeeWebUserId=@CurrentUserId)
+                 THEN projectEmployee.fkEmployeeWebUserId ELSE NULL END` : "CAST(NULL AS bigint)"} AS [fkProjectInChargeUserId],
+               ${projectAssignmentsReady ? `CASE
+                 WHEN projectEmployee.fkProjId IS NOT NULL
+                   AND NOT ((webUser.AdminFlg='Y' AND projectEmployee.fkAssignedByAdminUserId=@CurrentUserId)
+                     OR (webUser.AdminFlg<>'Y' AND projectEmployee.fkEmployeeWebUserId=@CurrentUserId))
+                 THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END` : "CAST(0 AS bit)"} AS [projectEmployeeAssignmentRestricted],
                pm.[DiscountToAdjust], pm.[DiscountAdjusted], pm.[Credits],
                sm.[AllowJobEntry], sm.[AllowChallan]
         FROM [dbo].[mProject] AS p
         LEFT JOIN [dbo].[mProjectStatus] AS ps ON ps.[pkProjStatusId] = p.[fkProjStatusId]
         LEFT JOIN [mkt].[PRB_ProjectMkt] AS pm ON pm.[fkProjId] = p.[pkProjId]
+        ${projectAssignmentsReady ? `LEFT JOIN [mkt].[PRB_ProjectEmployee] AS projectEmployee
+          ON projectEmployee.[fkProjId]=p.[pkProjId]` : ""}
+        ${projectAssignmentsReady ? "LEFT JOIN [mkt].[PRB_WebUser] AS webUser ON webUser.WebUserId=@CurrentUserId" : ""}
         LEFT JOIN [mkt].[PRB_StatusMap] AS sm
           ON sm.[ClientCode] = N'DEFAULT' AND sm.[MktStatus] = pm.[MktStatus]
         ORDER BY p.[ProjName], p.[pkProjId]
@@ -453,6 +487,8 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
         FullProjName: stringValue(row, "FullProjName", stringValue(row, "ProjName")),
         MktStatus: mktStatus,
         fkInChargeUserId: numberValue(row, "fkInChargeUserId", numberValue(row, "fkUserID")),
+        fkProjectInChargeUserId: nullableNumber(row, "fkProjectInChargeUserId"),
+        projectEmployeeAssignmentRestricted: ynValue(row, "projectEmployeeAssignmentRestricted") === "Y" || row.projectEmployeeAssignmentRestricted === true || numberValue(row, "projectEmployeeAssignmentRestricted") === 1,
         fkEnquiryId: nullableNumber(row, "fkEnquiryId"),
         PackageFlg: ynValue(row, "PackageFlg"),
         DiscountGiven: numberValue(row, "DiscountGiven"),
@@ -472,7 +508,14 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
     });
     if (projectScope === "own") {
       projects = projects.filter(
-        (project) => project.fkUserIDO === user.UserId,
+        (project) => currentUserIsEmployee
+          ? canEmployeeAccessAssignedProject(user.UserId, assignedEmployeeByProject.get(project.ProjId) ?? null)
+          : canAccessProject(
+              user.UserId,
+              false,
+              project.fkUserIDO,
+              assignedProjectIds.has(project.ProjId) ? user.UserId : null,
+            ),
       );
     }
   }
@@ -713,5 +756,6 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
     quotes,
     lookups: lookupCollections,
     seq,
+    employeeAssignmentsReady: projectAssignmentsReady,
   };
 }

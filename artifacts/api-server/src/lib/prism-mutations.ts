@@ -20,6 +20,7 @@ import { webUserManagementInstalled } from "./prism-web-users";
 import { assertWebClientStorageInstalled } from "./prism-web-clients";
 import { applyArchiveOperation } from "./prism-archive";
 import { assertProjectLock } from "./prism-project-lock";
+import { canManageProjectEmployeeAssignment, projectEmployeeAssignmentsInstalled } from "./prism-employees";
 
 type SqlRow = Record<string, unknown>;
 
@@ -700,9 +701,10 @@ async function saveClient(
 
 async function saveProject(
   transaction: Transaction,
-  actorId: number,
+  user: AuthUser,
   input: ProjectInput,
 ): Promise<number> {
+  const actorId = user.UserId;
   const isNew = input.ProjId <= 0;
   if (isNew && !["Discussion", "Project Approved"].includes(input.MktStatus)) {
     throw new ApiError(409, "Confirm the project before starting work or booking.");
@@ -773,6 +775,76 @@ async function saveProject(
   `)).recordset;
 
   const locked = oldProject ? assertProjectLock(input, oldProject, oldEstimates, oldRoles) : false;
+  const assignmentRecord = !isNew && await projectEmployeeAssignmentsInstalled()
+    ? (await transaction.request().input("ProjId", sql.BigInt, projectId)
+        .query<{ EmployeeWebUserId: number; AssignedByAdminUserId: number }>(`
+          SELECT fkEmployeeWebUserId AS EmployeeWebUserId,
+                 fkAssignedByAdminUserId AS AssignedByAdminUserId
+          FROM mkt.PRB_ProjectEmployee WITH (UPDLOCK, HOLDLOCK)
+          WHERE fkProjId=@ProjId
+        `)).recordset[0]
+    : undefined;
+  const currentAssignment = assignmentRecord?.EmployeeWebUserId ?? null;
+  const assignmentRestricted = assignmentRecord != null && !canManageProjectEmployeeAssignment(
+    actorId,
+    user.AdminFlg === "Y",
+    Number(assignmentRecord.AssignedByAdminUserId),
+    Number(currentAssignment),
+  );
+  if (assignmentRestricted && input.fkProjectInChargeUserId !== null &&
+      Number(input.fkProjectInChargeUserId) !== Number(currentAssignment)) {
+    throw new ApiError(403, "Only the administrator who assigned this employee can change the assignment.");
+  }
+  const requestedAssignment = assignmentRestricted ? currentAssignment : input.fkProjectInChargeUserId;
+  const assignmentChanged = Number(requestedAssignment ?? 0) !== Number(currentAssignment ?? 0);
+  if (locked && assignmentChanged) {
+    throw new ApiError(409, "Project assignments are locked after confirmation.");
+  }
+  const userManagementReady = await webUserManagementInstalled();
+  const adminRequest = transaction.request()
+    .input("StudioUserId", sql.BigInt, input.fkInChargeUserId);
+  const adminResult = userManagementReady
+    ? await adminRequest.query<{ valid: number }>(`
+        SELECT TOP (1) 1 AS valid
+        FROM mkt.PRB_WebUser
+        WHERE WebUserId=@StudioUserId AND AdminFlg='Y' AND ActiveFlg='Y'
+      `)
+    : await adminRequest.query<{ valid: number }>(`
+        SELECT TOP (1) 1 AS valid
+        FROM dbo.mUser
+        WHERE pkUserId=@StudioUserId AND AdminFlg='Y' AND Active='Y'
+      `);
+  const existingStudioId = oldProject ? Number(oldProject.fkInChargeUserId ?? 0) : 0;
+  if (adminResult.recordset.length === 0 &&
+      (!locked || existingStudioId !== input.fkInChargeUserId)) {
+    throw new ApiError(400, "Studio In Charge must be an active administrator.");
+  }
+  const assignmentMigrationReady = await projectEmployeeAssignmentsInstalled();
+  if (!assignmentMigrationReady && input.fkProjectInChargeUserId !== null) {
+    throw new ApiError(503, "Run migration 007 before assigning a project employee.");
+  }
+  if (user.AdminFlg !== "Y" && assignmentChanged) {
+    throw new ApiError(403, "Only an administrator can change the Project In-charge assignment.");
+  }
+  if (assignmentChanged && requestedAssignment !== null) {
+    if (user.AdminFlg !== "Y") {
+      throw new ApiError(403, "Only an administrator can assign a project employee.");
+    }
+    const employeeResult = await transaction.request()
+      .input("EmployeeUserId", sql.BigInt, requestedAssignment)
+      .input("OwnerAdminUserId", sql.BigInt, actorId)
+      .query<{ valid: number }>(`
+        SELECT TOP (1) 1 AS valid
+        FROM mkt.Employee AS employee
+        INNER JOIN mkt.PRB_WebUser AS webUser ON webUser.WebUserId=employee.WebUserId
+        WHERE employee.WebUserId=@EmployeeUserId
+          AND employee.OwnerAdminUserId=@OwnerAdminUserId
+          AND employee.ArchivedFlg='N' AND webUser.ActiveFlg='Y' AND webUser.AdminFlg<>'Y'
+      `);
+    if (employeeResult.recordset.length === 0) {
+      throw new ApiError(400, "Select an active employee profile that you created.");
+    }
+  }
   if (!locked) {
     await addLookup(transaction, actorId, "ProjType", input.ProjType);
     for (const estimate of input.Estimates) {
@@ -825,6 +897,49 @@ async function saveProject(
           [fkUserID] = @UserId, [ModifiedDate] = @Now, [fkProjStatusId] = @StatusId
       WHERE [pkProjId] = @ProjId
     `);
+  }
+
+  if (assignmentMigrationReady && assignmentChanged) {
+    if (requestedAssignment === null) {
+      await transaction.request().input("ProjId", sql.BigInt, projectId)
+        .query("DELETE FROM mkt.PRB_ProjectEmployee WHERE fkProjId=@ProjId");
+    } else if (currentAssignment === null) {
+      await transaction.request()
+        .input("ProjId", sql.BigInt, projectId)
+        .input("EmployeeUserId", sql.BigInt, requestedAssignment)
+        .input("AdminUserId", sql.BigInt, actorId)
+        .input("Now", sql.DateTime2(3), now)
+        .query(`
+          INSERT INTO mkt.PRB_ProjectEmployee
+            (fkProjId, fkEmployeeWebUserId, fkAssignedByAdminUserId, CreatedAt, ModifiedAt)
+          VALUES (@ProjId, @EmployeeUserId, @AdminUserId, @Now, @Now)
+        `);
+    } else {
+      await transaction.request()
+        .input("ProjId", sql.BigInt, projectId)
+        .input("EmployeeUserId", sql.BigInt, requestedAssignment)
+        .input("AdminUserId", sql.BigInt, actorId)
+        .input("Now", sql.DateTime2(3), now)
+        .query(`
+          UPDATE mkt.PRB_ProjectEmployee
+          SET fkEmployeeWebUserId=@EmployeeUserId, fkAssignedByAdminUserId=@AdminUserId,
+              ModifiedAt=@Now
+          WHERE fkProjId=@ProjId
+        `);
+    }
+    await insertPrbAudit(transaction, {
+      userId: actorId,
+      tableName: "mkt.PRB_ProjectEmployee",
+      recordId: String(projectId),
+      action: requestedAssignment === null ? "DELETE" : currentAssignment === null ? "INSERT" : "UPDATE",
+      entityType: "projects",
+      recordLabel: input.ProjName,
+      summary: requestedAssignment === null
+        ? `Removed employee assignment from ${input.ProjName}`
+        : `Changed employee assignment for ${input.ProjName}`,
+      oldValue: currentAssignment === null ? null : JSON.stringify({ assigned: true }),
+      newValue: requestedAssignment === null ? null : JSON.stringify({ assigned: true }),
+    });
   }
 
   const extensionExists = await transaction
@@ -1813,7 +1928,7 @@ export async function executePrismCommand(
         );
       case "saveProject":
         if (command.project.ProjId > 0) await assertNotArchived(transaction, "project", command.project.ProjId);
-        return saveProject(transaction, user.UserId, command.project);
+        return saveProject(transaction, user, command.project);
       case "saveEnquiry":
         if (command.enquiry.EnquiryId > 0) await assertNotArchived(transaction, "enquiry", command.enquiry.EnquiryId);
         return saveEnquiry(

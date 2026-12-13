@@ -35,6 +35,8 @@ export interface ProjectInput {
   MktStatus: ProjectInputMktStatus;
   fkInChargeUserId: number;
   /** @nullable */
+  fkProjectInChargeUserId: number | null;
+  /** @nullable */
   fkEnquiryId: number | null;
   PackageFlg: ProjectInputPackageFlg;
   DiscountGiven: number;

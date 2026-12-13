@@ -10,5 +10,9 @@ import type { MktUserRole } from './mktUserRole';
 export interface MktUser {
   UserId: number;
   UserName: string;
+  /** @nullable */
+  EmployeeId?: number | null;
+  /** @nullable */
+  OwnerAdminUserId?: number | null;
   Role: MktUserRole;
 }

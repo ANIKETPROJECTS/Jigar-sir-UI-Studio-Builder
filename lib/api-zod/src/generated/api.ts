@@ -121,6 +121,8 @@ export const GetPrismBootstrapResponse = zod.object({
   "users": zod.array(zod.object({
   "UserId": zod.int(),
   "UserName": zod.string(),
+  "EmployeeId": zod.int().nullish(),
+  "OwnerAdminUserId": zod.int().nullish(),
   "Role": zod.enum(['Marketing Executive', 'Marketing Head', 'Admin'])
 })),
   "customers": zod.array(zod.object({
@@ -184,6 +186,8 @@ export const GetPrismBootstrapResponse = zod.object({
   "FullProjName": zod.string(),
   "MktStatus": zod.enum(['Discussion', 'Project Approved', 'Work In Progress', 'Work Done', 'Closed']),
   "fkInChargeUserId": zod.int(),
+  "fkProjectInChargeUserId": zod.int().nullable(),
+  "projectEmployeeAssignmentRestricted": zod.boolean(),
   "fkEnquiryId": zod.int().nullable(),
   "PackageFlg": zod.enum(['Y', 'N']),
   "DiscountGiven": zod.number(),
@@ -313,7 +317,8 @@ export const GetPrismBootstrapResponse = zod.object({
   "seq": zod.object({
   "enq": zod.int(),
   "quote": zod.int()
-})
+}),
+  "employeeAssignmentsReady": zod.boolean()
 })
 
 
@@ -431,6 +436,7 @@ export const ExecutePrismCommandBody = zod.union([zod.object({
   "FullProjName": zod.string().max(executePrismCommandBodyTwoProjectFullProjNameMax),
   "MktStatus": zod.enum(['Discussion', 'Project Approved', 'Work In Progress', 'Work Done', 'Closed']),
   "fkInChargeUserId": zod.int(),
+  "fkProjectInChargeUserId": zod.int().nullable(),
   "fkEnquiryId": zod.int().nullable(),
   "PackageFlg": zod.enum(['Y', 'N']),
   "DiscountGiven": zod.number(),
@@ -579,6 +585,8 @@ export const ExecutePrismCommandResponse = zod.object({
   "users": zod.array(zod.object({
   "UserId": zod.int(),
   "UserName": zod.string(),
+  "EmployeeId": zod.int().nullish(),
+  "OwnerAdminUserId": zod.int().nullish(),
   "Role": zod.enum(['Marketing Executive', 'Marketing Head', 'Admin'])
 })),
   "customers": zod.array(zod.object({
@@ -642,6 +650,8 @@ export const ExecutePrismCommandResponse = zod.object({
   "FullProjName": zod.string(),
   "MktStatus": zod.enum(['Discussion', 'Project Approved', 'Work In Progress', 'Work Done', 'Closed']),
   "fkInChargeUserId": zod.int(),
+  "fkProjectInChargeUserId": zod.int().nullable(),
+  "projectEmployeeAssignmentRestricted": zod.boolean(),
   "fkEnquiryId": zod.int().nullable(),
   "PackageFlg": zod.enum(['Y', 'N']),
   "DiscountGiven": zod.number(),
@@ -771,7 +781,8 @@ export const ExecutePrismCommandResponse = zod.object({
   "seq": zod.object({
   "enq": zod.int(),
   "quote": zod.int()
-})
+}),
+  "employeeAssignmentsReady": zod.boolean()
 })
 })
 
