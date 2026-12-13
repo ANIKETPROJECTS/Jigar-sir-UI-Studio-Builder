@@ -819,6 +819,12 @@ async function saveProject(
     throw new ApiError(404, "The requested project no longer exists.");
   }
   const oldProject = current.recordset[0];
+  if (
+    oldProject?.["fkEnquiryId"] != null
+    && Number(oldProject["fkEnquiryId"]) !== input.fkEnquiryId
+  ) {
+    throw new ApiError(409, "A linked enquiry cannot be changed for this project.");
+  }
   if (converting && !isNew && !preExisting) {
     throw new ApiError(409, "This project already exists in desktop Prism and cannot be converted again.");
   }

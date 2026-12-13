@@ -114,6 +114,12 @@ export default function ProjectForm() {
   const balance = (Number(p.DiscountToAdjust) || 0) - (Number(p.DiscountAdjusted) || 0);
   const nid = () => Date.now() + Math.floor(Math.random() * 1000);
   const enquiry = db.enquiries.find((e) => e.EnquiryId === p.fkEnquiryId);
+  const selectableEnquiries = db.enquiries.filter((item) =>
+    item.fkCustId === p.fkCustId
+    && item.Stage !== 'Won'
+    && (item.fkProjId === null || item.fkProjId === p.ProjId)
+    && !db.projects.some((project) => project.ProjId !== p.ProjId && project.fkEnquiryId === item.EnquiryId),
+  );
   const tabIdx = TABS.indexOf(tab);
 
   if (!isNew && !existing) return <EmptyState icon={<Info className="h-5 w-5" />} title="Project not found" action={<Button onClick={() => navigate('/projects')}>Back to Projects</Button>} />;
@@ -253,27 +259,28 @@ export default function ProjectForm() {
                     </div>
                     <div className="space-y-1.5">
                       <FieldLabel>Linked Enquiry <span className="ml-1 font-mono text-[10px] font-normal text-muted-foreground">fkEnquiryId</span></FieldLabel>
-                      {!locked ? (
+                      {p.fkEnquiryId != null ? (
+                        <div className={cn(inputCls, 'flex items-center gap-2 bg-muted/40')}>
+                          {enquiry ? (
+                            <Link href={`/?enq=${enquiry.EnquiryId}`} className="flex items-center gap-1.5 font-semibold text-primary hover:underline" data-testid="link-linked-enquiry">
+                              <MessagesSquare className="h-3.5 w-3.5" /> {enquiry.EnqNo} — {enquiry.Requirement}
+                            </Link>
+                          ) : (
+                            <span className="text-muted-foreground">Linked enquiry unavailable</span>
+                          )}
+                        </div>
+                      ) : !locked ? (
                         <>
-                          <NativeSelect value={p.fkEnquiryId ?? ''} onChange={(v) => set('fkEnquiryId', v ? Number(v) : null)}>
+                          <NativeSelect value="" onChange={(v) => set('fkEnquiryId', v ? Number(v) : null)}>
                             <option value="">Not linked</option>
-                            {p.fkEnquiryId != null && !db.enquiries.some((item) => item.EnquiryId === p.fkEnquiryId && item.fkCustId === p.fkCustId && item.Stage !== 'Won') && (
-                              <option value={p.fkEnquiryId} disabled>Linked enquiry unavailable</option>
-                            )}
-                            {db.enquiries.filter((item) => item.fkCustId === p.fkCustId && item.Stage !== 'Won').map((item) =>
+                            {selectableEnquiries.map((item) =>
                               <option key={item.EnquiryId} value={item.EnquiryId}>{item.EnqNo} — {item.Requirement}</option>
                             )}
                           </NativeSelect>
                           <p className="text-xs text-muted-foreground">Link the customer’s enquiry to carry this pre-project into conversion.</p>
                         </>
                       ) : <div className={cn(inputCls, 'flex items-center gap-2 bg-muted/40')}>
-                        {enquiry ? (
-                          <Link href={`/?enq=${enquiry.EnquiryId}`} className="flex items-center gap-1.5 font-semibold text-primary hover:underline" data-testid="link-linked-enquiry">
-                            <MessagesSquare className="h-3.5 w-3.5" /> {enquiry.EnqNo}
-                          </Link>
-                        ) : (
-                          <span className="text-muted-foreground">Not linked</span>
-                        )}
+                        <span className="text-muted-foreground">Not linked</span>
                       </div>}
                     </div>
                     <div className="space-y-1.5 md:col-span-2">
