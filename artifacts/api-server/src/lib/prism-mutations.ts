@@ -2054,13 +2054,17 @@ async function saveQuote(
       .request()
       .input("EnquiryId", sql.BigInt, input.fkEnquiryId)
       .input("Prefix", sql.NVarChar(40), prefix)
-      .query<{ NextSequence: number }>(`
-        SELECT COALESCE(MAX(TRY_CONVERT(int, SUBSTRING([QuoteNo], LEN(@Prefix) + 1, 40))), 0) + 1 AS [NextSequence]
-        FROM [mkt].[PRB_QuoteMain] WITH (UPDLOCK, HOLDLOCK)
+      .query<{ QuoteNo: string }>(`
+        SELECT [QuoteNo]
+        FROM [mkt].[PRB_QuoteMain]
         WHERE [fkEnquiryId] = @EnquiryId
           AND LEFT([QuoteNo], LEN(@Prefix)) = @Prefix
       `);
-    const nextSequence = Number(sequenceResult.recordset[0]?.NextSequence ?? 1);
+    const nextSequence = sequenceResult.recordset.reduce((max, row) => {
+      const suffix = row.QuoteNo.slice(prefix.length);
+      const parsed = /^\d+$/.test(suffix) ? Number(suffix) : 0;
+      return Number.isSafeInteger(parsed) ? Math.max(max, parsed) : max;
+    }, 0) + 1;
     quoteNo = `${prefix}${String(nextSequence).padStart(4, "0")}`;
   }
   const versionResult = await transaction
