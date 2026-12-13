@@ -35,13 +35,30 @@ export default function ClientForm() {
   const canEditContact = canPerformAction('contacts', 'edit') && canPerformAction('clients', isNew ? 'create' : 'edit') && !blockedByArchive;
 
   useEffect(() => {
-    if (!isNew && new URLSearchParams(window.location.search).get('addContact') === '1' && canCreateContact) {
+    if (isNew) return;
+    const url = new URL(window.location.href);
+    const requestedContactId = url.searchParams.get('editContact');
+    if (requestedContactId) {
+      const idx = contacts.findIndex((contact) => String(contact.ContId) === requestedContactId);
+      if (canEditContact && idx >= 0) {
+        setSheet({ open: true, c: contacts[idx] ?? null, idx });
+      } else {
+        toast({
+          title: 'Contact could not be opened',
+          description: idx < 0 ? 'That contact is not linked to this client.' : 'You do not have access to edit this contact.',
+          variant: 'destructive',
+        });
+      }
+      url.searchParams.delete('editContact');
+      window.history.replaceState({}, '', url);
+      return;
+    }
+    if (url.searchParams.get('addContact') === '1' && canCreateContact) {
       setSheet({ open: true, c: null, idx: -1 });
-      const url = new URL(window.location.href);
       url.searchParams.delete('addContact');
       window.history.replaceState({}, '', url);
     }
-  }, [isNew, id, canCreateContact]);
+  }, [isNew, id, canCreateContact, canEditContact, contacts]);
 
   const dirty = JSON.stringify({ f, contacts }) !== initial.current;
   useEffect(() => {

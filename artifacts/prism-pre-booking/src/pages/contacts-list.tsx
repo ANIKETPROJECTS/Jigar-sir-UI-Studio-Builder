@@ -19,8 +19,15 @@ export default function ContactsList() {
   const [filter, setFilter] = useState<StatusFilter>('Active');
   const [addOpen, setAddOpen] = useState(false);
   const [clientId, setClientId] = useState('');
+  const [existingContactId, setExistingContactId] = useState('');
   const canCreate = canPerformAction('contacts', 'create') && canPerformAction('clients', 'edit');
   const canEdit = canPerformAction('contacts', 'edit') && canPerformAction('clients', 'edit');
+  const availableClientContacts = useMemo(() => db.contacts.filter((contact) =>
+    clientId &&
+    contact.fkCustId === Number(clientId) &&
+    !isArchivedRecord('contact', contact.ContId),
+  ), [clientId, db.contacts]);
+  const canContinue = existingContactId ? canEdit : canCreate;
 
   const rows = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -52,8 +59,8 @@ export default function ContactsList() {
             <h1 className="text-2xl font-extrabold tracking-tight">Contacts</h1>
             <p className="mt-1 text-sm text-muted-foreground">Contacts belong to a client. Open a client record to add or update its contacts.</p>
           </div>
-          {canCreate && <Button className="gap-1.5" onClick={() => { setClientId(''); setAddOpen(true); }} data-testid="button-new-contact">
-            <Plus className="h-4 w-4" /> Add Contact
+          {(canCreate || canEdit) && <Button className="gap-1.5" onClick={() => { setClientId(''); setExistingContactId(''); setAddOpen(true); }} data-testid="button-new-contact">
+            <Plus className="h-4 w-4" /> {canCreate ? 'Add Contact' : 'Edit Contact'}
           </Button>}
         </div>
 
@@ -136,16 +143,47 @@ export default function ContactsList() {
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Add a contact to a client</DialogTitle>
-            <DialogDescription>Contacts belong to a client. Choose the client, then add the new contact in its contact form.</DialogDescription>
+            <DialogTitle>Choose a client contact</DialogTitle>
+            <DialogDescription>Select a client, then add a new contact or open one already linked to that client for editing.</DialogDescription>
           </DialogHeader>
-          <NativeSelect value={clientId} onChange={setClientId} testid="select-contact-client">
+          <NativeSelect value={clientId} onChange={(value) => { setClientId(value); setExistingContactId(''); }} testid="select-contact-client">
             <option value="">Choose a client</option>
             {db.customers.filter((client) => client.Active === 'Y').map((client) => <option key={client.CustId} value={client.CustId}>{client.CustName}</option>)}
           </NativeSelect>
+          {canEdit && (
+            <NativeSelect
+              value={existingContactId}
+              onChange={setExistingContactId}
+              disabled={!clientId || availableClientContacts.length === 0}
+              testid="select-existing-client-contact"
+            >
+              <option value="">Add a new contact</option>
+              {availableClientContacts.map((contact) => (
+                <option key={contact.ContId} value={contact.ContId}>
+                  {contact.ContPerson} · {contact.ContType || 'Contact'}{contact.Active === 'N' ? ' · Inactive' : ''}
+                </option>
+              ))}
+            </NativeSelect>
+          )}
+          {!canCreate && !availableClientContacts.length && clientId && (
+            <p className="text-xs text-muted-foreground">This client has no editable contacts, and your access does not allow creating one.</p>
+          )}
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => setAddOpen(false)}>Cancel</Button>
-            <Button type="button" disabled={!clientId} onClick={() => { setAddOpen(false); navigate(`/clients/${clientId}?addContact=1`); }}>Continue</Button>
+            <Button
+              type="button"
+              disabled={!clientId || !canContinue}
+              onClick={() => {
+                const contactQuery = existingContactId
+                  ? `editContact=${encodeURIComponent(existingContactId)}`
+                  : 'addContact=1';
+                setAddOpen(false);
+                navigate(`/clients/${clientId}?${contactQuery}`);
+              }}
+              data-testid="button-continue-contact"
+            >
+              {existingContactId ? 'Edit selected contact' : 'Continue'}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

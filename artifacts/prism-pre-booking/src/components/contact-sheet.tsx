@@ -34,7 +34,11 @@ export function ContactSheet({ open, onOpenChange, initial, onOk }: { open: bool
       <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-lg">
         <SheetHeader className="border-b px-6 py-4">
           <SheetTitle>{initial?.ContPerson ? 'Edit Contact' : 'Add Contact'}</SheetTitle>
-          <SheetDescription>mContact – linked via mCustomer_Contact</SheetDescription>
+          <SheetDescription>
+            {initial?.ContPerson
+              ? 'Changes are applied here. Save the client record to keep them.'
+              : 'Add the contact details here, then save the client record.'}
+          </SheetDescription>
         </SheetHeader>
         <form
           id="contact-form"
@@ -67,7 +71,7 @@ export function ContactSheet({ open, onOpenChange, initial, onOk }: { open: bool
             Cancel
           </Button>
           <Button type="submit" form="contact-form" data-testid="button-contact-ok">
-            OK
+            Apply
           </Button>
         </SheetFooter>
       </SheetContent>

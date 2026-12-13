@@ -141,9 +141,9 @@ export function EditableList({ id, options }: { id: string; options: string[] })
   );
 }
 
-export function NativeSelect({ value, onChange, children, testid, className }: { value: string | number; onChange: (v: string) => void; children: ReactNode; testid?: string; className?: string }) {
+export function NativeSelect({ value, onChange, children, testid, className, disabled }: { value: string | number; onChange: (v: string) => void; children: ReactNode; testid?: string; className?: string; disabled?: boolean }) {
   return (
-    <select data-testid={testid} value={value} onChange={(e) => onChange(e.target.value)} className={cn(inputCls, 'appearance-auto pr-2', className)}>
+    <select data-testid={testid} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} className={cn(inputCls, 'appearance-auto pr-2', className)}>
       {children}
     </select>
   );
