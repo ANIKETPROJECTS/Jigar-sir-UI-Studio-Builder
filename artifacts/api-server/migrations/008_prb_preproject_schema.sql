@@ -1,6 +1,9 @@
 USE [Prism];
 GO
 
+RAISERROR ('Migration 008 is a draft and must not be run yet.', 16, 1);
+RETURN;
+
 /*
   DRAFT — DO NOT RUN: the application and data migration are not complete.
   Intended storage for web pre-projects. This script only adds new mkt objects;

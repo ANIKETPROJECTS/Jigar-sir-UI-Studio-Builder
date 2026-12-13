@@ -580,6 +580,7 @@ components:
         lookups: { $ref: "#/components/schemas/LookupCollections" }
         seq: { $ref: "#/components/schemas/SequenceState" }
         employeeAssignmentsReady: { type: boolean }
+        preProjectStorageReady: { type: boolean }
     PrismActivityEntry:
       type: object
       required: [LogId, LogDate, UserId, UserName, TableName, RecordId, Action, EntityType, RecordLabel, Summary, OldValue, NewValue]
@@ -687,6 +688,8 @@ components:
         fkInChargeUserId: { type: integer }
         fkProjectInChargeUserId: { type: ["integer", "null"] }
         fkEnquiryId: { type: ["integer", "null"] }
+        convertFromEnquiry: { type: boolean }
+        conversionQuoteId: { type: ["integer", "null"] }
         PackageFlg: { type: string, enum: [Y, N] }
         DiscountGiven: { type: number }
         DiscountToAdjust: { type: number }

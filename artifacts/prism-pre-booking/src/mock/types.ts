@@ -276,4 +276,5 @@ export interface Db {
   };
   seq: { enq: number; quote: number };
   employeeAssignmentsReady: boolean;
+  preProjectStorageReady?: boolean;
 }

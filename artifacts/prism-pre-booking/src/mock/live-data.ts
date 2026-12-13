@@ -252,7 +252,7 @@ export interface DataService {
   getContacts(customerId: number): Contact[];
   saveContact(contact: Contact): Promise<Contact>;
   getProjects(): Project[];
-  saveProject(project: Project): Promise<Project>;
+  saveProject(project: Project, conversion?: { quoteId: number | null }): Promise<Project>;
   getEnquiries(): Enquiry[];
   saveEnquiry(enquiry: Enquiry): Promise<Enquiry>;
   getTimeline(enquiryId: number): EnquiryInteraction[];
@@ -316,7 +316,10 @@ export const service: DataService = {
     return saved;
   },
   getProjects: () => db.projects,
-  async saveProject(project) {
+  async saveProject(project, conversion) {
+    if ((!project.ProjId || project.MktStatus === "Discussion" || conversion) && !db.preProjectStorageReady) {
+      throw new Error("Pre-project storage is not ready. The update and database migration are still being prepared.");
+    }
     const id = await execute({
       action: "saveProject",
       project: {
@@ -335,6 +338,8 @@ export const service: DataService = {
         fkInChargeUserId: project.fkInChargeUserId,
         fkProjectInChargeUserId: project.fkProjectInChargeUserId,
         fkEnquiryId: project.fkEnquiryId,
+        convertFromEnquiry: Boolean(conversion),
+        conversionQuoteId: conversion?.quoteId ?? null,
         PackageFlg: project.PackageFlg,
         DiscountGiven: project.DiscountGiven,
         DiscountToAdjust: project.DiscountToAdjust,

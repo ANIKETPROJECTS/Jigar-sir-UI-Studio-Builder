@@ -1,5 +1,6 @@
 import sql from "mssql";
 import { canAccessProject, canEmployeeAccessAssignedProject, employeeStorageInstalled, projectEmployeeAssignmentsInstalled } from "./prism-employees";
+import { preProjectStorageInstalled } from "./prism-preprojects";
 import type {
   Contact,
   Customer,
@@ -164,6 +165,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
   const fiscalYear = `${String(fiscalStartYear).slice(-2)}-${String(fiscalStartYear + 1).slice(-2)}`;
   const employeesReady = userManagementInstalled && await employeeStorageInstalled();
   const projectAssignmentsReady = employeesReady && await projectEmployeeAssignmentsInstalled();
+  const preProjectsReady = await preProjectStorageInstalled(pool);
   const [userRows, lookupRows, counterRows] = await Promise.all([
     pool.request().input("CurrentUserId", sql.BigInt, user.UserId).query<SqlRow>(userManagementInstalled ? `
       SELECT webUser.WebUserId AS UserId, webUser.DisplayName AS UserName, webUser.AdminFlg,
@@ -224,6 +226,16 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
         INNER JOIN mkt.PRB_WebUser AS webUser
           ON webUser.WebUserId=employee.WebUserId AND webUser.ActiveFlg='Y'
         WHERE assignment.fkEmployeeWebUserId=@UserId
+        ${preProjectsReady ? `
+        UNION ALL
+        SELECT assignment.fkProjId AS ProjId, project.fkCustId AS CustId
+        FROM mkt.PRB_PreProjectEmployee AS assignment
+        INNER JOIN mkt.PRB_PreProject AS project ON project.ProjectId=assignment.fkProjId
+        INNER JOIN mkt.Employee AS employee
+          ON employee.WebUserId=assignment.fkEmployeeWebUserId AND employee.ArchivedFlg='N'
+        INNER JOIN mkt.PRB_WebUser AS webUser
+          ON webUser.WebUserId=employee.WebUserId AND webUser.ActiveFlg='Y'
+        WHERE assignment.fkEmployeeWebUserId=@UserId` : ""}
       `)
     : { recordset: [] as SqlRow[] };
   const assignedProjectIds = new Set(assignmentRows.recordset.map(row => numberValue(row, "ProjId")));
@@ -380,11 +392,24 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
                  THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END` : "CAST(0 AS bit)"} AS [projectEmployeeAssignmentRestricted],
                pm.[DiscountToAdjust], pm.[DiscountAdjusted], pm.[Credits],
                sm.[AllowJobEntry], sm.[AllowChallan]
-        FROM [dbo].[mProject] AS p
+        FROM (
+          SELECT pkProjId, fkCustId, fkContId, ProjName, ProjAlias, ProjType,
+                 DealHrs, DealMin, Notes, Active, fkUserIDO, fkUserID,
+                 CreateDate, ModifiedDate, fkProjStatusId
+          FROM dbo.mProject
+          ${preProjectsReady ? `
+          UNION ALL
+          SELECT ProjectId, fkCustId, fkContId, ProjName, ProjAlias, ProjType,
+                 DealHrs, DealMin, Notes, Active, fkUserIDO, fkUserID,
+                 CreateDate, ModifiedDate, CAST(NULL AS bigint)
+          FROM mkt.PRB_PreProject` : ""}
+        ) AS p
         LEFT JOIN [dbo].[mProjectStatus] AS ps ON ps.[pkProjStatusId] = p.[fkProjStatusId]
         LEFT JOIN [mkt].[PRB_ProjectMkt] AS pm ON pm.[fkProjId] = p.[pkProjId]
-        ${projectAssignmentsReady ? `LEFT JOIN [mkt].[PRB_ProjectEmployee] AS projectEmployee
-          ON projectEmployee.[fkProjId]=p.[pkProjId]` : ""}
+        ${projectAssignmentsReady ? `LEFT JOIN (
+          SELECT fkProjId, fkEmployeeWebUserId, fkAssignedByAdminUserId FROM mkt.PRB_ProjectEmployee
+          ${preProjectsReady ? "UNION ALL SELECT fkProjId, fkEmployeeWebUserId, fkAssignedByAdminUserId FROM mkt.PRB_PreProjectEmployee" : ""}
+        ) AS projectEmployee ON projectEmployee.[fkProjId]=p.[pkProjId]` : ""}
         ${projectAssignmentsReady ? "LEFT JOIN [mkt].[PRB_WebUser] AS webUser ON webUser.WebUserId=@CurrentUserId" : ""}
         LEFT JOIN [mkt].[PRB_StatusMap] AS sm
           ON sm.[ClientCode] = N'DEFAULT' AND sm.[MktStatus] = pm.[MktStatus]
@@ -757,5 +782,6 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
     lookups: lookupCollections,
     seq,
     employeeAssignmentsReady: projectAssignmentsReady,
+    preProjectStorageReady: preProjectsReady,
   };
 }

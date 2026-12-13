@@ -605,6 +605,7 @@ export interface PrismBootstrap {
   lookups: LookupCollections;
   seq: SequenceState;
   employeeAssignmentsReady: boolean;
+  preProjectStorageReady?: boolean;
 }
 
 export type PrismActivityEntryAction = typeof PrismActivityEntryAction[keyof typeof PrismActivityEntryAction];
@@ -875,6 +876,9 @@ export interface ProjectInput {
   fkProjectInChargeUserId: number | null;
   /** @nullable */
   fkEnquiryId: number | null;
+  convertFromEnquiry?: boolean;
+  /** @nullable */
+  conversionQuoteId?: number | null;
   PackageFlg: ProjectInputPackageFlg;
   DiscountGiven: number;
   DiscountToAdjust: number;

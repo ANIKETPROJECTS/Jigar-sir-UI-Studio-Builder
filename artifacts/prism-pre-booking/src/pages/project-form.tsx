@@ -211,6 +211,10 @@ export default function ProjectForm() {
                       {MKT_STATUSES.map((s, i) => (
                         <div key={s} className="flex items-center gap-1.5">
                           <button type="button" onClick={() => {
+                            if (!locked && i > 0) {
+                              toast({ title: 'Convert the enquiry first', description: 'Use Mark Won in the enquiry workspace to submit the desktop project details.' });
+                              return;
+                            }
                             if ((!isNew && lockIndex === 0 && i > 1) || (isNew && i > 1) || (locked && (i < lockIndex || i > lockIndex + 1))) {
                               toast({ title: 'Status locked', description: locked ? 'Confirmed projects can only move forward one status at a time.' : 'Confirm the project before starting work or booking.' });
                               return;
@@ -249,7 +253,20 @@ export default function ProjectForm() {
                     </div>
                     <div className="space-y-1.5">
                       <FieldLabel>Linked Enquiry <span className="ml-1 font-mono text-[10px] font-normal text-muted-foreground">fkEnquiryId</span></FieldLabel>
-                      <div className={cn(inputCls, 'flex items-center gap-2 bg-muted/40')}>
+                      {!locked ? (
+                        <>
+                          <NativeSelect value={p.fkEnquiryId ?? ''} onChange={(v) => set('fkEnquiryId', v ? Number(v) : null)}>
+                            <option value="">Not linked</option>
+                            {p.fkEnquiryId != null && !db.enquiries.some((item) => item.EnquiryId === p.fkEnquiryId && item.fkCustId === p.fkCustId && item.Stage !== 'Won') && (
+                              <option value={p.fkEnquiryId} disabled>Linked enquiry unavailable</option>
+                            )}
+                            {db.enquiries.filter((item) => item.fkCustId === p.fkCustId && item.Stage !== 'Won').map((item) =>
+                              <option key={item.EnquiryId} value={item.EnquiryId}>{item.EnqNo} — {item.Requirement}</option>
+                            )}
+                          </NativeSelect>
+                          <p className="text-xs text-muted-foreground">Link the customer’s enquiry to carry this pre-project into conversion.</p>
+                        </>
+                      ) : <div className={cn(inputCls, 'flex items-center gap-2 bg-muted/40')}>
                         {enquiry ? (
                           <Link href={`/?enq=${enquiry.EnquiryId}`} className="flex items-center gap-1.5 font-semibold text-primary hover:underline" data-testid="link-linked-enquiry">
                             <MessagesSquare className="h-3.5 w-3.5" /> {enquiry.EnqNo}
@@ -257,7 +274,7 @@ export default function ProjectForm() {
                         ) : (
                           <span className="text-muted-foreground">Not linked</span>
                         )}
-                      </div>
+                      </div>}
                     </div>
                     <div className="space-y-1.5 md:col-span-2">
                       <FieldLabel>Project In-charge <span className="ml-1 font-mono text-[10px] font-normal text-muted-foreground">employee assignment</span></FieldLabel>

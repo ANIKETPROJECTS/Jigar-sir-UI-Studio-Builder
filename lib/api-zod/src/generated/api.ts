@@ -318,7 +318,8 @@ export const GetPrismBootstrapResponse = zod.object({
   "enq": zod.int(),
   "quote": zod.int()
 }),
-  "employeeAssignmentsReady": zod.boolean()
+  "employeeAssignmentsReady": zod.boolean(),
+  "preProjectStorageReady": zod.boolean().optional()
 })
 
 
@@ -438,6 +439,8 @@ export const ExecutePrismCommandBody = zod.union([zod.object({
   "fkInChargeUserId": zod.int(),
   "fkProjectInChargeUserId": zod.int().nullable(),
   "fkEnquiryId": zod.int().nullable(),
+  "convertFromEnquiry": zod.boolean().optional(),
+  "conversionQuoteId": zod.int().nullish(),
   "PackageFlg": zod.enum(['Y', 'N']),
   "DiscountGiven": zod.number(),
   "DiscountToAdjust": zod.number(),
@@ -782,7 +785,8 @@ export const ExecutePrismCommandResponse = zod.object({
   "enq": zod.int(),
   "quote": zod.int()
 }),
-  "employeeAssignmentsReady": zod.boolean()
+  "employeeAssignmentsReady": zod.boolean(),
+  "preProjectStorageReady": zod.boolean().optional()
 })
 })
 

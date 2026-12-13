@@ -1,21 +1,20 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'wouter';
-import { CircleCheckBig, Plus, Trash2 } from 'lucide-react';
+import { CircleCheckBig } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { Chip, EditableList, FieldLabel, NativeSelect, TextField, YNToggle, inputCls } from '@/components/common';
-import { useDb } from '@/mock/store';
+import { EditableList, FieldLabel, NativeSelect, TextField, YNToggle, inputCls } from '@/components/common';
+import { useAuth, useDb } from '@/mock/store';
 import { LOST_REASONS, service, type Enquiry, type Project, type ProjectEstimate, type YN } from '@/mock/live-data';
 import { blankProject } from '@/lib/blank';
-import { fmtDateTime, fmtINR, fromLocalInput } from '@/lib/format';
+import { fmtDateTime, fromLocalInput } from '@/lib/format';
 import { toast } from '@/hooks/use-toast';
 import { moveStage, runDbAction, sys } from './helpers';
 
 export function WonDialog({ open, onOpenChange, enquiry }: { open: boolean; onOpenChange: (b: boolean) => void; enquiry: Enquiry }) {
   const db = useDb();
+  const { user } = useAuth();
   const [p, setP] = useState<Project>(blankProject());
-  const [scope, setScope] = useState('');
-  const [terms, setTerms] = useState('');
   const [created, setCreated] = useState<Project | null>(null);
   const [tried, setTried] = useState(false);
   const quotes = service.getQuotes(enquiry.EnquiryId).sort((a, b) => b.VersionNo - a.VersionNo);
@@ -36,25 +35,30 @@ export function WonDialog({ open, onOpenChange, enquiry }: { open: boolean; onOp
     });
     const cust = db.customers.find((c) => c.CustId === enquiry.fkCustId);
     const name = enquiry.Requirement.split(/[–,-]/)[0].trim();
+    const existing = db.projects.find((project) =>
+      project.fkEnquiryId === enquiry.EnquiryId && project.MktStatus === 'Discussion' && !project.fkProjStatusId
+    );
+    const current = db.users.find((candidate) => candidate.UserId === user?.UserId);
+    const studioId = user?.AdminFlg === 'Y' ? user.UserId : current?.OwnerAdminUserId ?? db.users.find((candidate) => candidate.Role === 'Admin')?.UserId ?? 0;
     setP({
-      ...blankProject(enquiry.fkCustId),
-      fkContId: enquiry.fkContId,
-      ProjName: name.slice(0, 30),
-      ProjAlias: (cust?.CustAlias ?? name).slice(0, 15),
-      ProjType: /teaser/i.test(enquiry.Requirement) ? 'Teaser' : /ad|tvc|advert/i.test(enquiry.Requirement) ? 'Advertise' : 'Movie',
-      FullProjName: enquiry.Requirement,
+      ...(existing ?? {
+        ...blankProject(enquiry.fkCustId, studioId),
+        fkContId: enquiry.fkContId,
+        ProjName: name.slice(0, 30),
+        ProjAlias: (cust?.CustAlias ?? name).slice(0, 15),
+        ProjType: /teaser/i.test(enquiry.Requirement) ? 'Teaser' : /ad|tvc|advert/i.test(enquiry.Requirement) ? 'Advertise' : 'Movie',
+        FullProjName: enquiry.Requirement,
+        Notes: [source?.ScopeOfWork && `Scope: ${source.ScopeOfWork}`, source?.Terms && `Terms: ${source.Terms}`].filter(Boolean).join('\n').slice(0, 500),
+        DealHrs: Math.floor(mins / 60),
+        DealMin: mins % 60,
+        PackageFlg: 'N' as const,
+        DiscountGiven: source?.DiscountAmt ?? 0,
+        DiscountToAdjust: source?.DiscountAdjustFlg === 'Y' ? source.DiscountAmt : 0,
+        Estimates: [...est.values()],
+      }),
       MktStatus: 'Project Approved',
-      DealHrs: Math.floor(mins / 60),
-      DealMin: mins % 60,
-      fkInChargeUserId: enquiry.fkOwnerUserId,
       fkEnquiryId: enquiry.EnquiryId,
-      PackageFlg: 'N',
-      DiscountGiven: source?.DiscountAmt ?? 0,
-      DiscountToAdjust: source?.DiscountAdjustFlg === 'Y' ? source.DiscountAmt : 0,
-      Estimates: [...est.values()],
     });
-    setScope(source?.ScopeOfWork ?? '');
-    setTerms(source?.Terms ?? '');
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const contacts = db.contacts.filter((c) => c.fkCustId === enquiry.fkCustId);
@@ -66,23 +70,12 @@ export function WonDialog({ open, onOpenChange, enquiry }: { open: boolean; onOp
   const create = async () => {
     setTried(true);
     if (errs.ProjName || errs.ProjAlias || errs.ProjType) return;
-    const notes = [scope && `Scope: ${scope}`, terms && `Terms: ${terms}`].filter(Boolean).join('\n').slice(0, 500);
-    const saved = await runDbAction(() => service.saveProject({ ...p, Notes: notes }), 'Project could not be created');
+    const saved = await runDbAction(() => service.saveProject(p, { quoteId: source?.QuoteId ?? null }), 'Project could not be created');
     if (!saved) return;
-    if (source && source.QuoteStatus !== 'Accepted') {
-      const accepted = await runDbAction(() => service.saveQuote({ ...source, QuoteStatus: 'Accepted' }), 'Quote status could not be updated');
-      if (!accepted) return;
-      sys(enquiry.EnquiryId, `${source.QuoteNo} V${source.VersionNo} accepted`);
-    }
-    const cur = service.getEnquiries().find((x) => x.EnquiryId === enquiry.EnquiryId) ?? enquiry;
-    const won = await moveStage(cur, 'Won', { fkProjId: saved.ProjId, NextFollowUpDate: null });
-    if (!won) return;
     sys(enquiry.EnquiryId, `Project created: ${saved.ProjName} (${saved.ProjAlias})`);
     setCreated(saved);
     toast({ title: 'Project created', description: saved.ProjName });
   };
-  const setE = (i: number, patch: Partial<ProjectEstimate>) => setP({ ...p, Estimates: p.Estimates.map((e, j) => (j === i ? { ...e, ...patch } : e)) });
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92dvh] max-w-3xl overflow-y-auto">
@@ -101,7 +94,7 @@ export function WonDialog({ open, onOpenChange, enquiry }: { open: boolean; onOp
             <DialogHeader>
               <DialogTitle>Convert to Project</DialogTitle>
               <DialogDescription>
-                Prefilled from {source ? <b>{source.QuoteNo} V{source.VersionNo} ({source.QuoteStatus}, {fmtINR(source.TotalAmt)})</b> : 'the enquiry (no quote yet)'}. Everything is editable.
+                Review the desktop project details. Submitting marks this enquiry won and creates the project in desktop Prism.
               </DialogDescription>
             </DialogHeader>
             <form className="grid grid-cols-1 gap-4 md:grid-cols-2" onSubmit={(ev) => { ev.preventDefault(); create(); }}>
@@ -117,45 +110,12 @@ export function WonDialog({ open, onOpenChange, enquiry }: { open: boolean; onOp
               <TextField label="Short Name" dbName="ProjAlias" required max={15} value={p.ProjAlias} onChange={(v) => setP({ ...p, ProjAlias: v })} error={tried || p.ProjAlias.length > 15 ? errs.ProjAlias : ''} testid="input-convert-projalias" />
               <EditableList id="dl-cv-type" options={db.lookups.ProjType} />
               <TextField label="Project Type" dbName="ProjType" max={10} list="dl-cv-type" value={p.ProjType} onChange={(v) => setP({ ...p, ProjType: v })} error={errs.ProjType} testid="input-convert-projtype" />
-              <div className="space-y-1.5"><FieldLabel>Marketing Status</FieldLabel><div className="flex h-[38px] items-center"><Chip tone="primary">Project Approved</Chip><span className="ml-2 text-xs text-muted-foreground">maps to WIP</span></div></div>
-              <div className="grid grid-cols-2 gap-3">
-                <TextField label="Deal Hours" type="number" value={p.DealHrs} onChange={(v) => setP({ ...p, DealHrs: Number(v) })} hint="Sum from quote" testid="input-convert-dealhrs" />
-                <TextField label="Deal Minutes" type="number" value={p.DealMin} onChange={(v) => setP({ ...p, DealMin: Number(v) })} testid="input-convert-dealmin" />
-              </div>
-              <div className="space-y-1.5">
-                <FieldLabel>Project In-charge</FieldLabel>
-                <NativeSelect value={p.fkInChargeUserId} onChange={(v) => setP({ ...p, fkInChargeUserId: Number(v) })}>
-                  {db.users.map((u) => <option key={u.UserId} value={u.UserId}>{u.UserName}</option>)}
-                </NativeSelect>
-              </div>
-              <TextField className="md:col-span-2" textarea label="Scope (carried to project notes)" value={scope} onChange={setScope} testid="input-convert-scope" />
-              <TextField className="md:col-span-2" textarea rows={2} label="Package terms" value={terms} onChange={setTerms} />
-              <YNToggle label="Package Deal" value={p.PackageFlg} onChange={(v: YN) => setP({ ...p, PackageFlg: v })} testid="switch-convert-package" />
-              <div className="grid grid-cols-2 gap-3">
-                <TextField label="Discount Given (₹)" type="number" value={p.DiscountGiven} onChange={(v) => setP({ ...p, DiscountGiven: Number(v) })} />
-                <TextField label="To adjust next (₹)" type="number" value={p.DiscountToAdjust} onChange={(v) => setP({ ...p, DiscountToAdjust: Number(v) })} />
-              </div>
-              <div className="md:col-span-2">
-                <div className="mb-1.5 flex items-center justify-between">
-                  <FieldLabel>Estimates & limits</FieldLabel>
-                  <Button type="button" size="sm" variant="ghost" className="h-7 gap-1 text-xs" onClick={() => setP({ ...p, Estimates: [...p.Estimates, { EstId: Date.now(), AccServiceType: 'Editing', EstHrs: 0, LimitValue: 0, AlertPct: 80 }] })}><Plus className="h-3 w-3" /> Row</Button>
-                </div>
-                <div className="space-y-1.5">
-                  {p.Estimates.map((e, i) => (
-                    <div key={e.EstId} className="grid grid-cols-[1.4fr_.8fr_1fr_.6fr_32px] gap-2">
-                      <input className={inputCls} value={e.AccServiceType} onChange={(ev) => setE(i, { AccServiceType: ev.target.value })} />
-                      <input type="number" className={`${inputCls} num`} value={e.EstHrs} onChange={(ev) => setE(i, { EstHrs: Number(ev.target.value) })} title="Est Hours" />
-                      <input type="number" className={`${inputCls} num`} value={e.LimitValue} onChange={(ev) => setE(i, { LimitValue: Number(ev.target.value) })} title="Limit Value" />
-                      <input type="number" className={`${inputCls} num`} value={e.AlertPct} onChange={(ev) => setE(i, { AlertPct: Number(ev.target.value) })} title="Alert %" />
-                      <button type="button" onClick={() => setP({ ...p, Estimates: p.Estimates.filter((_, j) => j !== i) })} className="text-muted-foreground hover:text-destructive"><Trash2 className="h-4 w-4" /></button>
-                    </div>
-                  ))}
-                  {!p.Estimates.length && <p className="text-xs text-muted-foreground">No quote lines to carry over.</p>}
-                </div>
-              </div>
+              <TextField className="md:col-span-2" textarea label="Notes" max={500} value={p.Notes} onChange={(v) => setP({ ...p, Notes: v })} />
+              <YNToggle label="Active" value={p.Active} onChange={(v: YN) => setP({ ...p, Active: v })} testid="switch-convert-active" />
+              {!db.preProjectStorageReady && <p className="md:col-span-2 text-sm text-amber-700">Conversion is unavailable until the pre-project update and database migration are ready.</p>}
               <DialogFooter className="md:col-span-2">
                 <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
-                <Button type="submit" className="bg-teal-600 hover:bg-teal-700" data-testid="button-create-project">Create Project</Button>
+                <Button type="submit" disabled={!db.preProjectStorageReady} className="bg-teal-600 hover:bg-teal-700" data-testid="button-create-project">Submit</Button>
               </DialogFooter>
             </form>
           </>

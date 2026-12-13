@@ -31,4 +31,5 @@ export interface PrismBootstrap {
   lookups: LookupCollections;
   seq: SequenceState;
   employeeAssignmentsReady: boolean;
+  preProjectStorageReady?: boolean;
 }

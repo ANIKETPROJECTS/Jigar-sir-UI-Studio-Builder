@@ -17,6 +17,7 @@ import { executePrismCommand } from "../lib/prism-mutations";
 import { loadCurrentWebUser } from "../lib/prism-web-users";
 import { webClientStorageInstalled } from "../lib/prism-web-clients";
 import { employeeStorageInstalled, projectEmployeeAssignmentsInstalled } from "../lib/prism-employees";
+import { preProjectStorageInstalled } from "../lib/prism-preprojects";
 import { actionRightsInstalled, assertActionRight } from "../lib/prism-action-rights";
 import { archiveSection } from "../lib/prism-archive";
 import {
@@ -30,6 +31,7 @@ const router: IRouter = Router();
 
 async function employeeHasProjectForClient(userId: number, customerId: number): Promise<boolean> {
   if (!(await projectEmployeeAssignmentsInstalled())) return false;
+  const preReady = await preProjectStorageInstalled(requirePrismPool());
   const result = await requirePrismPool().request()
     .input("userId", sql.BigInt, userId)
     .input("customerId", sql.BigInt, customerId)
@@ -42,12 +44,23 @@ async function employeeHasProjectForClient(userId: number, customerId: number): 
       INNER JOIN mkt.PRB_WebUser AS webUser
         ON webUser.WebUserId=employee.WebUserId AND webUser.ActiveFlg='Y'
       WHERE assignment.fkEmployeeWebUserId=@userId AND project.fkCustId=@customerId
+      ${preReady ? `
+      UNION ALL
+      SELECT TOP (1) 1 AS assigned
+      FROM mkt.PRB_PreProjectEmployee AS assignment
+      INNER JOIN mkt.PRB_PreProject AS project ON project.ProjectId=assignment.fkProjId
+      INNER JOIN mkt.Employee AS employee
+        ON employee.WebUserId=assignment.fkEmployeeWebUserId AND employee.ArchivedFlg='N'
+      INNER JOIN mkt.PRB_WebUser AS webUser
+        ON webUser.WebUserId=employee.WebUserId AND webUser.ActiveFlg='Y'
+      WHERE assignment.fkEmployeeWebUserId=@userId AND project.fkCustId=@customerId` : ""}
     `);
   return result.recordset.length > 0;
 }
 
 async function employeeHasAssignedProject(userId: number, projectId: number): Promise<boolean> {
   if (!(await projectEmployeeAssignmentsInstalled())) return false;
+  const preReady = await preProjectStorageInstalled(requirePrismPool());
   const result = await requirePrismPool().request()
     .input("userId", sql.BigInt, userId)
     .input("projectId", sql.BigInt, projectId)
@@ -59,6 +72,15 @@ async function employeeHasAssignedProject(userId: number, projectId: number): Pr
       INNER JOIN mkt.PRB_WebUser AS webUser
         ON webUser.WebUserId=employee.WebUserId AND webUser.ActiveFlg='Y'
       WHERE assignment.fkEmployeeWebUserId=@userId AND assignment.fkProjId=@projectId
+      ${preReady ? `
+      UNION ALL
+      SELECT TOP (1) 1 AS assigned
+      FROM mkt.PRB_PreProjectEmployee AS assignment
+      INNER JOIN mkt.Employee AS employee
+        ON employee.WebUserId=assignment.fkEmployeeWebUserId AND employee.ArchivedFlg='N'
+      INNER JOIN mkt.PRB_WebUser AS webUser
+        ON webUser.WebUserId=employee.WebUserId AND webUser.ActiveFlg='Y'
+      WHERE assignment.fkEmployeeWebUserId=@userId AND assignment.fkProjId=@projectId` : ""}
     `);
   return result.recordset.length > 0;
 }
@@ -180,11 +202,21 @@ async function assertRecordScope(
 
   if (command.action === "saveProject") {
     if (command.project.ProjId <= 0) {
-        if (command.project.fkInChargeUserId !== user.UserId) {
-          throw new ApiError(403, "You can only create projects under your own account.");
+        const employee = await employeeStorageInstalled() ? await pool.request().input("UserId", sql.BigInt, user.UserId)
+          .query<{ OwnerAdminUserId: number }>(`
+            SELECT OwnerAdminUserId FROM mkt.Employee
+            WHERE WebUserId=@UserId AND ArchivedFlg='N'
+          `) : { recordset: [] as Array<{ OwnerAdminUserId: number }> };
+        if (employee.recordset.length > 0) {
+          throw new ApiError(403, "An administrator must create and assign your project before you can manage it.");
+        }
+        if (command.project.fkInChargeUserId !== user.UserId &&
+            Number(employee.recordset[0]?.OwnerAdminUserId) !== command.project.fkInChargeUserId) {
+          throw new ApiError(403, "Choose your administrator as Studio In Charge.");
       }
       return;
     }
+    const preReady = await preProjectStorageInstalled(pool);
     const result = await pool
       .request()
       .input("ProjId", sql.BigInt, command.project.ProjId)
@@ -194,6 +226,13 @@ async function assertRecordScope(
         FROM [dbo].[mProject] AS p
         LEFT JOIN [mkt].[PRB_ProjectMkt] AS pm ON pm.[fkProjId] = p.[pkProjId]
         WHERE p.[pkProjId] = @ProjId
+        ${preReady ? `
+        UNION ALL
+        SELECT p.fkUserIDO AS CreatedBy, pm.fkInChargeUserId AS InChargeUserId,
+               p.fkCustId AS CustomerId
+        FROM mkt.PRB_PreProject AS p
+        LEFT JOIN mkt.PRB_ProjectMkt AS pm ON pm.fkProjId=p.ProjectId
+        WHERE p.ProjectId=@ProjId` : ""}
       `);
     const row = result.recordset[0];
     const employeesReady = await employeeStorageInstalled();
@@ -416,7 +455,7 @@ router.post("/prism/commands", async (request, response) => {
       response.status(401).json({ error: "Sign in to save PRISM changes." });
       return;
     }
-    if (user.UserId < 0 && command.action === "saveProject") {
+    if (user.UserId < 0 && command.action === "saveProject" && command.project.MktStatus !== "Discussion") {
       throw new ApiError(403, "Independent web users cannot create legacy Prism projects.");
     }
     if (command.action === "archiveRecord") {
@@ -455,6 +494,25 @@ router.post("/prism/commands", async (request, response) => {
     if (command.action === "appendInteraction") action = "create";
     if (command.action === "saveQuote") action = command.quote.QuoteId <= 0 ? "create" : "edit";
     await assertActionRight(user, requiredMenu(command), action);
+    if (command.action === "saveProject" && command.project.convertFromEnquiry) {
+      const workspaceScope = await getPrismMenuScope(user, "workspace");
+      if (!workspaceScope) throw new ApiError(403, "Workspace access is required to convert an enquiry.");
+      await assertActionRight(user, "workspace", "edit");
+      if (command.project.conversionQuoteId != null) {
+        if (!(await getPrismMenuScope(user, "quotes"))) {
+          throw new ApiError(403, "Quote access is required to accept the linked quote.");
+        }
+        await assertActionRight(user, "quotes", "edit");
+      }
+      if (workspaceScope === "own") {
+        const enquiry = await requirePrismPool().request()
+          .input("id", sql.BigInt, command.project.fkEnquiryId)
+          .query<{ Creator: number }>("SELECT fkUserIDO AS Creator FROM mkt.PRB_Enquiry WHERE pkEnquiryId=@id");
+        if (Number(enquiry.recordset[0]?.Creator) !== user.UserId) {
+          throw new ApiError(403, "You can only convert enquiries you created.");
+        }
+      }
+    }
     if (command.action === "saveClient" && await actionRightsInstalled()) {
       const contacts = command.client.contacts;
       const web = user.UserId < 0 || command.client.CustId < 0;

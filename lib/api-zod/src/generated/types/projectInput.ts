@@ -38,6 +38,9 @@ export interface ProjectInput {
   fkProjectInChargeUserId: number | null;
   /** @nullable */
   fkEnquiryId: number | null;
+  convertFromEnquiry?: boolean;
+  /** @nullable */
+  conversionQuoteId?: number | null;
   PackageFlg: ProjectInputPackageFlg;
   DiscountGiven: number;
   DiscountToAdjust: number;
