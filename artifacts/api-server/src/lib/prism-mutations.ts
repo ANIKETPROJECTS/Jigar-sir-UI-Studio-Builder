@@ -723,10 +723,23 @@ async function saveProject(
     : false;
   const isPreProject = preExisting || (isNew && input.MktStatus === "Discussion");
   validateProjectPersistence(isNew, preExisting, input.MktStatus, converting, input.fkEnquiryId);
+  let projectDiscountGiven = input.DiscountGiven;
+  let projectDiscountToAdjust = input.DiscountToAdjust;
+  let projectDiscountAdjusted = input.DiscountAdjusted;
   if (converting) {
     await requirePreProjectStorage(transaction);
     await assertNotArchived(transaction, "enquiry", input.fkEnquiryId!);
     if (input.conversionQuoteId != null) await assertNotArchived(transaction, "quote", input.conversionQuoteId);
+    if (input.conversionQuoteId != null) {
+      const financeSchema = await transaction.request().query<{ deferredInstalled: number; creditInstalled: number }>(`
+        SELECT
+          CASE WHEN COL_LENGTH(N'mkt.PRB_QuoteMain', N'DiscountDeferredFlg') IS NULL THEN 0 ELSE 1 END AS deferredInstalled,
+          CASE WHEN COL_LENGTH(N'mkt.PRB_QuoteMain', N'CreditAppliedAmt') IS NULL THEN 0 ELSE 1 END AS creditInstalled
+      `);
+      if (financeSchema.recordset[0]?.deferredInstalled !== 1 || financeSchema.recordset[0]?.creditInstalled !== 1) {
+        throw new ApiError(409, "Quote carry-forward is not enabled yet. Ask your PRISM administrator to review and run migration 010_prb_quote_carryforward_credit.sql.");
+      }
+    }
     const enquiry = await transaction.request().input("EnquiryId", sql.BigInt, input.fkEnquiryId)
       .query<{ CustId: number; ProjId: number | null; Stage: string }>(`
         SELECT fkCustId AS CustId, fkProjId AS ProjId, Stage
@@ -741,6 +754,79 @@ async function saveProject(
     }
     if (input.fkCustId < 0 || input.fkContId < -1) {
       throw new ApiError(409, "The customer and contact must exist in desktop Prism before conversion.");
+    }
+    if (input.conversionQuoteId != null) {
+      const quoteResult = await transaction.request()
+        .input("QuoteId", sql.BigInt, input.conversionQuoteId)
+        .input("EnquiryId", sql.BigInt, input.fkEnquiryId)
+        .query<{ QuoteStatus: string; DiscountAmt: number | string; DiscountDeferredFlg: string; CreditAppliedAmt: number | string }>(`
+          SELECT QuoteStatus, DiscountAmt, DiscountDeferredFlg, CreditAppliedAmt
+          FROM mkt.PRB_QuoteMain WITH (UPDLOCK, HOLDLOCK)
+          WHERE pkQuoteId=@QuoteId AND fkEnquiryId=@EnquiryId
+        `);
+      const conversionQuote = quoteResult.recordset[0];
+      if (!conversionQuote) throw new ApiError(409, "The selected quote is not linked to this enquiry.");
+      projectDiscountGiven = Number(conversionQuote.CreditAppliedAmt) || 0;
+      projectDiscountToAdjust = conversionQuote.DiscountDeferredFlg === "Y"
+        ? Number(conversionQuote.DiscountAmt) || 0
+        : 0;
+      projectDiscountAdjusted = 0;
+
+      let creditRemaining = projectDiscountGiven;
+      if (creditRemaining > 0) {
+        const creditRows = await transaction.request()
+          .input("CustId", sql.BigInt, input.fkCustId)
+          .input("EnquiryId", sql.BigInt, input.fkEnquiryId)
+          .query<{ ProjId: number; EnquiryId: number | null; ToAdjust: number | string; Adjusted: number | string }>(`
+            SELECT pm.fkProjId AS ProjId, pm.fkEnquiryId AS EnquiryId,
+                   pm.DiscountToAdjust AS ToAdjust, pm.DiscountAdjusted AS Adjusted
+            FROM mkt.PRB_ProjectMkt AS pm WITH (UPDLOCK, HOLDLOCK)
+            LEFT JOIN dbo.mProject AS legacy ON legacy.pkProjId=pm.fkProjId
+            LEFT JOIN mkt.PRB_PreProject AS preProject ON preProject.ProjectId=pm.fkProjId
+            WHERE COALESCE(preProject.fkCustId, legacy.fkCustId)=@CustId
+              AND (pm.fkEnquiryId IS NULL OR pm.fkEnquiryId<>@EnquiryId)
+              AND pm.DiscountToAdjust>pm.DiscountAdjusted
+            ORDER BY pm.fkProjId
+          `);
+        const totalAvailable = creditRows.recordset.reduce((sum, source) =>
+          sum + Math.max(0, Number(source.ToAdjust) - Number(source.Adjusted)), 0);
+        if (totalAvailable + 0.005 < creditRemaining) {
+          throw new ApiError(409, "This client's available credit changed after the quote was prepared. Refresh and revise the quote before converting the project.");
+        }
+        for (const source of creditRows.recordset) {
+          if (creditRemaining <= 0) break;
+          const priorAdjusted = Number(source.Adjusted) || 0;
+          const outstanding = Math.max(0, (Number(source.ToAdjust) || 0) - priorAdjusted);
+          const applyAmount = Math.min(outstanding, creditRemaining);
+          if (applyAmount <= 0) continue;
+          const nextAdjusted = Math.round((priorAdjusted + applyAmount) * 100) / 100;
+          await transaction.request()
+            .input("SourceProjectId", sql.BigInt, source.ProjId)
+            .input("Adjusted", sql.Decimal(18, 2), nextAdjusted)
+            .input("UserId", sql.BigInt, actorId)
+            .input("Now", sql.DateTime2(3), new Date())
+            .query(`
+              UPDATE mkt.PRB_ProjectMkt
+              SET DiscountAdjusted=@Adjusted, fkUserID=@UserId, ModifiedDate=@Now
+              WHERE fkProjId=@SourceProjectId
+            `);
+          await insertPrbAudit(transaction, {
+            userId: actorId,
+            tableName: "mkt.PRB_ProjectMkt",
+            recordId: String(source.ProjId),
+            action: "UPDATE",
+            entityType: "projects",
+            summary: `Applied ${applyAmount.toFixed(2)} of client credit to project ${input.ProjName.trim()}`,
+            oldValue: JSON.stringify({ DiscountAdjusted: priorAdjusted }),
+            newValue: JSON.stringify({ DiscountAdjusted: nextAdjusted }),
+          });
+          creditRemaining = Math.round((creditRemaining - applyAmount) * 100) / 100;
+        }
+      }
+    } else {
+      projectDiscountGiven = 0;
+      projectDiscountToAdjust = 0;
+      projectDiscountAdjusted = 0;
     }
   }
   const dealHrs = isNew ? 0 : input.DealHrs;
@@ -1058,9 +1144,9 @@ async function saveProject(
     .input("FullProjName", sql.NVarChar(200), input.FullProjName.trim() || input.ProjName.trim())
     .input("InChargeUserId", sql.BigInt, input.fkInChargeUserId)
     .input("PackageFlg", sql.VarChar(2), input.PackageFlg)
-    .input("DiscountGiven", sql.Decimal(18, 2), input.DiscountGiven)
-    .input("DiscountToAdjust", sql.Decimal(18, 2), input.DiscountToAdjust)
-    .input("DiscountAdjusted", sql.Decimal(18, 2), input.DiscountAdjusted)
+    .input("DiscountGiven", sql.Decimal(18, 2), projectDiscountGiven)
+    .input("DiscountToAdjust", sql.Decimal(18, 2), projectDiscountToAdjust)
+    .input("DiscountAdjusted", sql.Decimal(18, 2), projectDiscountAdjusted)
     .input("Credits", sql.NVarChar(sql.MAX), input.Credits)
     .input("UserId", sql.BigInt, actorId)
     .input("Now", sql.DateTime2(3), now);
@@ -1255,9 +1341,9 @@ async function saveProject(
         FullProjName: input.FullProjName.trim() || input.ProjName.trim(),
         fkInChargeUserId: input.fkInChargeUserId,
         PackageFlg: input.PackageFlg,
-        DiscountGiven: input.DiscountGiven,
-        DiscountToAdjust: input.DiscountToAdjust,
-        DiscountAdjusted: input.DiscountAdjusted,
+        DiscountGiven: projectDiscountGiven,
+        DiscountToAdjust: projectDiscountToAdjust,
+        DiscountAdjusted: projectDiscountAdjusted,
         Credits: input.Credits,
       },
       estimates: input.Estimates,
@@ -1885,6 +1971,20 @@ async function saveQuote(
   input: QuoteInput,
 ): Promise<number> {
   const money = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
+  const carryForwardSchema = await transaction.request().query<{ deferredInstalled: number; creditInstalled: number }>(`
+    SELECT
+      CASE WHEN COL_LENGTH(N'mkt.PRB_QuoteMain', N'DiscountDeferredFlg') IS NULL THEN 0 ELSE 1 END AS deferredInstalled,
+      CASE WHEN COL_LENGTH(N'mkt.PRB_QuoteMain', N'CreditAppliedAmt') IS NULL THEN 0 ELSE 1 END AS creditInstalled
+  `);
+  if (carryForwardSchema.recordset[0]?.deferredInstalled !== 1 || carryForwardSchema.recordset[0]?.creditInstalled !== 1) {
+    throw new ApiError(409, "Quote carry-forward is not enabled yet. Ask your PRISM administrator to review and run migration 010_prb_quote_carryforward_credit.sql.");
+  }
+  if (input.DiscountDeferredFlg !== "Y" && input.DiscountDeferredFlg !== "N") {
+    throw new ApiError(400, "Choose whether this quote discount applies now or to the next project.");
+  }
+  if (input.DiscountDeferredFlg === "Y" && input.DiscountAdjustFlg !== "Y") {
+    throw new ApiError(400, "A deferred quote discount must be marked to adjust in the next project.");
+  }
   const lineDiscountTotal = money(input.Lines.reduce((sum, line) => {
     const amount = Number(line.Amount);
     const discount = Number(line.LineDiscountAmt);
@@ -1898,10 +1998,7 @@ async function saveQuote(
   if (!Number.isFinite(globalDiscount) || globalDiscount < 0 || globalDiscount > calculatedSubTotal - lineDiscountTotal) {
     throw new ApiError(400, "The quote discount cannot exceed the remaining amount after service discounts.");
   }
-  const taxableAmount = money(Math.max(0, calculatedSubTotal - lineDiscountTotal - globalDiscount));
-  const cgstAmount = money(taxableAmount * 0.09);
-  const sgstAmount = cgstAmount;
-  const calculatedTotal = money(taxableAmount + cgstAmount + sgstAmount);
+  const appliedQuoteDiscount = input.DiscountDeferredFlg === "Y" ? 0 : globalDiscount;
   const lineDiscountSchema = await transaction.request().query<{ installed: number }>(`
     SELECT CASE WHEN COL_LENGTH(N'mkt.PRB_QuoteDet', N'LineDiscountAmt') IS NULL THEN 0 ELSE 1 END AS installed
   `);
@@ -1915,13 +2012,35 @@ async function saveQuote(
   const enquiry = await transaction
     .request()
     .input("EnquiryId", sql.BigInt, input.fkEnquiryId)
-    .query<{ EnquiryId: number; EnqNo: string }>(`
-      SELECT [pkEnquiryId] AS [EnquiryId], [EnqNo]
+    .query<{ EnquiryId: number; EnqNo: string; CustId: number }>(`
+      SELECT [pkEnquiryId] AS [EnquiryId], [EnqNo], [fkCustId] AS [CustId]
       FROM [mkt].[PRB_Enquiry] WITH (UPDLOCK, HOLDLOCK)
       WHERE [pkEnquiryId] = @EnquiryId
     `);
   if (!enquiry.recordset[0]) throw new ApiError(404, "The enquiry no longer exists.");
   const enquiryNo = String(enquiry.recordset[0].EnqNo);
+  const availableCreditResult = await transaction.request()
+    .input("CustId", sql.BigInt, Number(enquiry.recordset[0].CustId))
+    .input("EnquiryId", sql.BigInt, input.fkEnquiryId)
+    .query<{ Available: number | string | null }>(`
+      SELECT COALESCE(SUM(CASE WHEN pm.DiscountToAdjust > pm.DiscountAdjusted
+        THEN pm.DiscountToAdjust - pm.DiscountAdjusted ELSE 0 END), 0) AS Available
+      FROM mkt.PRB_ProjectMkt AS pm WITH (UPDLOCK, HOLDLOCK)
+      LEFT JOIN dbo.mProject AS legacy ON legacy.pkProjId = pm.fkProjId
+      LEFT JOIN mkt.PRB_PreProject AS preProject ON preProject.ProjectId = pm.fkProjId
+      WHERE COALESCE(preProject.fkCustId, legacy.fkCustId) = @CustId
+        AND (pm.fkEnquiryId IS NULL OR pm.fkEnquiryId <> @EnquiryId)
+    `);
+  const availableCredit = money(Number(availableCreditResult.recordset[0]?.Available ?? 0));
+  const creditApplied = Number(input.CreditAppliedAmt);
+  const maxCredit = Math.max(0, calculatedSubTotal - lineDiscountTotal - appliedQuoteDiscount);
+  if (!Number.isFinite(creditApplied) || creditApplied < 0 || creditApplied > availableCredit || creditApplied > maxCredit) {
+    throw new ApiError(409, "The client credit changed or exceeds this quote amount. Refresh the quote and try again.");
+  }
+  const taxableAmount = money(Math.max(0, calculatedSubTotal - lineDiscountTotal - appliedQuoteDiscount - creditApplied));
+  const cgstAmount = money(taxableAmount * 0.09);
+  const sgstAmount = cgstAmount;
+  const calculatedTotal = money(taxableAmount + cgstAmount + sgstAmount);
 
   const existingResult =
     input.QuoteId > 0
@@ -1932,6 +2051,7 @@ async function saveQuote(
             SELECT [pkQuoteId] AS [QuoteId], [fkEnquiryId], [QuoteNo], [VersionNo],
                    [QuoteDate], [ValidTill], [QuoteStatus], [ApprovalStatus],
                    [ScopeOfWork], [Terms], [DiscountAmt], [DiscountAdjustFlg],
+                   [DiscountDeferredFlg], [CreditAppliedAmt],
                    [SubTotal], [TotalAmt]
             FROM [mkt].[PRB_QuoteMain] WITH (UPDLOCK, HOLDLOCK)
             WHERE [pkQuoteId] = @QuoteId
@@ -1951,6 +2071,7 @@ async function saveQuote(
         SELECT TOP (1) [pkQuoteId] AS [QuoteId], [fkEnquiryId], [QuoteNo], [VersionNo],
                [QuoteDate], [ValidTill], [QuoteStatus], [ApprovalStatus],
                [ScopeOfWork], [Terms], [DiscountAmt], [DiscountAdjustFlg],
+               [DiscountDeferredFlg], [CreditAppliedAmt],
                [SubTotal], [TotalAmt]
         FROM [mkt].[PRB_QuoteMain] WITH (UPDLOCK, HOLDLOCK)
         WHERE [fkEnquiryId] = @EnquiryId AND [QuoteNo] = @QuoteNo
@@ -2004,6 +2125,8 @@ async function saveQuote(
       String(existing["Terms"]) === input.Terms &&
       Number(existing["DiscountAmt"]) === input.DiscountAmt &&
       String(existing["DiscountAdjustFlg"]) === input.DiscountAdjustFlg &&
+      String(existing["DiscountDeferredFlg"]) === input.DiscountDeferredFlg &&
+      Number(existing["CreditAppliedAmt"]) === creditApplied &&
       Number(existing["SubTotal"]) === calculatedSubTotal &&
       Number(existing["TotalAmt"]) === calculatedTotal &&
       new Date(String(existing["ValidTill"])).toISOString().slice(0, 10) ===
@@ -2094,6 +2217,8 @@ async function saveQuote(
     .input("Terms", sql.NVarChar(sql.MAX), input.Terms)
     .input("DiscountAmt", sql.Decimal(18, 2), input.DiscountAmt)
     .input("DiscountAdjustFlg", sql.VarChar(2), input.DiscountAdjustFlg)
+    .input("DiscountDeferredFlg", sql.VarChar(2), input.DiscountDeferredFlg)
+    .input("CreditAppliedAmt", sql.Decimal(18, 2), creditApplied)
     .input("SubTotal", sql.Decimal(18, 2), calculatedSubTotal)
     .input("TotalAmt", sql.Decimal(18, 2), calculatedTotal)
     .input("UserId", sql.BigInt, actorId)
@@ -2102,12 +2227,12 @@ async function saveQuote(
       INSERT INTO [mkt].[PRB_QuoteMain]
         ([pkQuoteId], [fkEnquiryId], [QuoteNo], [VersionNo], [QuoteDate], [ValidTill],
          [QuoteStatus], [ApprovalStatus], [ScopeOfWork], [Terms], [DiscountAmt],
-         [DiscountAdjustFlg], [SubTotal], [TotalAmt], [fkUserIDO], [fkUserID],
+         [DiscountAdjustFlg], [DiscountDeferredFlg], [CreditAppliedAmt], [SubTotal], [TotalAmt], [fkUserIDO], [fkUserID],
          [CreateDate], [ModifiedDate])
       VALUES
         (@QuoteId, @EnquiryId, @QuoteNo, @VersionNo, @QuoteDate, @ValidTill,
          @QuoteStatus, @ApprovalStatus, @ScopeOfWork, @Terms, @DiscountAmt,
-         @DiscountAdjustFlg, @SubTotal, @TotalAmt, @UserId, @UserId, @Now, @Now)
+         @DiscountAdjustFlg, @DiscountDeferredFlg, @CreditAppliedAmt, @SubTotal, @TotalAmt, @UserId, @UserId, @Now, @Now)
     `);
   for (const [index, line] of input.Lines.entries()) {
     const lineInsert = transaction
@@ -2179,6 +2304,8 @@ async function saveQuote(
       Terms: input.Terms,
       DiscountAmt: input.DiscountAmt,
       DiscountAdjustFlg: input.DiscountAdjustFlg,
+      DiscountDeferredFlg: input.DiscountDeferredFlg,
+      CreditAppliedAmt: creditApplied,
       SubTotal: calculatedSubTotal,
       TotalAmt: calculatedTotal,
       Lines: input.Lines,

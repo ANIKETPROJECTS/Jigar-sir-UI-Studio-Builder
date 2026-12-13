@@ -127,7 +127,7 @@ function PinnedStrip() {
           <span className="flex items-center gap-1.5">
             <span className="num text-xs">{latest.QuoteNo.split('/').pop()}</span>
             <span className="rounded bg-primary/10 px-1 text-[10px] font-bold text-primary">V{latest.VersionNo}</span>
-            <span className="num">{fmtINR(quoteTotals(latest.Lines, latest.DiscountAmt).TotalAmt)}</span>
+            <span className="num">{fmtINR(quoteTotals(latest.Lines, latest.DiscountAmt, latest.DiscountDeferredFlg, latest.CreditAppliedAmt).TotalAmt)}</span>
             <Chip className="text-[10px]">{effectiveStatus(latest)}</Chip>
           </span>
         ) : (

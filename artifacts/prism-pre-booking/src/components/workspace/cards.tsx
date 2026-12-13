@@ -58,6 +58,10 @@ export function QuoteCard({ quote }: { quote: Quote }) {
         </span>
       </div>
       <div className="space-y-1 px-3.5 py-2.5 text-[12.5px]">
+        {(() => {
+          const totals = quoteTotals(quote.Lines, quote.DiscountAmt, quote.DiscountDeferredFlg, quote.CreditAppliedAmt);
+          return (
+            <>
         {quote.Lines.map((l) => (
           <div key={l.QuoteDetId} className="flex justify-between gap-2">
             <span className="text-muted-foreground">
@@ -67,13 +71,17 @@ export function QuoteCard({ quote }: { quote: Quote }) {
           </div>
         ))}
         <div className="mt-1.5 flex justify-between border-t pt-1.5 text-muted-foreground">
-          <span>Discount{quote.DiscountAdjustFlg === 'Y' ? ' (adjust next project)' : ''}</span>
-          <span className="num">− {fmtINR(quoteDiscountTotal(quote))}</span>
+          <span>Discount applied</span>
+          <span className="num">− {fmtINR(totals.TotalDiscountAmt)}</span>
         </div>
+        {totals.DeferredDiscountAmt > 0 && <div className="flex justify-between text-amber-700 dark:text-amber-300"><span>Reserved for next project</span><span className="num">{fmtINR(totals.DeferredDiscountAmt)}</span></div>}
         <div className="flex items-baseline justify-between">
           <span className="font-semibold">Total</span>
-          <span className="num text-[17px] font-bold">{fmtINR(quoteTotals(quote.Lines, quote.DiscountAmt).TotalAmt)}</span>
+          <span className="num text-[17px] font-bold">{fmtINR(totals.TotalAmt)}</span>
         </div>
+            </>
+          );
+        })()}
         <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
           <Timer className="h-3 w-3" /> Valid till {fmtDate(quote.ValidTill)} · <span className={cn(st === 'Expired' && 'text-amber-600')}>{countdown(quote.ValidTill)}</span>
         </div>

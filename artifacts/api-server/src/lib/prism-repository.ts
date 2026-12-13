@@ -553,6 +553,19 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
     const lineDiscountSelect = quoteLineDiscountColumn.recordset[0]?.installed === 1
       ? "[LineDiscountAmt]"
       : "CAST(0 AS decimal(18,2)) AS [LineDiscountAmt]";
+    const quoteCarryForwardSchema = await pool.request().query<{ deferredInstalled: number; creditInstalled: number }>(`
+      SELECT
+        CASE WHEN COL_LENGTH(N'mkt.PRB_QuoteMain', N'DiscountDeferredFlg') IS NULL THEN 0 ELSE 1 END AS deferredInstalled,
+        CASE WHEN COL_LENGTH(N'mkt.PRB_QuoteMain', N'CreditAppliedAmt') IS NULL THEN 0 ELSE 1 END AS creditInstalled
+    `);
+    const quoteFinanceSelect = [
+      quoteCarryForwardSchema.recordset[0]?.deferredInstalled === 1
+        ? "[DiscountDeferredFlg]"
+        : "CAST('N' AS varchar(2)) AS [DiscountDeferredFlg]",
+      quoteCarryForwardSchema.recordset[0]?.creditInstalled === 1
+        ? "[CreditAppliedAmt]"
+        : "CAST(0 AS decimal(18,2)) AS [CreditAppliedAmt]",
+    ].join(", ");
     const [enquiryRows, interactionRows, quoteRows, quoteLineRows] = await Promise.all([
       pool.request().query<SqlRow>(`
         SELECT [pkEnquiryId] AS [EnquiryId], [EnqNo], [fkCustId], [fkContId],
@@ -592,6 +605,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
         SELECT [pkQuoteId] AS [QuoteId], [fkEnquiryId], [QuoteNo], [VersionNo],
                [QuoteDate], [ValidTill], [QuoteStatus], [ApprovalStatus],
                [ScopeOfWork], [Terms], [DiscountAmt], [DiscountAdjustFlg],
+               ${quoteFinanceSelect},
                [SubTotal], [TotalAmt], [fkUserIDO], [fkUserID],
                [CreateDate], [ModifiedDate]
         FROM [mkt].[PRB_QuoteMain]
@@ -743,6 +757,8 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
         Terms: stringValue(row, "Terms"),
         DiscountAmt: numberValue(row, "DiscountAmt"),
         DiscountAdjustFlg: ynValue(row, "DiscountAdjustFlg"),
+        DiscountDeferredFlg: ynValue(row, "DiscountDeferredFlg"),
+        CreditAppliedAmt: numberValue(row, "CreditAppliedAmt"),
         SubTotal: numberValue(row, "SubTotal"),
         TotalAmt: numberValue(row, "TotalAmt"),
         Lines: linesByQuote.get(quoteId) ?? [],

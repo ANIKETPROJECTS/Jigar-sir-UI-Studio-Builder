@@ -31,7 +31,7 @@ export function ProjectQuoteHistory({ enquiryId, enquiry, quotes }: {
             {linkedQuotes.length === 0 ? <p className="text-sm text-muted-foreground">No quotes recorded for this enquiry yet.</p> : (
               <div className="space-y-3">
                 {linkedQuotes.map((quote) => {
-                  const totals = quoteTotals(quote.Lines, quote.DiscountAmt);
+                  const totals = quoteTotals(quote.Lines, quote.DiscountAmt, quote.DiscountDeferredFlg, quote.CreditAppliedAmt);
                   return (
                     <div key={quote.QuoteId} className="space-y-3 rounded-xl border p-4" data-testid={`project-quote-${quote.QuoteId}`}>
                       <div className="flex flex-wrap items-center gap-2">

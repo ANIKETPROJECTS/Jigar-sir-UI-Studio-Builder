@@ -530,7 +530,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/Audit"
         - type: object
-          required: [QuoteId, fkEnquiryId, QuoteNo, VersionNo, QuoteDate, ValidTill, QuoteStatus, ApprovalStatus, ScopeOfWork, Terms, DiscountAmt, DiscountAdjustFlg, SubTotal, TotalAmt, Lines]
+          required: [QuoteId, fkEnquiryId, QuoteNo, VersionNo, QuoteDate, ValidTill, QuoteStatus, ApprovalStatus, ScopeOfWork, Terms, DiscountAmt, DiscountAdjustFlg, DiscountDeferredFlg, CreditAppliedAmt, SubTotal, TotalAmt, Lines]
           properties:
             QuoteId: { type: integer }
             fkEnquiryId: { type: integer }
@@ -544,6 +544,8 @@ components:
             Terms: { type: string }
             DiscountAmt: { type: number }
             DiscountAdjustFlg: { type: string, enum: [Y, N] }
+            DiscountDeferredFlg: { type: string, enum: [Y, N] }
+            CreditAppliedAmt: { type: number }
             SubTotal: { type: number }
             TotalAmt: { type: number }
             Lines:
@@ -770,7 +772,7 @@ components:
         Attachments: { type: array, items: { $ref: "#/components/schemas/AttachmentFile" } }
     QuoteInput:
       type: object
-      required: [QuoteId, fkEnquiryId, QuoteNo, VersionNo, QuoteDate, ValidTill, QuoteStatus, ApprovalStatus, ScopeOfWork, Terms, DiscountAmt, DiscountAdjustFlg, SubTotal, TotalAmt, Lines]
+      required: [QuoteId, fkEnquiryId, QuoteNo, VersionNo, QuoteDate, ValidTill, QuoteStatus, ApprovalStatus, ScopeOfWork, Terms, DiscountAmt, DiscountAdjustFlg, DiscountDeferredFlg, CreditAppliedAmt, SubTotal, TotalAmt, Lines]
       properties:
         QuoteId: { type: integer }
         fkEnquiryId: { type: integer }
@@ -784,6 +786,8 @@ components:
         Terms: { type: string }
         DiscountAmt: { type: number }
         DiscountAdjustFlg: { type: string, enum: [Y, N] }
+        DiscountDeferredFlg: { type: string, enum: [Y, N] }
+        CreditAppliedAmt: { type: number }
         SubTotal: { type: number }
         TotalAmt: { type: number }
         Lines: { type: array, items: { $ref: "#/components/schemas/QuoteDetInput" } }

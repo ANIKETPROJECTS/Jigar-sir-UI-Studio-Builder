@@ -471,6 +471,8 @@ export const service: DataService = {
         Terms: quote.Terms,
         DiscountAmt: quote.DiscountAmt,
         DiscountAdjustFlg: quote.DiscountAdjustFlg,
+        DiscountDeferredFlg: quote.DiscountDeferredFlg,
+        CreditAppliedAmt: quote.CreditAppliedAmt,
         SubTotal: quote.SubTotal,
         TotalAmt: quote.TotalAmt,
         Lines: quote.Lines.map(
@@ -556,22 +558,37 @@ export function isArchivedRecord(
   return db.archivedKeys.includes(`${entityType}:${entityId}`);
 }
 
-export const quoteTotals = (lines: QuoteDet[], discount: number) => {
+export const quoteTotals = (
+  lines: QuoteDet[],
+  discount: number,
+  deferredFlag: YN = "N",
+  creditApplied: number = 0,
+) => {
   const money = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
   const SubTotal = money(lines.reduce((sum, line) => sum + (Number(line.Amount) || 0), 0));
   const LineDiscountAmt = money(lines.reduce((sum, line) => sum + (Number(line.LineDiscountAmt) || 0), 0));
   const DiscountAmt = money(Number(discount) || 0);
-  const TotalDiscountAmt = money(LineDiscountAmt + DiscountAmt);
+  const DeferredDiscountAmt = deferredFlag === "Y" ? DiscountAmt : 0;
+  const AppliedQuoteDiscountAmt = deferredFlag === "Y" ? 0 : DiscountAmt;
+  const maxCredit = Math.max(0, SubTotal - LineDiscountAmt - AppliedQuoteDiscountAmt);
+  const CreditAppliedAmt = money(Math.min(maxCredit, Math.max(0, Number(creditApplied) || 0)));
+  const TotalDiscountAmt = money(LineDiscountAmt + AppliedQuoteDiscountAmt + CreditAppliedAmt);
+  const TotalConcessionAmt = money(TotalDiscountAmt + DeferredDiscountAmt);
   const TaxableAmount = Math.max(0, SubTotal - TotalDiscountAmt);
   const CgstAmt = money(TaxableAmount * 0.09);
   const SgstAmt = CgstAmt;
   const TotalAmt = money(TaxableAmount + CgstAmt + SgstAmt);
-  const pct = SubTotal ? (TotalDiscountAmt / SubTotal) * 100 : 0;
-  return { SubTotal, LineDiscountAmt, DiscountAmt, TotalDiscountAmt, TaxableAmount, CgstAmt, SgstAmt, TotalAmt, pct };
+  const pct = SubTotal ? (TotalConcessionAmt / SubTotal) * 100 : 0;
+  return { SubTotal, LineDiscountAmt, DiscountAmt, AppliedQuoteDiscountAmt, DeferredDiscountAmt, CreditAppliedAmt, TotalDiscountAmt, TotalConcessionAmt, TaxableAmount, CgstAmt, SgstAmt, TotalAmt, pct };
 };
 
-export const quoteDiscountTotal = (quote: Pick<Quote, "Lines" | "DiscountAmt">) =>
-  quoteTotals(quote.Lines, quote.DiscountAmt).TotalDiscountAmt;
+export const quoteDiscountTotal = (quote: Pick<Quote, "Lines" | "DiscountAmt"> & Partial<Pick<Quote, "DiscountDeferredFlg" | "CreditAppliedAmt">>) =>
+  quoteTotals(quote.Lines, quote.DiscountAmt, quote.DiscountDeferredFlg ?? "N", quote.CreditAppliedAmt ?? 0).TotalConcessionAmt;
+
+export const availableProjectCredit = (projects: Project[], custId: number, excludeEnquiryId: number) =>
+  Math.round(projects
+    .filter((project) => project.fkCustId === custId && project.fkEnquiryId !== excludeEnquiryId)
+    .reduce((sum, project) => sum + Math.max(0, project.DiscountToAdjust - project.DiscountAdjusted), 0) * 100) / 100;
 
 export const calcLineAmount = (rate: number, hours: number, minutes: number) =>
   Math.round(rate * (hours + minutes / 60));

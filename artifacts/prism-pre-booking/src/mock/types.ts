@@ -241,6 +241,8 @@ export interface Quote extends Audit {
   Terms: string;
   DiscountAmt: number;
   DiscountAdjustFlg: YN;
+  DiscountDeferredFlg: YN;
+  CreditAppliedAmt: number;
   SubTotal: number;
   TotalAmt: number;
   Lines: QuoteDet[];

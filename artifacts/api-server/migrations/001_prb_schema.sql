@@ -135,6 +135,8 @@ BEGIN TRY
       [Terms] nvarchar(max) NOT NULL,
       [DiscountAmt] decimal(18,2) NOT NULL CONSTRAINT [DF_PRB_QuoteMain_DiscountAmt] DEFAULT (0),
       [DiscountAdjustFlg] varchar(2) NOT NULL CONSTRAINT [DF_PRB_QuoteMain_DiscountAdjustFlg] DEFAULT ('N'),
+      [DiscountDeferredFlg] varchar(2) NOT NULL CONSTRAINT [DF_PRB_QuoteMain_DiscountDeferredFlg] DEFAULT ('N'),
+      [CreditAppliedAmt] decimal(18,2) NOT NULL CONSTRAINT [DF_PRB_QuoteMain_CreditAppliedAmt] DEFAULT (0),
       [SubTotal] decimal(18,2) NOT NULL CONSTRAINT [DF_PRB_QuoteMain_SubTotal] DEFAULT (0),
       [TotalAmt] decimal(18,2) NOT NULL CONSTRAINT [DF_PRB_QuoteMain_TotalAmt] DEFAULT (0),
       [fkUserIDO] bigint NOT NULL,

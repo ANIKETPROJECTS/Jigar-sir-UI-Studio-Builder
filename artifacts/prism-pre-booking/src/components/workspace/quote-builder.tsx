@@ -4,7 +4,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Button } from '@/components/ui/button';
 import { Chip, EditableList, YNToggle, inputCls } from '@/components/common';
 import { useDb } from '@/mock/store';
-import { canPerformAction, DISCOUNT_THRESHOLD_PCT, TEMPLATES, calcLineAmount, quoteDiscountTotal, quoteTotals, service, type Channel, type Enquiry, type Quote, type QuoteDet } from '@/mock/live-data';
+import { availableProjectCredit, canPerformAction, DISCOUNT_THRESHOLD_PCT, TEMPLATES, calcLineAmount, quoteDiscountTotal, quoteTotals, service, type Channel, type Enquiry, type Quote, type QuoteDet } from '@/mock/live-data';
 import { fmtINR, fromLocalInput, toLocalInput } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
@@ -31,7 +31,7 @@ function buildDraft(mode: QuoteMode, e: Enquiry, quotes: Quote[]): { q: Quote; p
     };
   }
   return {
-    q: { QuoteId: 0, fkEnquiryId: e.EnquiryId, QuoteNo: service.nextQuoteNo(e.EnqNo), VersionNo: 1, QuoteDate: now, ValidTill: addDays(15), QuoteStatus: 'Draft', ApprovalStatus: 'Not Required', ScopeOfWork: '', Terms: '50% advance. Balance before final deliverables.', DiscountAmt: 0, DiscountAdjustFlg: 'N', SubTotal: 0, TotalAmt: 0, Lines: [newLine()], fkUserIDO: 1, fkUserID: 1, CreateDate: '', ModifiedDate: '' },
+    q: { QuoteId: 0, fkEnquiryId: e.EnquiryId, QuoteNo: service.nextQuoteNo(e.EnqNo), VersionNo: 1, QuoteDate: now, ValidTill: addDays(15), QuoteStatus: 'Draft', ApprovalStatus: 'Not Required', ScopeOfWork: '', Terms: '50% advance. Balance before final deliverables.', DiscountAmt: 0, DiscountAdjustFlg: 'N', DiscountDeferredFlg: 'N', CreditAppliedAmt: 0, SubTotal: 0, TotalAmt: 0, Lines: [newLine()], fkUserIDO: 1, fkUserID: 1, CreateDate: '', ModifiedDate: '' },
     prev: null,
   };
 }
@@ -50,16 +50,21 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
   const [ch, setCh] = useState<Channel>('WhatsApp');
   const [msg, setMsg] = useState('');
   const [subject, setSubject] = useState('');
+  const clientCreditAvailable = availableProjectCredit(db.projects, enquiry.fkCustId, enquiry.EnquiryId);
 
   useEffect(() => {
     if (!mode) return;
     const d = buildDraft(mode, enquiry, service.getQuotes(enquiry.EnquiryId));
+    if (mode.mode !== 'edit') {
+      d.q.CreditAppliedAmt = Math.max(d.q.CreditAppliedAmt, clientCreditAvailable);
+      if (mode.mode === 'revise' && d.q.DiscountAdjustFlg === 'Y') d.q.DiscountDeferredFlg = 'Y';
+    }
     setQ(d.q);
     setPrev(d.prev);
     setSendOpen(mode.mode === 'edit' && d.q.QuoteStatus !== 'Draft');
   }, [mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const totals = useMemo(() => quoteTotals(q?.Lines ?? [], q?.DiscountAmt ?? 0), [q]);
+  const totals = useMemo(() => quoteTotals(q?.Lines ?? [], q?.DiscountAmt ?? 0, q?.DiscountDeferredFlg ?? 'N', q?.CreditAppliedAmt ?? 0), [q]);
   const over = totals.pct > DISCOUNT_THRESHOLD_PCT;
 
   useEffect(() => {
@@ -114,6 +119,7 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
       ...q,
       SubTotal: totals.SubTotal,
       TotalAmt: totals.TotalAmt,
+      CreditAppliedAmt: totals.CreditAppliedAmt,
       ApprovalStatus: approvalFor(totals.pct, approvalBaseline, totals.TotalDiscountAmt, approvalBaseline ? quoteDiscountTotal(approvalBaseline) : undefined),
     };
     const saved = await runDbAction(() => service.saveQuote(rec), 'Quote could not be saved');
@@ -180,7 +186,7 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
             <div className="rounded-xl border border-primary/20 bg-accent/30 p-3 text-xs" data-testid="previous-quote-details">
               <div className="flex flex-wrap justify-between gap-2 font-semibold">
                 <span>Previous quote: {prev.QuoteNo} V{prev.VersionNo}</span>
-                <span>Previous total including GST: {fmtINR(quoteTotals(prev.Lines, prev.DiscountAmt).TotalAmt)}</span>
+                <span>Previous total including GST: {fmtINR(quoteTotals(prev.Lines, prev.DiscountAmt, prev.DiscountDeferredFlg, prev.CreditAppliedAmt).TotalAmt)}</span>
               </div>
               <div className="mt-2 space-y-1">
                 {prev.Lines.map((line, index) => (
@@ -257,11 +263,16 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
                 <input type="number" min={0} max={Math.max(0, totals.SubTotal - totals.LineDiscountAmt)} className={cn(inputCls, 'num')} value={q.DiscountAmt} onChange={(ev) => setQ({ ...q, DiscountAmt: Math.min(Math.max(0, Number(ev.target.value) || 0), Math.max(0, totals.SubTotal - totals.LineDiscountAmt)) })} data-testid="input-discount" />
                 {prev && prev.DiscountAmt !== q.DiscountAmt && <span className="num mt-0.5 block text-[10px] text-amber-700">was {fmtINR(prev.DiscountAmt)}</span>}
               </label>
-              <YNToggle label="Adjust this discount in next project" value={q.DiscountAdjustFlg} onChange={(v) => setQ({ ...q, DiscountAdjustFlg: v })} testid="switch-discount-adjust" />
+              <YNToggle label="Adjust this discount in next project" value={q.DiscountAdjustFlg} onChange={(v) => setQ({ ...q, DiscountAdjustFlg: v, DiscountDeferredFlg: v })} testid="switch-discount-adjust" />
+              {q.DiscountDeferredFlg === 'Y' && q.DiscountAmt > 0 && <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200" data-testid="notice-deferred-discount">This ₹{q.DiscountAmt.toLocaleString('en-IN')} is reserved for the client’s next project. It does not reduce this quote.</div>}
+              {clientCreditAvailable > 0 && <div className="rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200" data-testid="notice-client-credit">Client credit available from earlier projects: {fmtINR(clientCreditAvailable)}. {fmtINR(totals.CreditAppliedAmt)} applies to this quote; any unused balance stays available.</div>}
               <div className="space-y-1.5 rounded-xl border bg-muted/30 p-4 text-sm">
                 <div className="flex justify-between"><span className="text-muted-foreground">Sub-total</span><span className="num">{fmtINR(totals.SubTotal)}</span></div>
                 {totals.LineDiscountAmt > 0 && <div className="flex justify-between"><span className="text-muted-foreground">Service discounts</span><span className="num">− {fmtINR(totals.LineDiscountAmt)}</span></div>}
-                <div className="flex justify-between"><span className="text-muted-foreground">Quote discount <span className="num text-xs">({totals.pct.toFixed(1)}% total discount)</span></span><span className="num">− {fmtINR(q.DiscountAmt)}</span></div>
+                {totals.AppliedQuoteDiscountAmt > 0 && <div className="flex justify-between"><span className="text-muted-foreground">Quote discount</span><span className="num">− {fmtINR(totals.AppliedQuoteDiscountAmt)}</span></div>}
+                {totals.CreditAppliedAmt > 0 && <div className="flex justify-between"><span className="text-muted-foreground">Client credit applied</span><span className="num">− {fmtINR(totals.CreditAppliedAmt)}</span></div>}
+                {totals.DeferredDiscountAmt > 0 && <div className="flex justify-between text-amber-700 dark:text-amber-300"><span>Reserved for next project</span><span className="num">{fmtINR(totals.DeferredDiscountAmt)}</span></div>}
+                <div className="flex justify-between text-xs"><span className="text-muted-foreground">Total discount offered</span><span className="num">{totals.pct.toFixed(1)}%</span></div>
                 <div className="flex justify-between border-t pt-1"><span className="text-muted-foreground">Taxable amount</span><span className="num">{fmtINR(totals.TaxableAmount)}</span></div>
                 <div className="flex justify-between"><span className="text-muted-foreground">CGST (9%)</span><span className="num">{fmtINR(totals.CgstAmt)}</span></div>
                 <div className="flex justify-between"><span className="text-muted-foreground">SGST (9%)</span><span className="num">{fmtINR(totals.SgstAmt)}</span></div>
