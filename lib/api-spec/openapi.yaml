@@ -516,7 +516,7 @@ components:
           items: { $ref: "#/components/schemas/AttachmentFile" }
     QuoteDet:
       type: object
-      required: [QuoteDetId, AccServiceType, EstHrs, EstMin, Rate, Amount, AmountManualFlg, JobLimit]
+      required: [QuoteDetId, AccServiceType, EstHrs, EstMin, Rate, Amount, AmountManualFlg, LineDiscountAmt]
       properties:
         QuoteDetId: { type: integer }
         AccServiceType: { type: string }
@@ -525,7 +525,7 @@ components:
         Rate: { type: number }
         Amount: { type: number }
         AmountManualFlg: { type: string, enum: [Y, N] }
-        JobLimit: { type: number }
+        LineDiscountAmt: { type: number }
     Quote:
       allOf:
         - $ref: "#/components/schemas/Audit"
@@ -789,7 +789,7 @@ components:
         Lines: { type: array, items: { $ref: "#/components/schemas/QuoteDetInput" } }
     QuoteDetInput:
       type: object
-      required: [AccServiceType, EstHrs, EstMin, Rate, Amount, AmountManualFlg, JobLimit]
+      required: [AccServiceType, EstHrs, EstMin, Rate, Amount, AmountManualFlg, LineDiscountAmt]
       properties:
         AccServiceType: { type: string }
         EstHrs: { type: integer }
@@ -797,7 +797,7 @@ components:
         Rate: { type: number }
         Amount: { type: number }
         AmountManualFlg: { type: string, enum: [Y, N] }
-        JobLimit: { type: number }
+        LineDiscountAmt: { type: number }
     ClientCommand:
       type: object
       required: [action, client]

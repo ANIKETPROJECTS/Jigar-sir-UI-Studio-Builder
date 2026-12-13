@@ -117,19 +117,19 @@ This table stores the timeline entries attached to an enquiry, including notes, 
 
 ### `mkt.PRB_QuoteMain` — quote header and version
 
-This table stores the main details for each quote version: the enquiry it belongs to, quote number and version, dates, status and approval status, scope, terms, discount, subtotal, and total. A quote can have multiple versions for the same enquiry and quote number. The detailed service or work lines for each version are stored in `mkt.PRB_QuoteDet`.
+This table stores the main details for each quote version: the enquiry it belongs to, quote number and version, dates, status and approval status, scope, terms, quote-level discount, subtotal, and tax-inclusive total. New quote numbers restart for each enquiry and include that enquiry's number. A quote can have multiple versions for the same enquiry and quote number. The detailed service or work lines for each version are stored in `mkt.PRB_QuoteDet`.
 
 | `pkQuoteId` | `fkEnquiryId` | `QuoteNo` | `VersionNo` | `QuoteStatus` | `TotalAmt` |
 |---:|---:|---|---:|---|---:|
-| 4001 | 2001 | QT/26-27/0001 | 1 | Draft | 125000 |
+| 4001 | 2001 | QT/26-27/0006/0001 | 1 | Draft | 147500 |
 
 ### `mkt.PRB_QuoteDet` — quote line items
 
-This table holds the individual rows inside a quote, such as a service type, estimated hours and minutes, rate, amount, and any manually adjusted amount or job limit. Each row belongs to a quote in `mkt.PRB_QuoteMain`. Together, the quote header and its detail rows describe what is being offered and how the total was calculated.
+This table holds individual quote services, including estimated hours and minutes, rate, amount, and any fixed rupee discount for that service. The quote flow no longer uses Job Limit; older installations may retain that unused database column. Each row belongs to a quote in `mkt.PRB_QuoteMain`. Together, the quote header and its detail rows describe the work and how the total was calculated.
 
-| `fkQuoteId` | `cpkSrno` | `AccServiceType` | `EstHrs` | `EstMin` | `Rate` | `Amount` |
-|---:|---:|---|---:|---:|---:|---:|
-| 4001 | 1 | Video production | 40 | 0 | 3125 | 125000 |
+| `fkQuoteId` | `cpkSrno` | `AccServiceType` | `EstHrs` | `EstMin` | `Rate` | `Amount` | `LineDiscountAmt` |
+|---:|---:|---|---:|---:|---:|---:|---:|
+| 4001 | 1 | Video production | 40 | 0 | 3125 | 125000 | 0 |
 
 ### `mkt.PRB_ProjectMkt` — marketing details attached to a legacy project
 

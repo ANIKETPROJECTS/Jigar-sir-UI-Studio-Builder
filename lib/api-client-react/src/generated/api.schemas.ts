@@ -506,7 +506,7 @@ export interface QuoteDet {
   Rate: number;
   Amount: number;
   AmountManualFlg: QuoteDetAmountManualFlg;
-  JobLimit: number;
+  LineDiscountAmt: number;
 }
 
 export type QuoteQuoteStatus = typeof QuoteQuoteStatus[keyof typeof QuoteQuoteStatus];
@@ -1131,7 +1131,7 @@ export interface QuoteDetInput {
   Rate: number;
   Amount: number;
   AmountManualFlg: QuoteDetInputAmountManualFlg;
-  JobLimit: number;
+  LineDiscountAmt: number;
 }
 
 export interface QuoteInput {

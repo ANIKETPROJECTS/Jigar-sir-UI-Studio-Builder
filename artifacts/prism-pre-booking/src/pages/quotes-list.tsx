@@ -10,7 +10,7 @@ import { fmtDate, fmtINR } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { effectiveStatus } from "@/components/workspace/helpers";
 import { ArchiveRecordButton } from "@/components/archive-record-button";
-import { canPerformAction, isArchivedRecord } from "@/mock/live-data";
+import { canPerformAction, isArchivedRecord, quoteTotals } from "@/mock/live-data";
 import { NativeSelect } from "@/components/common";
 
 export default function QuotesList() {
@@ -108,7 +108,7 @@ export default function QuotesList() {
                         <td className="px-4 py-3 text-muted-foreground">{fmtDate(quote.QuoteDate)}</td>
                         <td className="px-4 py-3 text-muted-foreground">{fmtDate(quote.ValidTill)}</td>
                         <td className="px-4 py-3"><Chip tone={status === "Accepted" ? "teal" : status === "Rejected" || status === "Expired" ? "red" : "primary"}>{status}</Chip></td>
-                        <td className="px-4 py-3 text-right font-semibold tabular-nums">{fmtINR(quote.TotalAmt)}</td>
+                        <td className="px-4 py-3 text-right font-semibold tabular-nums">{fmtINR(quoteTotals(quote.Lines, quote.DiscountAmt).TotalAmt)}</td>
                         <td className="px-4 py-3 text-right text-muted-foreground"><ArrowUpRight className="ml-auto h-4 w-4" /></td>
                         <td className="px-4 py-2 text-right" onClick={(event) => event.stopPropagation()}>
                           <div className="inline-flex items-center gap-1">

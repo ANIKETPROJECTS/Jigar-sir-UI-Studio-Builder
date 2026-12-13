@@ -15,5 +15,5 @@ export interface QuoteDet {
   Rate: number;
   Amount: number;
   AmountManualFlg: QuoteDetAmountManualFlg;
-  JobLimit: number;
+  LineDiscountAmt: number;
 }

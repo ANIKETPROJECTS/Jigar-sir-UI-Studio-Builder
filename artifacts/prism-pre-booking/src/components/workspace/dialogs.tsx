@@ -4,7 +4,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from '@/components/ui/button';
 import { NativeSelect, inputCls } from '@/components/common';
 import { useDb } from '@/mock/store';
-import { service, type AttachmentFile, type EnquiryInteraction, type Quote } from '@/mock/live-data';
+import { quoteDiscountTotal, quoteTotals, service, type AttachmentFile, type EnquiryInteraction, type Quote } from '@/mock/live-data';
 import { attachmentUrl, downloadFile, FileIcon } from './cards';
 import { fmtDate, fmtDateTime, fmtINR, fmtSize } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -35,6 +35,8 @@ export function CompareDialog({ open, onOpenChange, enquiryId, initial }: { open
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const qa = quotes.find((q) => q.QuoteId === a);
   const qb = quotes.find((q) => q.QuoteId === b);
+  const totalsA = quoteTotals(qa?.Lines ?? [], qa?.DiscountAmt ?? 0);
+  const totalsB = quoteTotals(qb?.Lines ?? [], qb?.DiscountAmt ?? 0);
   const services = [...new Set([...(qa?.Lines ?? []), ...(qb?.Lines ?? [])].map((l) => l.AccServiceType))];
   const hrs = (q: Quote | undefined, s: string) => {
     const l = q?.Lines.find((x) => x.AccServiceType === s);
@@ -85,8 +87,8 @@ export function CompareDialog({ open, onOpenChange, enquiryId, initial }: { open
                     </Fragment>
                   ))}
                   <tr className="border-b bg-muted/20"><td className="px-3 py-2 font-semibold">Sub-total</td><td className="num px-3 py-2 text-right">{fmtINR(qa?.SubTotal)}</td><td className="num px-3 py-2 text-right">{fmtINR(qb?.SubTotal)}</td><td className="px-3 py-2"><Delta a={qa?.SubTotal ?? 0} b={qb?.SubTotal ?? 0} /></td></tr>
-                  <tr className="border-b bg-muted/20"><td className="px-3 py-2 font-semibold">Discount</td><td className="num px-3 py-2 text-right">{fmtINR(qa?.DiscountAmt)}</td><td className="num px-3 py-2 text-right">{fmtINR(qb?.DiscountAmt)}</td><td className="px-3 py-2"><Delta a={qa?.DiscountAmt ?? 0} b={qb?.DiscountAmt ?? 0} /></td></tr>
-                  <tr className="bg-accent/40"><td className="px-3 py-2.5 font-bold">Total</td><td className="num px-3 py-2.5 text-right font-bold">{fmtINR(qa?.TotalAmt)}</td><td className="num px-3 py-2.5 text-right font-bold">{fmtINR(qb?.TotalAmt)}</td><td className="px-3 py-2.5"><Delta a={qa?.TotalAmt ?? 0} b={qb?.TotalAmt ?? 0} /></td></tr>
+                  <tr className="border-b bg-muted/20"><td className="px-3 py-2 font-semibold">Total discounts</td><td className="num px-3 py-2 text-right">{fmtINR(qa ? quoteDiscountTotal(qa) : 0)}</td><td className="num px-3 py-2 text-right">{fmtINR(qb ? quoteDiscountTotal(qb) : 0)}</td><td className="px-3 py-2"><Delta a={qa ? quoteDiscountTotal(qa) : 0} b={qb ? quoteDiscountTotal(qb) : 0} /></td></tr>
+                  <tr className="bg-accent/40"><td className="px-3 py-2.5 font-bold">Total including GST</td><td className="num px-3 py-2.5 text-right font-bold">{fmtINR(totalsA.TotalAmt)}</td><td className="num px-3 py-2.5 text-right font-bold">{fmtINR(totalsB.TotalAmt)}</td><td className="px-3 py-2.5"><Delta a={totalsA.TotalAmt} b={totalsB.TotalAmt} /></td></tr>
                 </tbody>
               </table>
             </div>
@@ -103,6 +105,7 @@ export function QuotePreviewDialog({ quote, onClose }: { quote: Quote | null; on
   const e = db.enquiries.find((x) => x.EnquiryId === quote.fkEnquiryId);
   const c = db.customers.find((x) => x.CustId === e?.fkCustId);
   const ct = db.contacts.find((x) => x.ContId === e?.fkContId);
+  const totals = quoteTotals(quote.Lines, quote.DiscountAmt);
   return (
     <Dialog open={!!quote} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[92dvh] max-w-3xl overflow-y-auto bg-muted/60 p-6">
@@ -139,7 +142,7 @@ export function QuotePreviewDialog({ quote, onClose }: { quote: Quote | null; on
           </div>
           <table className="mt-5 w-full">
             <thead className="border-y bg-slate-50 text-[10.5px] uppercase tracking-wide text-slate-500">
-              <tr><th className="py-1.5 text-left">Service</th><th className="text-right">Hrs</th><th className="text-right">Rate</th><th className="text-right">Job Limit</th><th className="text-right">Amount</th></tr>
+              <tr><th className="py-1.5 text-left">Service</th><th className="text-right">Hrs</th><th className="text-right">Rate</th><th className="text-right">Amount</th><th className="text-right">Discount</th></tr>
             </thead>
             <tbody>
               {quote.Lines.map((l) => (
@@ -147,18 +150,22 @@ export function QuotePreviewDialog({ quote, onClose }: { quote: Quote | null; on
                   <td className="py-1.5">{l.AccServiceType}</td>
                   <td className="num text-right">{l.EstHrs}:{String(l.EstMin).padStart(2, '0')}</td>
                   <td className="num text-right">{fmtINR(l.Rate)}</td>
-                  <td className="num text-right">{l.JobLimit ? fmtINR(l.JobLimit) : '—'}</td>
                   <td className="num text-right">{fmtINR(l.Amount)}</td>
+                  <td className="num text-right">{l.LineDiscountAmt ? fmtINR(l.LineDiscountAmt) : '—'}</td>
                 </tr>
               ))}
             </tbody>
           </table>
           <div className="ml-auto mt-3 w-56 space-y-1">
-            <div className="flex justify-between"><span>Sub-total</span><span className="num">{fmtINR(quote.SubTotal)}</span></div>
-            <div className="flex justify-between"><span>Discount</span><span className="num">− {fmtINR(quote.DiscountAmt)}</span></div>
-            <div className="flex justify-between border-t-2 border-slate-800 pt-1 text-sm font-bold"><span>Total</span><span className="num">{fmtINR(quote.TotalAmt)}</span></div>
+            <div className="flex justify-between"><span>Sub-total</span><span className="num">{fmtINR(totals.SubTotal)}</span></div>
+            {totals.LineDiscountAmt > 0 && <div className="flex justify-between"><span>Service discounts</span><span className="num">− {fmtINR(totals.LineDiscountAmt)}</span></div>}
+            <div className="flex justify-between"><span>Quote discount</span><span className="num">− {fmtINR(quote.DiscountAmt)}</span></div>
+            <div className="flex justify-between border-t pt-1"><span>Taxable amount</span><span className="num">{fmtINR(totals.TaxableAmount)}</span></div>
+            <div className="flex justify-between"><span>CGST (9%)</span><span className="num">{fmtINR(totals.CgstAmt)}</span></div>
+            <div className="flex justify-between"><span>SGST (9%)</span><span className="num">{fmtINR(totals.SgstAmt)}</span></div>
+            <div className="flex justify-between border-t-2 border-slate-800 pt-1 text-sm font-bold"><span>Total including GST</span><span className="num">{fmtINR(totals.TotalAmt)}</span></div>
           </div>
-          {quote.ScopeOfWork && <div className="mt-5"><div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Scope of work</div><p className="whitespace-pre-wrap">{quote.ScopeOfWork}</p></div>}
+          {quote.ScopeOfWork && <div className="mt-5"><div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Scope of work / notes</div><p className="whitespace-pre-wrap">{quote.ScopeOfWork}</p></div>}
           {quote.Terms && <div className="mt-3"><div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Terms</div><p className="whitespace-pre-wrap">{quote.Terms}</p></div>}
           <div className="mt-6 text-[11px] text-slate-500">{db.users.find((user) => user.UserId === quote.fkUserIDO)?.UserName ?? 'PRISM Studios'} · Marketing, PRISM Studios</div>
         </div>

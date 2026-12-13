@@ -306,7 +306,7 @@ export const GetPrismBootstrapResponse = zod.object({
   "Rate": zod.number(),
   "Amount": zod.number(),
   "AmountManualFlg": zod.enum(['Y', 'N']),
-  "JobLimit": zod.number()
+  "LineDiscountAmt": zod.number()
 }))
 }))),
   "lookups": zod.object({
@@ -542,7 +542,7 @@ export const ExecutePrismCommandBody = zod.union([zod.object({
   "Rate": zod.number(),
   "Amount": zod.number(),
   "AmountManualFlg": zod.enum(['Y', 'N']),
-  "JobLimit": zod.number()
+  "LineDiscountAmt": zod.number()
 }))
 })
 }),zod.object({
@@ -774,7 +774,7 @@ export const ExecutePrismCommandResponse = zod.object({
   "Rate": zod.number(),
   "Amount": zod.number(),
   "AmountManualFlg": zod.enum(['Y', 'N']),
-  "JobLimit": zod.number()
+  "LineDiscountAmt": zod.number()
 }))
 }))),
   "lookups": zod.object({

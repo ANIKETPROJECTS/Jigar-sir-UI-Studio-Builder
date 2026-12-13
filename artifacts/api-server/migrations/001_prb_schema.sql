@@ -156,7 +156,7 @@ BEGIN TRY
       [Rate] decimal(18,2) NOT NULL,
       [Amount] decimal(18,2) NOT NULL,
       [AmountManualFlg] varchar(2) NOT NULL CONSTRAINT [DF_PRB_QuoteDet_AmountManualFlg] DEFAULT ('N'),
-      [JobLimit] decimal(18,2) NOT NULL CONSTRAINT [DF_PRB_QuoteDet_JobLimit] DEFAULT (0),
+      [LineDiscountAmt] decimal(18,2) NOT NULL CONSTRAINT [DF_PRB_QuoteDet_LineDiscountAmt] DEFAULT (0),
       [fkUserIDO] bigint NOT NULL,
       [fkUserID] bigint NOT NULL,
       [CreateDate] datetime2(3) NOT NULL,

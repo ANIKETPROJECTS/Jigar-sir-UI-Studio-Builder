@@ -271,7 +271,7 @@ export interface DataService {
   getQuotes(enquiryId: number): Quote[];
   saveQuote(quote: Quote): Promise<Quote>;
   nextEnqNo(): string;
-  nextQuoteNo(): string;
+  nextQuoteNo(enquiryNo: string): string;
   addLookup(key: keyof Db["lookups"], value: string): Promise<void>;
 }
 
@@ -481,7 +481,7 @@ export const service: DataService = {
             Rate,
             Amount,
             AmountManualFlg,
-            JobLimit,
+            LineDiscountAmt,
           }) => ({
             AccServiceType,
             EstHrs,
@@ -489,7 +489,7 @@ export const service: DataService = {
             Rate,
             Amount,
             AmountManualFlg,
-            JobLimit,
+            LineDiscountAmt,
           }),
         ),
       },
@@ -500,8 +500,16 @@ export const service: DataService = {
   },
   nextEnqNo: () =>
     `ENQ/${fiscalYear()}/${String(db.seq.enq + 1).padStart(4, "0")}`,
-  nextQuoteNo: () =>
-    `QT/${fiscalYear()}/${String(db.seq.quote + 1).padStart(4, "0")}`,
+  nextQuoteNo: (enquiryNo) => {
+    const prefix = `QT/${enquiryNo.replace(/^ENQ\//, "")}/`;
+    const sequence = db.quotes
+      .filter((quote) => quote.QuoteNo.startsWith(prefix))
+      .reduce((max, quote) => {
+        const value = Number(quote.QuoteNo.slice(prefix.length));
+        return Number.isInteger(value) ? Math.max(max, value) : max;
+      }, 0) + 1;
+    return `${prefix}${String(sequence).padStart(4, "0")}`;
+  },
   async addLookup(key, value) {
     await execute({ action: "addLookup", LookupType: key, Value: value });
   },
@@ -549,11 +557,21 @@ export function isArchivedRecord(
 }
 
 export const quoteTotals = (lines: QuoteDet[], discount: number) => {
-  const SubTotal = lines.reduce((sum, line) => sum + (Number(line.Amount) || 0), 0);
-  const TotalAmt = Math.max(0, SubTotal - (Number(discount) || 0));
-  const pct = SubTotal ? ((Number(discount) || 0) / SubTotal) * 100 : 0;
-  return { SubTotal, TotalAmt, pct };
+  const money = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
+  const SubTotal = money(lines.reduce((sum, line) => sum + (Number(line.Amount) || 0), 0));
+  const LineDiscountAmt = money(lines.reduce((sum, line) => sum + (Number(line.LineDiscountAmt) || 0), 0));
+  const DiscountAmt = money(Number(discount) || 0);
+  const TotalDiscountAmt = money(LineDiscountAmt + DiscountAmt);
+  const TaxableAmount = Math.max(0, SubTotal - TotalDiscountAmt);
+  const CgstAmt = money(TaxableAmount * 0.09);
+  const SgstAmt = CgstAmt;
+  const TotalAmt = money(TaxableAmount + CgstAmt + SgstAmt);
+  const pct = SubTotal ? (TotalDiscountAmt / SubTotal) * 100 : 0;
+  return { SubTotal, LineDiscountAmt, DiscountAmt, TotalDiscountAmt, TaxableAmount, CgstAmt, SgstAmt, TotalAmt, pct };
 };
+
+export const quoteDiscountTotal = (quote: Pick<Quote, "Lines" | "DiscountAmt">) =>
+  quoteTotals(quote.Lines, quote.DiscountAmt).TotalDiscountAmt;
 
 export const calcLineAmount = (rate: number, hours: number, minutes: number) =>
   Math.round(rate * (hours + minutes / 60));

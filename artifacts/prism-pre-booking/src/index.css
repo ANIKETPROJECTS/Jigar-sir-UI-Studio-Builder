@@ -435,6 +435,9 @@
 
 @layer base {
   .num { font-family: var(--app-font-mono); font-feature-settings: "tnum"; }
+  input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
   ::-webkit-scrollbar { width: 8px; height: 8px; }
   ::-webkit-scrollbar-thumb { background: hsl(var(--border)); border-radius: 8px; }
   ::-webkit-scrollbar-track { background: transparent; }

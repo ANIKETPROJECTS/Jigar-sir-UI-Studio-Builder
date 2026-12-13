@@ -1884,18 +1884,44 @@ async function saveQuote(
   actorId: number,
   input: QuoteInput,
 ): Promise<number> {
+  const money = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
+  const lineDiscountTotal = money(input.Lines.reduce((sum, line) => {
+    const amount = Number(line.Amount);
+    const discount = Number(line.LineDiscountAmt);
+    if (!Number.isFinite(amount) || amount < 0 || !Number.isFinite(discount) || discount < 0 || discount > amount) {
+      throw new ApiError(400, "Each service discount must be between ₹0 and that service amount.");
+    }
+    return sum + discount;
+  }, 0));
+  const calculatedSubTotal = money(input.Lines.reduce((sum, line) => sum + Number(line.Amount), 0));
+  const globalDiscount = Number(input.DiscountAmt);
+  if (!Number.isFinite(globalDiscount) || globalDiscount < 0 || globalDiscount > calculatedSubTotal - lineDiscountTotal) {
+    throw new ApiError(400, "The quote discount cannot exceed the remaining amount after service discounts.");
+  }
+  const taxableAmount = money(Math.max(0, calculatedSubTotal - lineDiscountTotal - globalDiscount));
+  const cgstAmount = money(taxableAmount * 0.09);
+  const sgstAmount = cgstAmount;
+  const calculatedTotal = money(taxableAmount + cgstAmount + sgstAmount);
+  const lineDiscountSchema = await transaction.request().query<{ installed: number }>(`
+    SELECT CASE WHEN COL_LENGTH(N'mkt.PRB_QuoteDet', N'LineDiscountAmt') IS NULL THEN 0 ELSE 1 END AS installed
+  `);
+  const lineDiscountColumnInstalled = lineDiscountSchema.recordset[0]?.installed === 1;
+  if (!lineDiscountColumnInstalled && lineDiscountTotal > 0) {
+    throw new ApiError(409, "Per-service discounts are not enabled yet. Ask your PRISM administrator to run migration 009_prb_quote_line_discounts.sql.");
+  }
   for (const line of input.Lines) {
     await addLookup(transaction, actorId, "AccServiceType", line.AccServiceType);
   }
   const enquiry = await transaction
     .request()
     .input("EnquiryId", sql.BigInt, input.fkEnquiryId)
-    .query<{ EnquiryId: number }>(`
-      SELECT [pkEnquiryId] AS [EnquiryId]
+    .query<{ EnquiryId: number; EnqNo: string }>(`
+      SELECT [pkEnquiryId] AS [EnquiryId], [EnqNo]
       FROM [mkt].[PRB_Enquiry] WITH (UPDLOCK, HOLDLOCK)
       WHERE [pkEnquiryId] = @EnquiryId
     `);
   if (!enquiry.recordset[0]) throw new ApiError(404, "The enquiry no longer exists.");
+  const enquiryNo = String(enquiry.recordset[0].EnqNo);
 
   const existingResult =
     input.QuoteId > 0
@@ -1916,7 +1942,7 @@ async function saveQuote(
     throw new ApiError(404, "The requested quote no longer exists.");
   }
 
-  if (!existing && input.QuoteNo.trim()) {
+  if (!existing && input.VersionNo > 1 && input.QuoteNo.trim()) {
     const latest = await transaction
       .request()
       .input("EnquiryId", sql.BigInt, input.fkEnquiryId)
@@ -1932,6 +1958,9 @@ async function saveQuote(
       `);
     existing = latest.recordset[0];
   }
+  if (!existing && input.VersionNo > 1) {
+    throw new ApiError(404, "The quote being revised no longer exists.");
+  }
 
   if (existing && Number(existing["fkEnquiryId"]) !== input.fkEnquiryId) {
     throw new ApiError(400, "The quote does not belong to this enquiry.");
@@ -1939,12 +1968,15 @@ async function saveQuote(
 
   let existingLines: SqlRow[] = [];
   if (existing) {
+    const lineDiscountSelect = lineDiscountColumnInstalled
+      ? "[LineDiscountAmt]"
+      : "CAST(0 AS decimal(18,2)) AS [LineDiscountAmt]";
     const existingLinesResult = await transaction
       .request()
       .input("QuoteId", sql.BigInt, Number(existing["QuoteId"]))
       .query<SqlRow>(`
         SELECT [AccServiceType], [EstHrs], [EstMin], [Rate], [Amount],
-               [AmountManualFlg], [JobLimit]
+               [AmountManualFlg], ${lineDiscountSelect}
         FROM [mkt].[PRB_QuoteDet]
         WHERE [fkQuoteId] = @QuoteId ORDER BY [cpkSrno]
       `);
@@ -1961,7 +1993,7 @@ async function saveQuote(
           Number(line["Rate"]) === candidate.Rate &&
           Number(line["Amount"]) === candidate.Amount &&
           String(line["AmountManualFlg"]) === candidate.AmountManualFlg &&
-          Number(line["JobLimit"]) === candidate.JobLimit
+          Number(line["LineDiscountAmt"]) === candidate.LineDiscountAmt
         );
       });
     const sameContent =
@@ -1972,8 +2004,8 @@ async function saveQuote(
       String(existing["Terms"]) === input.Terms &&
       Number(existing["DiscountAmt"]) === input.DiscountAmt &&
       String(existing["DiscountAdjustFlg"]) === input.DiscountAdjustFlg &&
-      Number(existing["SubTotal"]) === input.SubTotal &&
-      Number(existing["TotalAmt"]) === input.TotalAmt &&
+      Number(existing["SubTotal"]) === calculatedSubTotal &&
+      Number(existing["TotalAmt"]) === calculatedTotal &&
       new Date(String(existing["ValidTill"])).toISOString().slice(0, 10) ===
         input.ValidTill.toISOString().slice(0, 10);
 
@@ -2013,9 +2045,24 @@ async function saveQuote(
     }
   }
 
-  const quoteNo = existing
-    ? String(existing["QuoteNo"])
-    : await nextBusinessNumber(transaction, "QUOTE", actorId);
+  let quoteNo: string;
+  if (existing) {
+    quoteNo = String(existing["QuoteNo"]);
+  } else {
+    const prefix = `QT/${enquiryNo.replace(/^ENQ\//, "")}/`;
+    const sequenceResult = await transaction
+      .request()
+      .input("EnquiryId", sql.BigInt, input.fkEnquiryId)
+      .input("Prefix", sql.NVarChar(40), prefix)
+      .query<{ NextSequence: number }>(`
+        SELECT COALESCE(MAX(TRY_CONVERT(int, SUBSTRING([QuoteNo], LEN(@Prefix) + 1, 40))), 0) + 1 AS [NextSequence]
+        FROM [mkt].[PRB_QuoteMain] WITH (UPDLOCK, HOLDLOCK)
+        WHERE [fkEnquiryId] = @EnquiryId
+          AND LEFT([QuoteNo], LEN(@Prefix)) = @Prefix
+      `);
+    const nextSequence = Number(sequenceResult.recordset[0]?.NextSequence ?? 1);
+    quoteNo = `${prefix}${String(nextSequence).padStart(4, "0")}`;
+  }
   const versionResult = await transaction
     .request()
     .input("EnquiryId", sql.BigInt, input.fkEnquiryId)
@@ -2043,8 +2090,8 @@ async function saveQuote(
     .input("Terms", sql.NVarChar(sql.MAX), input.Terms)
     .input("DiscountAmt", sql.Decimal(18, 2), input.DiscountAmt)
     .input("DiscountAdjustFlg", sql.VarChar(2), input.DiscountAdjustFlg)
-    .input("SubTotal", sql.Decimal(18, 2), input.SubTotal)
-    .input("TotalAmt", sql.Decimal(18, 2), input.TotalAmt)
+    .input("SubTotal", sql.Decimal(18, 2), calculatedSubTotal)
+    .input("TotalAmt", sql.Decimal(18, 2), calculatedTotal)
     .input("UserId", sql.BigInt, actorId)
     .input("Now", sql.DateTime2(3), now)
     .query(`
@@ -2059,7 +2106,7 @@ async function saveQuote(
          @DiscountAdjustFlg, @SubTotal, @TotalAmt, @UserId, @UserId, @Now, @Now)
     `);
   for (const [index, line] of input.Lines.entries()) {
-    await transaction
+    const lineInsert = transaction
       .request()
       .input("QuoteId", sql.BigInt, quoteId)
       .input("Sequence", sql.Int, index + 1)
@@ -2069,17 +2116,21 @@ async function saveQuote(
       .input("Rate", sql.Decimal(18, 2), line.Rate)
       .input("Amount", sql.Decimal(18, 2), line.Amount)
       .input("AmountManualFlg", sql.VarChar(2), line.AmountManualFlg)
-      .input("JobLimit", sql.Decimal(18, 2), line.JobLimit)
       .input("UserId", sql.BigInt, actorId)
-      .input("Now", sql.DateTime2(3), now)
-      .query(`
+      .input("Now", sql.DateTime2(3), now);
+    if (lineDiscountColumnInstalled) {
+      lineInsert.input("LineDiscountAmt", sql.Decimal(18, 2), line.LineDiscountAmt);
+    }
+    const discountColumn = lineDiscountColumnInstalled ? ", [LineDiscountAmt]" : "";
+    const discountValue = lineDiscountColumnInstalled ? ", @LineDiscountAmt" : "";
+    await lineInsert.query(`
         INSERT INTO [mkt].[PRB_QuoteDet]
           ([fkQuoteId], [cpkSrno], [AccServiceType], [EstHrs], [EstMin], [Rate],
-           [Amount], [AmountManualFlg], [JobLimit], [fkUserIDO], [fkUserID],
+           [Amount], [AmountManualFlg]${discountColumn}, [fkUserIDO], [fkUserID],
            [CreateDate], [ModifiedDate])
         VALUES
           (@QuoteId, @Sequence, @ServiceType, @EstHrs, @EstMin, @Rate,
-           @Amount, @AmountManualFlg, @JobLimit, @UserId, @UserId, @Now, @Now)
+           @Amount, @AmountManualFlg${discountValue}, @UserId, @UserId, @Now, @Now)
       `);
   }
   if (existing) {
@@ -2124,8 +2175,8 @@ async function saveQuote(
       Terms: input.Terms,
       DiscountAmt: input.DiscountAmt,
       DiscountAdjustFlg: input.DiscountAdjustFlg,
-      SubTotal: input.SubTotal,
-      TotalAmt: input.TotalAmt,
+      SubTotal: calculatedSubTotal,
+      TotalAmt: calculatedTotal,
       Lines: input.Lines,
     }),
   });

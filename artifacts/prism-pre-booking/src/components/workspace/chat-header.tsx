@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Chip, inputCls } from '@/components/common';
 import { useDb } from '@/mock/store';
-import { canPerformAction, service, type Stage } from '@/mock/live-data';
+import { canPerformAction, quoteDiscountTotal, quoteTotals, service, type Stage } from '@/mock/live-data';
 import { daysBetween, fmtDateTime, fmtINR, fromLocalInput, isOverdue, toLocalInput } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { effectiveStatus, moveStage, runDbAction, sys, useWs } from './helpers';
@@ -127,7 +127,7 @@ function PinnedStrip() {
           <span className="flex items-center gap-1.5">
             <span className="num text-xs">{latest.QuoteNo.split('/').pop()}</span>
             <span className="rounded bg-primary/10 px-1 text-[10px] font-bold text-primary">V{latest.VersionNo}</span>
-            <span className="num">{fmtINR(latest.TotalAmt)}</span>
+            <span className="num">{fmtINR(quoteTotals(latest.Lines, latest.DiscountAmt).TotalAmt)}</span>
             <Chip className="text-[10px]">{effectiveStatus(latest)}</Chip>
           </span>
         ) : (
@@ -135,7 +135,7 @@ function PinnedStrip() {
         )}
       </Cell>
       <Cell label="Discount">
-        <span className="num">{latest ? fmtINR(latest.DiscountAmt) : '—'}</span>
+        <span className="num">{latest ? fmtINR(quoteDiscountTotal(latest)) : '—'}</span>
         {latest && latest.ApprovalStatus === 'Pending' && <Chip tone="amber" className="ml-1.5 text-[10px]">Needs approval</Chip>}
       </Cell>
       <Cell label="Rate asked vs offered">

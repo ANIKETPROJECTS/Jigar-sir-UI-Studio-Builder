@@ -29,7 +29,7 @@ export function WonDialog({ open, onOpenChange, enquiry }: { open: boolean; onOp
     source?.Lines.forEach((l, i) => {
       const cur = est.get(l.AccServiceType);
       const h = Math.round((l.EstHrs + l.EstMin / 60) * 100) / 100;
-      const lim = l.JobLimit || l.Amount;
+      const lim = Math.max(0, l.Amount - l.LineDiscountAmt);
       if (cur) est.set(l.AccServiceType, { ...cur, EstHrs: cur.EstHrs + h, LimitValue: cur.LimitValue + lim });
       else est.set(l.AccServiceType, { EstId: Date.now() + i, AccServiceType: l.AccServiceType, EstHrs: h, LimitValue: lim, AlertPct: 80 });
     });

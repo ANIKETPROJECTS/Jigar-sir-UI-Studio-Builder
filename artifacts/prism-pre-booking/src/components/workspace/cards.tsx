@@ -2,7 +2,7 @@ import { ArrowDownRight, ArrowUpRight, Clock, Download, Eye, File, FileSpreadshe
 import { Button } from '@/components/ui/button';
 import { Chip } from '@/components/common';
 import { useDb, useUi, canApprove } from '@/mock/store';
-import { canPerformAction, service, type ApprovalStatus, type AttachmentFile, type EnquiryInteraction, type Quote } from '@/mock/live-data';
+import { canPerformAction, quoteDiscountTotal, quoteTotals, service, type ApprovalStatus, type AttachmentFile, type EnquiryInteraction, type Quote } from '@/mock/live-data';
 import { runDbAction } from './helpers';
 import { fmtDate, fmtINR, fmtSize } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -68,11 +68,11 @@ export function QuoteCard({ quote }: { quote: Quote }) {
         ))}
         <div className="mt-1.5 flex justify-between border-t pt-1.5 text-muted-foreground">
           <span>Discount{quote.DiscountAdjustFlg === 'Y' ? ' (adjust next project)' : ''}</span>
-          <span className="num">− {fmtINR(quote.DiscountAmt)}</span>
+          <span className="num">− {fmtINR(quoteDiscountTotal(quote))}</span>
         </div>
         <div className="flex items-baseline justify-between">
           <span className="font-semibold">Total</span>
-          <span className="num text-[17px] font-bold">{fmtINR(quote.TotalAmt)}</span>
+          <span className="num text-[17px] font-bold">{fmtINR(quoteTotals(quote.Lines, quote.DiscountAmt).TotalAmt)}</span>
         </div>
         <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
           <Timer className="h-3 w-3" /> Valid till {fmtDate(quote.ValidTill)} · <span className={cn(st === 'Expired' && 'text-amber-600')}>{countdown(quote.ValidTill)}</span>

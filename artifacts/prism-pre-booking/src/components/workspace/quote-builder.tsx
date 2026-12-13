@@ -4,7 +4,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Button } from '@/components/ui/button';
 import { Chip, EditableList, YNToggle, inputCls } from '@/components/common';
 import { useDb } from '@/mock/store';
-import { canPerformAction, DISCOUNT_THRESHOLD_PCT, TEMPLATES, calcLineAmount, quoteTotals, service, type Channel, type Enquiry, type Quote, type QuoteDet } from '@/mock/live-data';
+import { canPerformAction, DISCOUNT_THRESHOLD_PCT, TEMPLATES, calcLineAmount, quoteDiscountTotal, quoteTotals, service, type Channel, type Enquiry, type Quote, type QuoteDet } from '@/mock/live-data';
 import { fmtINR, fromLocalInput, toLocalInput } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
@@ -14,7 +14,7 @@ import { approvalFor, fillTemplate, runDbAction, sendQuote, sys, templateCtx, ty
 
 const addDays = (d: number) => new Date(Date.now() + d * 86400000).toISOString();
 let tmp = -1;
-const newLine = (): QuoteDet => ({ QuoteDetId: tmp--, AccServiceType: 'Sound & Music', EstHrs: 0, EstMin: 0, Rate: 0, Amount: 0, AmountManualFlg: 'N', JobLimit: 0 });
+const newLine = (): QuoteDet => ({ QuoteDetId: tmp--, AccServiceType: 'Sound & Music', EstHrs: 0, EstMin: 0, Rate: 0, Amount: 0, AmountManualFlg: 'N', LineDiscountAmt: 0 });
 
 function buildDraft(mode: QuoteMode, e: Enquiry, quotes: Quote[]): { q: Quote; prev: Quote | null } {
   const now = new Date().toISOString();
@@ -31,7 +31,7 @@ function buildDraft(mode: QuoteMode, e: Enquiry, quotes: Quote[]): { q: Quote; p
     };
   }
   return {
-    q: { QuoteId: 0, fkEnquiryId: e.EnquiryId, QuoteNo: service.nextQuoteNo(), VersionNo: 1, QuoteDate: now, ValidTill: addDays(15), QuoteStatus: 'Draft', ApprovalStatus: 'Not Required', ScopeOfWork: e.Requirement, Terms: '50% advance. Balance before final deliverables. GST extra at 18%.', DiscountAmt: 0, DiscountAdjustFlg: 'N', SubTotal: 0, TotalAmt: 0, Lines: [newLine()], fkUserIDO: 1, fkUserID: 1, CreateDate: '', ModifiedDate: '' },
+    q: { QuoteId: 0, fkEnquiryId: e.EnquiryId, QuoteNo: service.nextQuoteNo(e.EnqNo), VersionNo: 1, QuoteDate: now, ValidTill: addDays(15), QuoteStatus: 'Draft', ApprovalStatus: 'Not Required', ScopeOfWork: '', Terms: '50% advance. Balance before final deliverables.', DiscountAmt: 0, DiscountAdjustFlg: 'N', SubTotal: 0, TotalAmt: 0, Lines: [newLine()], fkUserIDO: 1, fkUserID: 1, CreateDate: '', ModifiedDate: '' },
     prev: null,
   };
 }
@@ -59,7 +59,7 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
     setSendOpen(mode.mode === 'edit' && d.q.QuoteStatus !== 'Draft');
   }, [mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const totals = useMemo(() => (q ? quoteTotals(q.Lines, q.DiscountAmt) : { SubTotal: 0, TotalAmt: 0, pct: 0 }), [q]);
+  const totals = useMemo(() => quoteTotals(q?.Lines ?? [], q?.DiscountAmt ?? 0), [q]);
   const over = totals.pct > DISCOUNT_THRESHOLD_PCT;
 
   useEffect(() => {
@@ -78,6 +78,7 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
         if (j !== i) return l;
         const n = { ...l, ...patch };
         if (n.AmountManualFlg === 'N') n.Amount = calcLineAmount(Number(n.Rate) || 0, Number(n.EstHrs) || 0, Number(n.EstMin) || 0);
+        n.LineDiscountAmt = Math.min(Math.max(0, Number(n.LineDiscountAmt) || 0), Math.max(0, Number(n.Amount) || 0));
         return n;
       });
       return { ...x, Lines };
@@ -92,7 +93,13 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
       return { ...x, Lines: L };
     });
   const prevLine = (l: QuoteDet) => prev?.Lines.find((p) => p.AccServiceType === l.AccServiceType);
-  const valid = q.Lines.length > 0 && q.Lines.every((l) => l.AccServiceType.trim()) && totals.SubTotal > 0;
+  const originalQuote = q.QuoteId ? db.quotes.find((x) => x.QuoteId === q.QuoteId) : undefined;
+  const approvalBaseline = originalQuote ?? prev ?? undefined;
+  const valid = q.Lines.length > 0
+    && q.Lines.every((l) => l.AccServiceType.trim() && l.LineDiscountAmt >= 0 && l.LineDiscountAmt <= l.Amount)
+    && q.DiscountAmt >= 0
+    && q.DiscountAmt <= Math.max(0, totals.SubTotal - totals.LineDiscountAmt)
+    && totals.SubTotal > 0;
 
   const persist = async (): Promise<Quote | null> => {
     if (!valid) {
@@ -100,7 +107,12 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
       return null;
     }
     const isNewVersion = !q.QuoteId;
-    const rec: Quote = { ...q, SubTotal: totals.SubTotal, TotalAmt: totals.TotalAmt, ApprovalStatus: approvalFor(totals.pct, q.QuoteId ? db.quotes.find((x) => x.QuoteId === q.QuoteId) : undefined, q.DiscountAmt) };
+    const rec: Quote = {
+      ...q,
+      SubTotal: totals.SubTotal,
+      TotalAmt: totals.TotalAmt,
+      ApprovalStatus: approvalFor(totals.pct, approvalBaseline, totals.TotalDiscountAmt, approvalBaseline ? quoteDiscountTotal(approvalBaseline) : undefined),
+    };
     const saved = await runDbAction(() => service.saveQuote(rec), 'Quote could not be saved');
     if (!saved) return null;
     if (isNewVersion) {
@@ -118,7 +130,7 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
         'Quote activity could not be saved',
       );
     }
-    if (saved.ApprovalStatus === 'Pending' && rec.ApprovalStatus !== db.quotes.find((x) => x.QuoteId === q.QuoteId)?.ApprovalStatus) sys(enquiry.EnquiryId, `Discount ${totals.pct.toFixed(1)}% on ${saved.QuoteNo} V${saved.VersionNo} needs approval`);
+    if (saved.ApprovalStatus === 'Pending' && rec.ApprovalStatus !== approvalBaseline?.ApprovalStatus) sys(enquiry.EnquiryId, `Discount ${totals.pct.toFixed(1)}% on ${saved.QuoteNo} V${saved.VersionNo} needs approval`);
     setQ(saved);
     return saved;
   };
@@ -148,7 +160,7 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
             <SheetTitle className="num text-lg">{q.QuoteNo}</SheetTitle>
             <span className="rounded-md bg-primary px-1.5 py-0.5 text-[11px] font-bold text-primary-foreground">V{q.VersionNo}</span>
             <Chip>{q.QuoteStatus}</Chip>
-            <ApprovalBadge s={over ? (q.ApprovalStatus === 'Approved' && db.quotes.find((x) => x.QuoteId === q.QuoteId)?.DiscountAmt === q.DiscountAmt ? 'Approved' : 'Pending') : 'Not Required'} />
+            <ApprovalBadge s={over ? (q.ApprovalStatus === 'Approved' && approvalBaseline && quoteDiscountTotal(approvalBaseline) === totals.TotalDiscountAmt ? 'Approved' : 'Pending') : 'Not Required'} />
             {prev && <span className="text-xs text-muted-foreground">Revising from V{prev.VersionNo} – changed rates are highlighted</span>}
           </div>
           <SheetDescription className="sr-only">Quote builder</SheetDescription>
@@ -172,7 +184,7 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
                   <th className="w-20 px-2 py-2 text-right">Est Min</th>
                   <th className="w-28 px-2 py-2 text-right">Rate</th>
                   <th className="w-36 px-2 py-2 text-right">Amount</th>
-                  <th className="w-28 px-2 py-2 text-right">Job Limit</th>
+                  <th className="w-28 px-2 py-2 text-right">Discount ₹</th>
                   <th className="w-12 px-2 py-2" />
                 </tr>
               </thead>
@@ -202,7 +214,7 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
                         </div>
                         <div className="mt-0.5 text-right text-[10px] text-muted-foreground">{l.AmountManualFlg === 'Y' ? 'manual' : 'auto'}</div>
                       </td>
-                      <td className="px-2 py-1.5"><input type="number" className={num} value={l.JobLimit} onChange={(ev) => setL(i, { JobLimit: Number(ev.target.value) })} onKeyDown={(ev) => { if (ev.key === 'Enter' && i === q.Lines.length - 1) { ev.preventDefault(); setQ({ ...q, Lines: [...q.Lines, newLine()] }); } }} data-testid={`input-line-limit-${i}`} /></td>
+                      <td className="px-2 py-1.5"><input type="number" min={0} max={l.Amount} className={num} value={l.LineDiscountAmt} onChange={(ev) => setL(i, { LineDiscountAmt: Math.min(Math.max(0, Number(ev.target.value) || 0), l.Amount) })} onKeyDown={(ev) => { if (ev.key === 'Enter' && i === q.Lines.length - 1) { ev.preventDefault(); setQ({ ...q, Lines: [...q.Lines, newLine()] }); } }} data-testid={`input-line-discount-${i}`} /></td>
                       <td className="px-2 py-1.5"><button onClick={() => setQ({ ...q, Lines: q.Lines.filter((_, j) => j !== i) })} className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive" data-testid={`button-remove-line-${i}`}><Trash2 className="h-3.5 w-3.5" /></button></td>
                     </tr>
                   );
@@ -210,26 +222,30 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
               </tbody>
             </table>
             <button onClick={() => setQ({ ...q, Lines: [...q.Lines, newLine()] })} className="flex w-full items-center justify-center gap-1.5 border-t bg-muted/20 py-2 text-xs font-semibold text-primary hover:bg-accent" data-testid="button-add-line">
-              <Plus className="h-3.5 w-3.5" /> Add line <span className="font-normal text-muted-foreground">(or Enter in last Job Limit)</span>
+              <Plus className="h-3.5 w-3.5" /> Add line <span className="font-normal text-muted-foreground">(or press Enter in the last discount field)</span>
             </button>
           </div>
 
           <div className="grid gap-5 md:grid-cols-[1.4fr_1fr]">
             <div className="space-y-3">
-              <label className="block text-xs"><span className="mb-1 block font-semibold text-muted-foreground">Scope of Work</span><textarea rows={5} className={inputCls} value={q.ScopeOfWork} onChange={(ev) => setQ({ ...q, ScopeOfWork: ev.target.value })} data-testid="input-scope" /></label>
+              <label className="block text-xs"><span className="mb-1 block font-semibold text-muted-foreground">Scope of Work / Notes</span><textarea rows={5} className={inputCls} value={q.ScopeOfWork} onChange={(ev) => setQ({ ...q, ScopeOfWork: ev.target.value })} data-testid="input-scope" /></label>
               <label className="block text-xs"><span className="mb-1 block font-semibold text-muted-foreground">Terms</span><textarea rows={3} className={inputCls} value={q.Terms} onChange={(ev) => setQ({ ...q, Terms: ev.target.value })} data-testid="input-terms" /></label>
             </div>
             <div className="space-y-3">
               <label className="block text-xs">
                 <span className="mb-1 block font-semibold text-muted-foreground">Discount Amount (₹)</span>
-                <input type="number" className={cn(inputCls, 'num')} value={q.DiscountAmt} onChange={(ev) => setQ({ ...q, DiscountAmt: Number(ev.target.value) })} data-testid="input-discount" />
+                <input type="number" min={0} max={Math.max(0, totals.SubTotal - totals.LineDiscountAmt)} className={cn(inputCls, 'num')} value={q.DiscountAmt} onChange={(ev) => setQ({ ...q, DiscountAmt: Math.min(Math.max(0, Number(ev.target.value) || 0), Math.max(0, totals.SubTotal - totals.LineDiscountAmt)) })} data-testid="input-discount" />
                 {prev && prev.DiscountAmt !== q.DiscountAmt && <span className="num mt-0.5 block text-[10px] text-amber-700">was {fmtINR(prev.DiscountAmt)}</span>}
               </label>
               <YNToggle label="Adjust this discount in next project" value={q.DiscountAdjustFlg} onChange={(v) => setQ({ ...q, DiscountAdjustFlg: v })} testid="switch-discount-adjust" />
               <div className="space-y-1.5 rounded-xl border bg-muted/30 p-4 text-sm">
                 <div className="flex justify-between"><span className="text-muted-foreground">Sub-total</span><span className="num">{fmtINR(totals.SubTotal)}</span></div>
-                <div className="flex justify-between"><span className="text-muted-foreground">Discount <span className="num text-xs">({totals.pct.toFixed(1)}%)</span></span><span className="num">− {fmtINR(q.DiscountAmt)}</span></div>
-                <div className="flex items-baseline justify-between border-t pt-1.5"><span className="font-bold">Total</span><span className="num text-xl font-bold" data-testid="text-quote-total">{fmtINR(totals.TotalAmt)}</span></div>
+                {totals.LineDiscountAmt > 0 && <div className="flex justify-between"><span className="text-muted-foreground">Service discounts</span><span className="num">− {fmtINR(totals.LineDiscountAmt)}</span></div>}
+                <div className="flex justify-between"><span className="text-muted-foreground">Quote discount <span className="num text-xs">({totals.pct.toFixed(1)}% total discount)</span></span><span className="num">− {fmtINR(q.DiscountAmt)}</span></div>
+                <div className="flex justify-between border-t pt-1"><span className="text-muted-foreground">Taxable amount</span><span className="num">{fmtINR(totals.TaxableAmount)}</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">CGST (9%)</span><span className="num">{fmtINR(totals.CgstAmt)}</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">SGST (9%)</span><span className="num">{fmtINR(totals.SgstAmt)}</span></div>
+                <div className="flex items-baseline justify-between border-t pt-1.5"><span className="font-bold">Total including GST</span><span className="num text-xl font-bold" data-testid="text-quote-total">{fmtINR(totals.TotalAmt)}</span></div>
               </div>
               {over && (
                 <div className="panel-in flex gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-[12.5px] text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200" data-testid="banner-approval">

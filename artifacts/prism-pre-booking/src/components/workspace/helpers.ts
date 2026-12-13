@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import { canPerformAction, CURRENT_USER_ID, DISCOUNT_THRESHOLD_PCT, STAGES, service, type AttachmentFile, type Channel, type Enquiry, type EnquiryInteraction, type Quote, type Stage } from '@/mock/live-data';
+import { canPerformAction, CURRENT_USER_ID, DISCOUNT_THRESHOLD_PCT, STAGES, quoteTotals, service, type AttachmentFile, type Channel, type Enquiry, type EnquiryInteraction, type Quote, type Stage } from '@/mock/live-data';
 import { fmtDate, fmtINR } from '@/lib/format';
 import { toast } from '@/hooks/use-toast';
 
@@ -40,8 +40,8 @@ export function sys(fkEnquiryId: number, Body: string) {
 }
 
 export const effectiveStatus = (q: Quote) => (q.QuoteStatus === 'Sent' && +new Date(q.ValidTill) < Date.now() ? 'Expired' : q.QuoteStatus);
-export const approvalFor = (pct: number, prev?: Quote, discount?: number) =>
-  pct > DISCOUNT_THRESHOLD_PCT ? (prev && prev.ApprovalStatus === 'Approved' && prev.DiscountAmt === discount ? 'Approved' : 'Pending') : 'Not Required';
+export const approvalFor = (pct: number, prev?: Quote, discount?: number, prevDiscount = prev?.DiscountAmt) =>
+  pct > DISCOUNT_THRESHOLD_PCT ? (prev && prev.ApprovalStatus === 'Approved' && prevDiscount === discount ? 'Approved' : 'Pending') : 'Not Required';
 
 export function fillTemplate(text: string, ctx: Record<string, string>) {
   return text.replace(/\{(\w+)\}/g, (m, k) => ctx[k] ?? m);
@@ -52,7 +52,7 @@ export function templateCtx(e: Enquiry, q?: Quote | null) {
     ClientName: db.c?.CustName ?? '',
     ContactPerson: db.ct?.ContPerson ?? db.c?.ContactPerson ?? '',
     QuoteNo: q ? `${q.QuoteNo} V${q.VersionNo}` : '',
-    Total: q ? fmtINR(q.TotalAmt) : '',
+    Total: q ? fmtINR(quoteTotals(q.Lines, q.DiscountAmt).TotalAmt) : '',
     ValidTill: q ? fmtDate(q.ValidTill) : '',
     UserName: service.getUsers().find((user) => user.UserId === CURRENT_USER_ID)?.UserName ?? '',
   };

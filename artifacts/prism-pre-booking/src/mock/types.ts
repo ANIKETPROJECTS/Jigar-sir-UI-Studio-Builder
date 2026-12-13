@@ -225,7 +225,7 @@ export interface QuoteDet {
   Rate: number;
   Amount: number;
   AmountManualFlg: YN;
-  JobLimit: number;
+  LineDiscountAmt: number;
 }
 
 export interface Quote extends Audit {

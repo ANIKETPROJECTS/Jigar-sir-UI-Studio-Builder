@@ -11,6 +11,7 @@ Marketing workspace for managing PRISM clients, contacts, projects, enquiries, c
 - Administrator-owned employee profiles require administrator review and execution of `006_prb_employee.sql`. Existing users are not automatically assigned employee profiles.
 - The schema migration creates only the new `mkt` schema and `PRB_` tables. It must not alter existing Prism tables or views.
 - Employee project assignments require administrator review and execution of `artifacts/api-server/migrations/007_prb_project_employee.sql`. Employee access is restricted to assigned projects and their client records.
+- Per-service quote discounts require administrator review and execution of `artifacts/api-server/migrations/009_prb_quote_line_discounts.sql` on existing installations. New installs include the column in migration 001.
 - The API may read legacy client, contact, project, status, and active-user data. Legacy writes are limited to actions initiated by a signed-in user in the web UI and to the specific legacy records required by those actions.
 - Do not run SQL mutations or DDL against Prism directly as the agent. Never read `dbo.mUser.UserPwd`.
 - The web application uses a separate password stored as a scrypt hash in `mkt.PRB_WebLogin`; it does not use or modify the legacy Prism password.

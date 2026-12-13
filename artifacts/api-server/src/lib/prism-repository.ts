@@ -547,6 +547,12 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
   }
 
   if (workspaceScope) {
+    const quoteLineDiscountColumn = await pool.request().query<{ installed: number }>(`
+      SELECT CASE WHEN COL_LENGTH(N'mkt.PRB_QuoteDet', N'LineDiscountAmt') IS NULL THEN 0 ELSE 1 END AS installed
+    `);
+    const lineDiscountSelect = quoteLineDiscountColumn.recordset[0]?.installed === 1
+      ? "[LineDiscountAmt]"
+      : "CAST(0 AS decimal(18,2)) AS [LineDiscountAmt]";
     const [enquiryRows, interactionRows, quoteRows, quoteLineRows] = await Promise.all([
       pool.request().query<SqlRow>(`
         SELECT [pkEnquiryId] AS [EnquiryId], [EnqNo], [fkCustId], [fkContId],
@@ -594,7 +600,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
       pool.request().query<SqlRow>(`
         SELECT [fkQuoteId] AS [QuoteId], [cpkSrno] AS [QuoteDetId],
                [AccServiceType], [EstHrs], [EstMin], [Rate], [Amount],
-               [AmountManualFlg], [JobLimit]
+                [AmountManualFlg], ${lineDiscountSelect}
         FROM [mkt].[PRB_QuoteDet]
         ORDER BY [fkQuoteId], [cpkSrno]
       `),
@@ -718,7 +724,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
         Rate: numberValue(row, "Rate"),
         Amount: numberValue(row, "Amount"),
         AmountManualFlg: ynValue(row, "AmountManualFlg"),
-        JobLimit: numberValue(row, "JobLimit"),
+        LineDiscountAmt: numberValue(row, "LineDiscountAmt"),
       });
       linesByQuote.set(quoteId, list);
     }

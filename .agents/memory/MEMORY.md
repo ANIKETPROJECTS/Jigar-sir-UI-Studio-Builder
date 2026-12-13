@@ -1,4 +1,5 @@
 - [PRISM product scope](prism-scope.md) — keep the existing database schema unchanged; put web-module data in the separate `mkt` schema.
 - [Conversation logging only](conversation-log-only.md) — PRISM records conversations; it does not send messages or simulate delivery and read status.
+- [Quote pricing rules](quote-pricing-rules.md) — restart quote numbering per enquiry, use fixed rupee line discounts, and calculate 9% CGST plus 9% SGST.
 - [Filtered workspace installs](filtered-workspace-installs.md) — install only the app and workspace dependencies needed for a focused preview.
 - [Windows-to-Replit SSH keys](windows-replit-ssh.md) — PowerShell can drop empty ssh-keygen arguments; store multiline private keys as single-line Base64 secrets.
