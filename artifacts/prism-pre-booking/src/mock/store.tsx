@@ -67,6 +67,7 @@ function emptySnapshot(): PrismBootstrap {
     customers: [],
     contacts: [],
     projects: [],
+    clientCredits: [],
     enquiries: [],
     interactions: [],
     quotes: [],

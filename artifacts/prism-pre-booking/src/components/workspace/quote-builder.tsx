@@ -50,19 +50,19 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
   const [ch, setCh] = useState<Channel>('WhatsApp');
   const [msg, setMsg] = useState('');
   const [subject, setSubject] = useState('');
-  const clientCreditAvailable = availableProjectCredit(db.projects, enquiry.fkCustId, enquiry.EnquiryId);
+  const clientCreditAvailable = availableProjectCredit(db.clientCredits, enquiry.fkCustId);
 
   useEffect(() => {
     if (!mode) return;
     const d = buildDraft(mode, enquiry, service.getQuotes(enquiry.EnquiryId));
     if (mode.mode !== 'edit') {
-      d.q.CreditAppliedAmt = Math.max(d.q.CreditAppliedAmt, clientCreditAvailable);
+      d.q.CreditAppliedAmt = clientCreditAvailable;
       if (mode.mode === 'revise' && d.q.DiscountAdjustFlg === 'Y') d.q.DiscountDeferredFlg = 'Y';
     }
     setQ(d.q);
     setPrev(d.prev);
     setSendOpen(mode.mode === 'edit' && d.q.QuoteStatus !== 'Draft');
-  }, [mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mode, clientCreditAvailable]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const totals = useMemo(() => quoteTotals(q?.Lines ?? [], q?.DiscountAmt ?? 0, q?.DiscountDeferredFlg ?? 'N', q?.CreditAppliedAmt ?? 0), [q]);
   const over = totals.pct > DISCOUNT_THRESHOLD_PCT;
@@ -120,7 +120,7 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
       SubTotal: totals.SubTotal,
       TotalAmt: totals.TotalAmt,
       CreditAppliedAmt: totals.CreditAppliedAmt,
-      ApprovalStatus: approvalFor(totals.pct, approvalBaseline, totals.TotalDiscountAmt, approvalBaseline ? quoteDiscountTotal(approvalBaseline) : undefined),
+      ApprovalStatus: approvalFor(totals.pct, approvalBaseline, totals.TotalConcessionAmt, approvalBaseline ? quoteDiscountTotal(approvalBaseline) : undefined),
     };
     const saved = await runDbAction(() => service.saveQuote(rec), 'Quote could not be saved');
     if (!saved) return null;
@@ -169,7 +169,7 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
             <SheetTitle className="num text-lg">{q.QuoteNo}</SheetTitle>
             <span className="rounded-md bg-primary px-1.5 py-0.5 text-[11px] font-bold text-primary-foreground">V{q.VersionNo}</span>
             <Chip>{q.QuoteStatus}</Chip>
-            <ApprovalBadge s={over ? (q.ApprovalStatus === 'Approved' && approvalBaseline && quoteDiscountTotal(approvalBaseline) === totals.TotalDiscountAmt ? 'Approved' : 'Pending') : 'Not Required'} />
+            <ApprovalBadge s={over ? (q.ApprovalStatus === 'Approved' && approvalBaseline && quoteDiscountTotal(approvalBaseline) === totals.TotalConcessionAmt ? 'Approved' : 'Pending') : 'Not Required'} />
             {prev && <span className="text-xs text-muted-foreground">Based on {prev.QuoteNo} V{prev.VersionNo} · previous prices are shown below</span>}
           </div>
           <SheetDescription className="sr-only">Quote builder</SheetDescription>

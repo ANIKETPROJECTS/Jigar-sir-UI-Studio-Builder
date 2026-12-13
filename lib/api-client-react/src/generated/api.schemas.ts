@@ -539,6 +539,14 @@ export const QuoteDiscountAdjustFlg = {
   N: 'N',
 } as const;
 
+export type QuoteDiscountDeferredFlg = typeof QuoteDiscountDeferredFlg[keyof typeof QuoteDiscountDeferredFlg];
+
+
+export const QuoteDiscountDeferredFlg = {
+  Y: 'Y',
+  N: 'N',
+} as const;
+
 export type Quote = Audit & {
   QuoteId: number;
   fkEnquiryId: number;
@@ -552,6 +560,8 @@ export type Quote = Audit & {
   Terms: string;
   DiscountAmt: number;
   DiscountAdjustFlg: QuoteDiscountAdjustFlg;
+  DiscountDeferredFlg: QuoteDiscountDeferredFlg;
+  CreditAppliedAmt: number;
   SubTotal: number;
   TotalAmt: number;
   Lines: QuoteDet[];
@@ -591,6 +601,11 @@ export interface ArchiveRecord {
   ArchivedAt: string;
 }
 
+export interface ClientCreditBalance {
+  CustId: number;
+  AvailableAmt: number;
+}
+
 export interface PrismBootstrap {
   menus: string[];
   actionPermissions: string[];
@@ -600,6 +615,7 @@ export interface PrismBootstrap {
   customers: Customer[];
   contacts: Contact[];
   projects: Project[];
+  clientCredits: ClientCreditBalance[];
   enquiries: Enquiry[];
   interactions: EnquiryInteraction[];
   quotes: Quote[];
@@ -1116,6 +1132,14 @@ export const QuoteInputDiscountAdjustFlg = {
   N: 'N',
 } as const;
 
+export type QuoteInputDiscountDeferredFlg = typeof QuoteInputDiscountDeferredFlg[keyof typeof QuoteInputDiscountDeferredFlg];
+
+
+export const QuoteInputDiscountDeferredFlg = {
+  Y: 'Y',
+  N: 'N',
+} as const;
+
 export type QuoteDetInputAmountManualFlg = typeof QuoteDetInputAmountManualFlg[keyof typeof QuoteDetInputAmountManualFlg];
 
 
@@ -1147,6 +1171,8 @@ export interface QuoteInput {
   Terms: string;
   DiscountAmt: number;
   DiscountAdjustFlg: QuoteInputDiscountAdjustFlg;
+  DiscountDeferredFlg: QuoteInputDiscountDeferredFlg;
+  CreditAppliedAmt: number;
   SubTotal: number;
   TotalAmt: number;
   Lines: QuoteDetInput[];

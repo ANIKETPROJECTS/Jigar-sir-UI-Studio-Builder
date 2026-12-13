@@ -2,7 +2,7 @@ import { ArrowDownRight, ArrowUpRight, Clock, Download, Eye, File, FileSpreadshe
 import { Button } from '@/components/ui/button';
 import { Chip } from '@/components/common';
 import { useDb, useUi, canApprove } from '@/mock/store';
-import { canPerformAction, quoteDiscountTotal, quoteTotals, service, type ApprovalStatus, type AttachmentFile, type EnquiryInteraction, type Quote } from '@/mock/live-data';
+import { canPerformAction, quoteTotals, service, type ApprovalStatus, type AttachmentFile, type EnquiryInteraction, type Quote } from '@/mock/live-data';
 import { runDbAction } from './helpers';
 import { fmtDate, fmtINR, fmtSize } from '@/lib/format';
 import { cn } from '@/lib/utils';

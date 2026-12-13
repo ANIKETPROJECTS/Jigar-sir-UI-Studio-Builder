@@ -567,7 +567,7 @@ components:
         quote: { type: integer }
     PrismBootstrap:
       type: object
-      required: [menus, actionPermissions, archiveItems, archivedKeys, users, customers, contacts, projects, enquiries, interactions, quotes, lookups, seq, employeeAssignmentsReady]
+      required: [menus, actionPermissions, archiveItems, archivedKeys, users, customers, contacts, projects, clientCredits, enquiries, interactions, quotes, lookups, seq, employeeAssignmentsReady]
       properties:
         menus: { type: array, items: { type: string } }
         actionPermissions: { type: array, items: { type: string } }
@@ -577,6 +577,7 @@ components:
         customers: { type: array, items: { $ref: "#/components/schemas/Customer" } }
         contacts: { type: array, items: { $ref: "#/components/schemas/Contact" } }
         projects: { type: array, items: { $ref: "#/components/schemas/Project" } }
+        clientCredits: { type: array, items: { $ref: "#/components/schemas/ClientCreditBalance" } }
         enquiries: { type: array, items: { $ref: "#/components/schemas/Enquiry" } }
         interactions: { type: array, items: { $ref: "#/components/schemas/EnquiryInteraction" } }
         quotes: { type: array, items: { $ref: "#/components/schemas/Quote" } }
@@ -584,6 +585,12 @@ components:
         seq: { $ref: "#/components/schemas/SequenceState" }
         employeeAssignmentsReady: { type: boolean }
         preProjectStorageReady: { type: boolean }
+    ClientCreditBalance:
+      type: object
+      required: [CustId, AvailableAmt]
+      properties:
+        CustId: { type: integer }
+        AvailableAmt: { type: number }
     PrismActivityEntry:
       type: object
       required: [LogId, LogDate, UserId, UserName, TableName, RecordId, Action, EntityType, RecordLabel, Summary, OldValue, NewValue]

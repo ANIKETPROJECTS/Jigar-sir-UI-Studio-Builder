@@ -19,6 +19,7 @@ import type {
   Source,
   Stage,
   UserRole,
+  YN,
 } from "./types";
 import type {
   PrismBootstrap,
@@ -156,6 +157,7 @@ const emptyDb: Db = {
   customers: [],
   contacts: [],
   projects: [],
+  clientCredits: [],
   enquiries: [],
   interactions: [],
   quotes: [],
@@ -585,10 +587,8 @@ export const quoteTotals = (
 export const quoteDiscountTotal = (quote: Pick<Quote, "Lines" | "DiscountAmt"> & Partial<Pick<Quote, "DiscountDeferredFlg" | "CreditAppliedAmt">>) =>
   quoteTotals(quote.Lines, quote.DiscountAmt, quote.DiscountDeferredFlg ?? "N", quote.CreditAppliedAmt ?? 0).TotalConcessionAmt;
 
-export const availableProjectCredit = (projects: Project[], custId: number, excludeEnquiryId: number) =>
-  Math.round(projects
-    .filter((project) => project.fkCustId === custId && project.fkEnquiryId !== excludeEnquiryId)
-    .reduce((sum, project) => sum + Math.max(0, project.DiscountToAdjust - project.DiscountAdjusted), 0) * 100) / 100;
+export const availableProjectCredit = (clientCredits: Db["clientCredits"], custId: number) =>
+  clientCredits.find((credit) => credit.CustId === custId)?.AvailableAmt ?? 0;
 
 export const calcLineAmount = (rate: number, hours: number, minutes: number) =>
   Math.round(rate * (hours + minutes / 60));

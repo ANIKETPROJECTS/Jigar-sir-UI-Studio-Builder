@@ -781,9 +781,8 @@ async function saveProject(
             SELECT pm.fkProjId AS ProjId, pm.fkEnquiryId AS EnquiryId,
                    pm.DiscountToAdjust AS ToAdjust, pm.DiscountAdjusted AS Adjusted
             FROM mkt.PRB_ProjectMkt AS pm WITH (UPDLOCK, HOLDLOCK)
-            LEFT JOIN dbo.mProject AS legacy ON legacy.pkProjId=pm.fkProjId
-            LEFT JOIN mkt.PRB_PreProject AS preProject ON preProject.ProjectId=pm.fkProjId
-            WHERE COALESCE(preProject.fkCustId, legacy.fkCustId)=@CustId
+            INNER JOIN dbo.mProject AS legacy ON legacy.pkProjId=pm.fkProjId
+            WHERE legacy.fkCustId=@CustId
               AND (pm.fkEnquiryId IS NULL OR pm.fkEnquiryId<>@EnquiryId)
               AND pm.DiscountToAdjust>pm.DiscountAdjusted
             ORDER BY pm.fkProjId
@@ -905,6 +904,13 @@ async function saveProject(
     throw new ApiError(404, "The requested project no longer exists.");
   }
   const oldProject = current.recordset[0];
+  if (oldProject && !converting) {
+    // These project credit fields are ledger values; only quote conversion or
+    // the guarded credit-allocation path may change them.
+    projectDiscountGiven = Number(oldProject["DiscountGiven"]) || 0;
+    projectDiscountToAdjust = Number(oldProject["DiscountToAdjust"]) || 0;
+    projectDiscountAdjusted = Number(oldProject["DiscountAdjusted"]) || 0;
+  }
   if (
     oldProject?.["fkEnquiryId"] != null
     && Number(oldProject["fkEnquiryId"]) !== input.fkEnquiryId
@@ -2025,10 +2031,9 @@ async function saveQuote(
     .query<{ Available: number | string | null }>(`
       SELECT COALESCE(SUM(CASE WHEN pm.DiscountToAdjust > pm.DiscountAdjusted
         THEN pm.DiscountToAdjust - pm.DiscountAdjusted ELSE 0 END), 0) AS Available
-      FROM mkt.PRB_ProjectMkt AS pm WITH (UPDLOCK, HOLDLOCK)
-      LEFT JOIN dbo.mProject AS legacy ON legacy.pkProjId = pm.fkProjId
-      LEFT JOIN mkt.PRB_PreProject AS preProject ON preProject.ProjectId = pm.fkProjId
-      WHERE COALESCE(preProject.fkCustId, legacy.fkCustId) = @CustId
+      FROM mkt.PRB_ProjectMkt AS pm
+      INNER JOIN dbo.mProject AS legacy ON legacy.pkProjId = pm.fkProjId
+      WHERE legacy.fkCustId = @CustId
         AND (pm.fkEnquiryId IS NULL OR pm.fkEnquiryId <> @EnquiryId)
     `);
   const availableCredit = money(Number(availableCreditResult.recordset[0]?.Available ?? 0));

@@ -792,6 +792,32 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
     if (!menus.get("enquiries") && !menus.get("workspace")) enquiries = [];
   }
 
+  let clientCredits: { CustId: number; AvailableAmt: number }[] = [];
+  if (workspaceScope) {
+    const creditRows = await pool.request().query<SqlRow>(`
+      SELECT legacy.fkCustId AS CustId,
+             SUM(pm.DiscountToAdjust - pm.DiscountAdjusted) AS AvailableAmt
+      FROM mkt.PRB_ProjectMkt AS pm
+      INNER JOIN dbo.mProject AS legacy ON legacy.pkProjId=pm.fkProjId
+      WHERE pm.DiscountToAdjust > pm.DiscountAdjusted
+      GROUP BY legacy.fkCustId
+    `);
+    const visibleClientIds = new Set([
+      ...customers.map((customer) => customer.CustId),
+      ...contacts.map((contact) => contact.fkCustId),
+      ...projects.map((project) => project.fkCustId),
+      ...enquiries.map((enquiry) => enquiry.fkCustId),
+    ]);
+    clientCredits = creditRows.recordset
+      .map((row) => ({
+        CustId: numberValue(row, "CustId"),
+        AvailableAmt: numberValue(row, "AvailableAmt"),
+      }))
+      .filter((credit) =>
+        user.AdminFlg === "Y" || workspaceScope === "all" || visibleClientIds.has(credit.CustId),
+      );
+  }
+
   return {
     menus: [...menus.entries()]
       .filter(([, scope]) => scope !== null)
@@ -803,6 +829,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
     customers,
     contacts,
     projects,
+    clientCredits,
     enquiries,
     interactions,
     quotes,

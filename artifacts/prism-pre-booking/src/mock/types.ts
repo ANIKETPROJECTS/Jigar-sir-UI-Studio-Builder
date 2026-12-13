@@ -268,6 +268,7 @@ export interface Db {
   customers: Customer[];
   contacts: Contact[];
   projects: Project[];
+  clientCredits: { CustId: number; AvailableAmt: number }[];
   enquiries: Enquiry[];
   interactions: EnquiryInteraction[];
   quotes: Quote[];

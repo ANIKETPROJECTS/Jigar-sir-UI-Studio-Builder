@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { ArchiveRecord } from './archiveRecord';
+import type { ClientCreditBalance } from './clientCreditBalance';
 import type { Contact } from './contact';
 import type { Customer } from './customer';
 import type { Enquiry } from './enquiry';
@@ -25,6 +26,7 @@ export interface PrismBootstrap {
   customers: Customer[];
   contacts: Contact[];
   projects: Project[];
+  clientCredits: ClientCreditBalance[];
   enquiries: Enquiry[];
   interactions: EnquiryInteraction[];
   quotes: Quote[];
