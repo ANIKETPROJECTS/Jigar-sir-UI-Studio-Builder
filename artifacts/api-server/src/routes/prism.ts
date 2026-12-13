@@ -259,7 +259,9 @@ async function assertRecordScope(
     if (command.enquiry.EnquiryId <= 0) {
       const ownerIsAssignedEmployee = command.enquiry.fkProjId !== null
         && await employeeHasAssignedProject(command.enquiry.fkOwnerUserId, command.enquiry.fkProjId);
-      if (command.enquiry.fkOwnerUserId !== user.UserId && !ownerIsAssignedEmployee) {
+      if (command.enquiry.fkOwnerUserId !== user.UserId
+          && !ownerIsAssignedEmployee
+          && user.AdminFlg !== "Y") {
         throw new ApiError(403, "Assign the enquiry to the selected project's assigned employee.");
       }
       return;
@@ -297,7 +299,9 @@ async function assertRecordScope(
   if (command.action === "saveEnquiry") {
     const ownerIsAssignedEmployee = command.enquiry.fkProjId !== null
       && await employeeHasAssignedProject(command.enquiry.fkOwnerUserId, command.enquiry.fkProjId);
-    if (command.enquiry.fkOwnerUserId !== user.UserId && !ownerIsAssignedEmployee) {
+    if (command.enquiry.fkOwnerUserId !== user.UserId
+        && !ownerIsAssignedEmployee
+        && user.AdminFlg !== "Y") {
       throw new ApiError(403, "Assign the enquiry to the selected project's assigned employee.");
     }
   }
