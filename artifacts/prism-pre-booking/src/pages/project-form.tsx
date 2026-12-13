@@ -322,13 +322,13 @@ export default function ProjectForm() {
                   <SectionCard title="Package & project discounts" desc="Project-level details, saved with the project">
                     <div className="space-y-4">
                       <YNToggle label="Package Deal" value={p.PackageFlg} onChange={(v) => set('PackageFlg', v)} testid="switch-package" />
-                      <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
-                        <TextField label="Discount Given (₹)" type="number" value={p.DiscountGiven} onChange={(v) => set('DiscountGiven', Number(v))} testid="input-discountgiven" />
-                        <TextField label="To Adjust In Next Project (₹)" type="number" value={p.DiscountToAdjust} onChange={(v) => set('DiscountToAdjust', Number(v))} testid="input-discounttoadjust" />
-                        <TextField label="Already Adjusted (₹)" type="number" value={p.DiscountAdjusted} onChange={(v) => set('DiscountAdjusted', Number(v))} testid="input-discountadjusted" />
-                        <div className="space-y-1.5"><FieldLabel>Balance to adjust</FieldLabel><div className={cn('num flex h-[38px] items-center rounded-lg px-3 text-sm font-bold', balance > 0 ? 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300' : 'bg-muted')} data-testid="text-balance">{fmtINR(balance)}</div></div>
-                      </div>
-                      <p className="text-xs text-muted-foreground">These project fields are separate from quote discounts. Quote totals appear below.</p>
+                      {p.MktStatus !== 'Discussion' && (p.DiscountToAdjust > 0 || p.DiscountAdjusted > 0) && (
+                        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                          <div className="space-y-1.5"><FieldLabel>To Adjust In Next Project (₹)</FieldLabel><div className="num flex h-[38px] items-center rounded-lg bg-muted px-3 text-sm" data-testid="text-discounttoadjust">{fmtINR(p.DiscountToAdjust)}</div></div>
+                          <div className="space-y-1.5"><FieldLabel>Already Adjusted (₹)</FieldLabel><div className="num flex h-[38px] items-center rounded-lg bg-muted px-3 text-sm" data-testid="text-discountadjusted">{fmtINR(p.DiscountAdjusted)}</div></div>
+                          <div className="space-y-1.5"><FieldLabel>Balance to adjust</FieldLabel><div className={cn('num flex h-[38px] items-center rounded-lg px-3 text-sm font-bold', balance > 0 ? 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300' : 'bg-muted')} data-testid="text-balance">{fmtINR(balance)}</div></div>
+                        </div>
+                      )}
                     </div>
                   </SectionCard>
                 </fieldset>
