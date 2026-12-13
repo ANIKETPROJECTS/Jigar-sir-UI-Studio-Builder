@@ -173,6 +173,7 @@ export const GetPrismBootstrapResponse = zod.object({
   "ModifiedDate": zod.coerce.date()
 }).and(zod.object({
   "ProjId": zod.int(),
+  "isPreProject": zod.boolean().optional(),
   "fkCustId": zod.int(),
   "fkContId": zod.int(),
   "ProjName": zod.string(),
@@ -640,6 +641,7 @@ export const ExecutePrismCommandResponse = zod.object({
   "ModifiedDate": zod.coerce.date()
 }).and(zod.object({
   "ProjId": zod.int(),
+  "isPreProject": zod.boolean().optional(),
   "fkCustId": zod.int(),
   "fkContId": zod.int(),
   "ProjName": zod.string(),

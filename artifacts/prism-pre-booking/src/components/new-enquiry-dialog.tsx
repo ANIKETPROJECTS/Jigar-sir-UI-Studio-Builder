@@ -6,11 +6,17 @@ import { FieldLabel, NativeSelect, TextField } from '@/components/common';
 import { CustomerPicker } from '@/components/customer-picker';
 import { QuickClientDialog } from '@/components/quick-client-dialog';
 import { useDb, useUi } from '@/mock/store';
-import { canPerformAction, CURRENT_USER_ID, SOURCES, service, type Source } from '@/mock/live-data';
+import { canPerformAction, CURRENT_USER_ID, service, type Source } from '@/mock/live-data';
 import { fromLocalInput } from '@/lib/format';
 import { toast } from '@/hooks/use-toast';
 
-const blank = () => ({ fkCustId: 0, fkContId: -1, Source: 'Call' as Source, Requirement: '', ExpectedValue: '', ExpectedStartDate: '', fkOwnerUserId: CURRENT_USER_ID, NextFollowUpDate: '' });
+const todayLocalInput = () => {
+  const date = new Date();
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+};
+
+const blank = () => ({ fkCustId: 0, fkContId: -1, fkProjId: null as number | null, Source: 'Call' as Source, ExpectedStartDate: todayLocalInput(), fkOwnerUserId: CURRENT_USER_ID });
 
 export function NewEnquiryDialog() {
   const db = useDb();
@@ -27,20 +33,28 @@ export function NewEnquiryDialog() {
     }
   }, [newEnquiryOpen]);
   const contacts = db.contacts.filter((c) => c.fkCustId === f.fkCustId && c.Active === 'Y');
+  const availableProjects = db.projects
+    .filter((project) => project.fkCustId === f.fkCustId
+      && project.isPreProject
+      && project.MktStatus === 'Discussion'
+      && project.Active === 'Y'
+      && project.fkEnquiryId === null)
+    .sort((a, b) => a.ProjName.localeCompare(b.ProjName));
   const setCust = (id: number) => {
     const def = service.getContacts(id).find((c) => c.DefaultFlg === 'Y');
-    setF((p) => ({ ...p, fkCustId: id, fkContId: def?.ContId ?? -1 }));
+    setF((p) => ({ ...p, fkCustId: id, fkContId: def?.ContId ?? -1, fkProjId: null }));
   };
-  const errs = { cust: !f.fkCustId ? 'Select a customer' : '', req: !f.Requirement.trim() ? 'Describe the requirement' : '' };
+  const selectedProject = availableProjects.find((project) => project.ProjId === f.fkProjId);
+  const errs = { cust: !f.fkCustId ? 'Select a customer' : '', project: !selectedProject ? 'Select a project' : '' };
   const save = async () => {
     setTried(true);
-    if (errs.cust || errs.req) return;
+    if (errs.cust || errs.project || !selectedProject) return;
     const now = new Date().toISOString();
     try {
       const e = await service.saveEnquiry({
-      EnquiryId: 0, EnqNo: '', fkCustId: f.fkCustId, fkContId: Number(f.fkContId), Source: f.Source, Requirement: f.Requirement.trim(), ExpectedValue: Number(f.ExpectedValue) || 0,
-      ExpectedStartDate: fromLocalInput(f.ExpectedStartDate), fkOwnerUserId: Number(f.fkOwnerUserId), NextFollowUpDate: fromLocalInput(f.NextFollowUpDate), FollowUpNote: '',
-      Stage: 'New', PrevStage: null, LostReason: '', LostNotes: '', HoldResumeDate: null, HoldNote: '', fkProjId: null, UnreadFlg: 'N', LastActivityDate: now,
+      EnquiryId: 0, EnqNo: '', fkCustId: f.fkCustId, fkContId: Number(f.fkContId), Source: f.Source, Requirement: selectedProject.FullProjName || selectedProject.ProjName, ExpectedValue: 0,
+      ExpectedStartDate: fromLocalInput(f.ExpectedStartDate), fkOwnerUserId: Number(f.fkOwnerUserId), NextFollowUpDate: null, FollowUpNote: '',
+      Stage: 'New', PrevStage: null, LostReason: '', LostNotes: '', HoldResumeDate: null, HoldNote: '', fkProjId: selectedProject.ProjId, UnreadFlg: 'N', LastActivityDate: now,
       fkUserIDO: 1, fkUserID: 1, CreateDate: now, ModifiedDate: now,
       });
       toast({ title: 'Enquiry created', description: e.EnqNo });
@@ -83,19 +97,22 @@ export function NewEnquiryDialog() {
                 ))}
               </NativeSelect>
             </div>
-            <div className="space-y-1.5">
-              <FieldLabel>Source</FieldLabel>
-              <div className="flex flex-wrap gap-1.5">
-                {SOURCES.map((s) => (
-                  <button type="button" key={s} onClick={() => setF({ ...f, Source: s })} data-testid={`chip-source-${s}`} className={`rounded-full border px-2.5 py-1 text-xs font-semibold transition ${f.Source === s ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:border-primary/50'}`}>
-                    {s}
-                  </button>
+            <div className="space-y-1.5 sm:col-span-2">
+              <FieldLabel required>Project Selection</FieldLabel>
+              <NativeSelect value={f.fkProjId ?? ''} onChange={(v) => setF({ ...f, fkProjId: v ? Number(v) : null })} testid="select-enquiry-project">
+                <option value="">Choose a project</option>
+                {availableProjects.map((project) => (
+                  <option key={project.ProjId} value={project.ProjId}>
+                    {project.ProjName} ({project.ProjAlias})
+                  </option>
                 ))}
-              </div>
+              </NativeSelect>
+              {tried && errs.project && <p className="text-xs text-destructive">{errs.project}</p>}
+              {f.fkCustId !== 0 && availableProjects.length === 0 && (
+                <p className="text-xs text-muted-foreground">This customer has no available web pre-projects.</p>
+              )}
             </div>
-            <TextField className="sm:col-span-2" textarea label="Requirement" required value={f.Requirement} onChange={(v) => setF({ ...f, Requirement: v })} error={tried ? errs.req : ''} testid="input-enquiry-requirement" placeholder="e.g. Teaser audio mix – 5.1 + stereo deliverables" />
-            <TextField label="Expected Value (₹)" type="number" value={f.ExpectedValue} onChange={(v) => setF({ ...f, ExpectedValue: v })} testid="input-enquiry-value" />
-            <TextField label="Expected Start Date" type="date" value={f.ExpectedStartDate} onChange={(v) => setF({ ...f, ExpectedStartDate: v })} testid="input-enquiry-start" />
+            <TextField label="Initiate Date" type="date" value={f.ExpectedStartDate} onChange={(v) => setF({ ...f, ExpectedStartDate: v })} testid="input-enquiry-start" />
             <div className="space-y-1.5">
               <FieldLabel>Assigned Marketing Person</FieldLabel>
               <NativeSelect value={f.fkOwnerUserId} onChange={(v) => setF({ ...f, fkOwnerUserId: Number(v) })} testid="select-enquiry-owner">
@@ -107,7 +124,6 @@ export function NewEnquiryDialog() {
                 ))}
               </NativeSelect>
             </div>
-            <TextField label="Next Follow-up Date" type="datetime-local" value={f.NextFollowUpDate} onChange={(v) => setF({ ...f, NextFollowUpDate: v })} testid="input-enquiry-followup" />
             <DialogFooter className="sm:col-span-2">
               <Button type="button" variant="ghost" onClick={() => setNewEnquiryOpen(false)}>
                 Cancel

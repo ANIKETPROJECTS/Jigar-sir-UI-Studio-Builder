@@ -1407,6 +1407,63 @@ async function saveEnquiry(
     throw new ApiError(404, "The requested enquiry no longer exists.");
   }
   const oldEnquiry = current.recordset[0];
+  if (isNew && input.fkProjId === null) {
+    throw new ApiError(400, "Select a web pre-project for the enquiry.");
+  }
+  const alreadyConvertedProject = !isNew
+    && oldEnquiry?.["Stage"] === "Won"
+    && Number(oldEnquiry?.["fkProjId"]) === input.fkProjId;
+  if (input.fkProjId !== null && !alreadyConvertedProject) {
+    await requirePreProjectStorage(transaction);
+    const selectedProject = await transaction.request()
+      .input("ProjectId", sql.BigInt, input.fkProjId)
+      .input("CustId", sql.BigInt, input.fkCustId)
+      .input("ActorId", sql.BigInt, actorId)
+      .input("IsAdmin", sql.Char(1), isAdmin ? "Y" : "N")
+      .input("EnquiryId", sql.BigInt, enquiryId)
+      .query<{ ProjectId: number }>(`
+        SELECT project.ProjectId
+        FROM mkt.PRB_PreProject AS project WITH (UPDLOCK, HOLDLOCK)
+        INNER JOIN mkt.PRB_ProjectMkt AS marketing WITH (UPDLOCK, HOLDLOCK)
+          ON marketing.fkProjId=project.ProjectId
+        WHERE project.ProjectId=@ProjectId
+          AND project.fkCustId=@CustId
+          AND project.Active='Y'
+          AND marketing.MktStatus=N'Discussion'
+          AND (marketing.fkEnquiryId IS NULL OR marketing.fkEnquiryId=@EnquiryId)
+          AND (
+            @IsAdmin='Y'
+            OR (
+              EXISTS (
+                SELECT 1 FROM mkt.Employee
+                WHERE WebUserId=@ActorId AND ArchivedFlg='N'
+              )
+              AND EXISTS (
+                SELECT 1 FROM mkt.PRB_PreProjectEmployee AS assignment
+                WHERE assignment.fkProjId=project.ProjectId
+                  AND assignment.fkEmployeeWebUserId=@ActorId
+              )
+            )
+            OR (
+              NOT EXISTS (
+                SELECT 1 FROM mkt.Employee
+                WHERE WebUserId=@ActorId AND ArchivedFlg='N'
+              )
+              AND (
+                project.fkUserIDO=@ActorId
+                OR EXISTS (
+                  SELECT 1 FROM mkt.PRB_PreProjectEmployee AS assignment
+                  WHERE assignment.fkProjId=project.ProjectId
+                    AND assignment.fkEmployeeWebUserId=@ActorId
+                )
+              )
+            )
+          )
+      `);
+    if (!selectedProject.recordset.length) {
+      throw new ApiError(400, "Select an available pre-project for this customer.");
+    }
+  }
   if (input.Stage === "Won" && oldEnquiry?.Stage !== "Won") {
     throw new ApiError(409, "Submit the project conversion form to mark an enquiry Won.");
   }

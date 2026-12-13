@@ -87,6 +87,7 @@ export interface ProjectLink {
 
 export interface Project extends Audit {
   ProjId: number;
+  isPreProject?: boolean;
   fkCustId: number;
   fkContId: number;
   ProjName: string;

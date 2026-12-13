@@ -377,7 +377,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
       pool.request().input("CurrentUserId", sql.BigInt, user.UserId).query<SqlRow>(`
         SELECT p.[pkProjId] AS [ProjId], p.[fkCustId], p.[fkContId],
                p.[ProjName], p.[ProjAlias], p.[ProjType], p.[DealHrs], p.[DealMin],
-               p.[Notes], p.[Active], p.[fkUserIDO], p.[fkUserID],
+               p.[Notes], p.[Active], p.[fkUserIDO], p.[fkUserID], p.[IsPreProject],
                p.[CreateDate], p.[ModifiedDate], ps.[ProjStatusCode] AS [DesktopStatus],
                pm.[FullProjName], pm.[MktStatus], pm.[fkEnquiryId],
                pm.[fkInChargeUserId], pm.[PackageFlg], pm.[DiscountGiven],
@@ -395,13 +395,13 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
         FROM (
           SELECT pkProjId, fkCustId, fkContId, ProjName, ProjAlias, ProjType,
                  DealHrs, DealMin, Notes, Active, fkUserIDO, fkUserID,
-                 CreateDate, ModifiedDate, fkProjStatusId
+                 CreateDate, ModifiedDate, fkProjStatusId, CAST(0 AS bit) AS IsPreProject
           FROM dbo.mProject
           ${preProjectsReady ? `
           UNION ALL
           SELECT ProjectId, fkCustId, fkContId, ProjName, ProjAlias, ProjType,
                  DealHrs, DealMin, Notes, Active, fkUserIDO, fkUserID,
-                 CreateDate, ModifiedDate, CAST(NULL AS bigint)
+                 CreateDate, ModifiedDate, CAST(NULL AS bigint), CAST(1 AS bit)
           FROM mkt.PRB_PreProject` : ""}
         ) AS p
         LEFT JOIN [dbo].[mProjectStatus] AS ps ON ps.[pkProjStatusId] = p.[fkProjStatusId]
@@ -499,6 +499,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
           : "Project Approved";
       return {
         ProjId: projectId,
+        isPreProject: row.IsPreProject === true || numberValue(row, "IsPreProject") === 1,
         fkCustId: numberValue(row, "fkCustId"),
         fkContId: numberValue(row, "fkContId"),
         ProjName: stringValue(row, "ProjName"),

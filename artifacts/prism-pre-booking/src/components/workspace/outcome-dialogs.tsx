@@ -37,6 +37,12 @@ export function WonDialog({ open, onOpenChange, enquiry }: { open: boolean; onOp
     const name = enquiry.Requirement.split(/[–,-]/)[0].trim();
     const existing = db.projects.find((project) =>
       project.fkEnquiryId === enquiry.EnquiryId && project.MktStatus === 'Discussion' && !project.fkProjStatusId
+    ) ?? db.projects.find((project) =>
+      project.ProjId === enquiry.fkProjId
+      && project.fkCustId === enquiry.fkCustId
+      && project.isPreProject
+      && project.MktStatus === 'Discussion'
+      && !project.fkProjStatusId
     );
     const current = db.users.find((candidate) => candidate.UserId === user?.UserId);
     const studioId = user?.AdminFlg === 'Y' ? user.UserId : current?.OwnerAdminUserId ?? db.users.find((candidate) => candidate.Role === 'Admin')?.UserId ?? 0;
