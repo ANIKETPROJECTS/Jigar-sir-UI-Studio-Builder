@@ -72,6 +72,7 @@ function DetailsTab() {
           <DetailValue label="Client mobile" value={clientPhone} />
           <DetailValue label="Client telephone" value={clientTelephone} />
           {c?.CustAddress && <div className="col-span-2"><DetailValue label="Address" value={c.CustAddress} /></div>}
+          {c?.Notes && <div className="col-span-2 border-t border-border/60 pt-2 text-[11.5px]"><span className="font-semibold">Client notes: </span>{c.Notes}</div>}
         </div>
         <div className="mt-3 rounded-lg bg-muted/50 p-2.5">
           <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Selected contact person</div>
@@ -82,6 +83,7 @@ function DetailsTab() {
                 {ct.ContType && <span className="text-[11px] font-normal text-muted-foreground">· {ct.ContType}</span>}
               </div>
               <div className="num text-[11.5px] text-muted-foreground">{contactPhone || '—'} · {contactMail || '—'}</div>
+              {ct.Notes && <div className="mt-2 border-t border-border/60 pt-2 text-[11.5px]"><span className="font-semibold">Contact notes: </span>{ct.Notes}</div>}
               <div className="mt-2 grid grid-cols-3 gap-1.5">
                 <a href={contactPhone ? `tel:${contactPhone.replace(/\s/g, '')}` : undefined} className={cn('flex items-center justify-center gap-1 rounded-md border bg-card py-1.5 text-[11.5px] font-semibold hover:border-primary hover:text-primary', !contactPhone && 'pointer-events-none opacity-40')} data-testid="button-quick-call"><Phone className="h-3 w-3" /> Call</a>
                 <a href={contactPhone ? waLink(contactPhone) : undefined} target="_blank" rel="noreferrer" className={cn('flex items-center justify-center gap-1 rounded-md border bg-card py-1.5 text-[11.5px] font-semibold hover:border-teal-500 hover:text-teal-600', !contactPhone && 'pointer-events-none opacity-40')} data-testid="button-quick-whatsapp"><MessageCircle className="h-3 w-3" /> WhatsApp</a>
@@ -92,7 +94,6 @@ function DetailsTab() {
             <div className="mt-0.5 text-[12px] text-muted-foreground">No contact person is selected for this enquiry.</div>
           )}
         </div>
-        {c?.Notes && <div className="mt-2 rounded-lg border border-dashed p-2 text-[11.5px]"><span className="font-semibold">Client notes: </span>{c.Notes}</div>}
       </div>
 
       <div className="space-y-3 rounded-xl border bg-card p-3.5 shadow-sm">
