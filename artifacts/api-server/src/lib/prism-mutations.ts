@@ -19,6 +19,7 @@ import type { AuthUser } from "@workspace/api-zod";
 import { webUserManagementInstalled } from "./prism-web-users";
 import { assertWebClientStorageInstalled } from "./prism-web-clients";
 import { applyArchiveOperation } from "./prism-archive";
+import { assertProjectLock } from "./prism-project-lock";
 
 type SqlRow = Record<string, unknown>;
 
@@ -702,14 +703,10 @@ async function saveProject(
   actorId: number,
   input: ProjectInput,
 ): Promise<number> {
-  await addLookup(transaction, actorId, "ProjType", input.ProjType);
-  for (const estimate of input.Estimates) {
-    await addLookup(transaction, actorId, "AccServiceType", estimate.AccServiceType);
-  }
-  for (const role of input.Roles) {
-    await addLookup(transaction, actorId, "RoleCode", role.RoleCode);
-  }
   const isNew = input.ProjId <= 0;
+  if (isNew && !["Discussion", "Project Approved"].includes(input.MktStatus)) {
+    throw new ApiError(409, "Confirm the project before starting work or booking.");
+  }
   const projectId = isNew
     ? await nextLegacyId(transaction, "MPROJECT!PKPROJECTID")
     : input.ProjId;
@@ -746,10 +743,12 @@ async function saveProject(
     .query<SqlRow>(`
       SELECT p.[fkCustId], p.[fkContId], p.[ProjName],
              p.[ProjAlias], p.[ProjType], p.[DealHrs], p.[DealMin], p.[Notes],
-             p.[Active], p.[fkProjStatusId], pm.[fkEnquiryId], pm.[MktStatus],
+             p.[Active], p.[fkProjStatusId], p.[fkUserID], ps.[ProjStatusCode] AS [DesktopStatus],
+             pm.[fkEnquiryId], pm.[MktStatus],
              pm.[FullProjName], pm.[fkInChargeUserId], pm.[PackageFlg],
              pm.[DiscountGiven], pm.[DiscountToAdjust], pm.[DiscountAdjusted], pm.[Credits]
       FROM [dbo].[mProject] AS p WITH (UPDLOCK, HOLDLOCK)
+      LEFT JOIN [dbo].[mProjectStatus] AS ps ON ps.[pkProjStatusId] = p.[fkProjStatusId]
       LEFT JOIN [mkt].[PRB_ProjectMkt] AS pm ON pm.[fkProjId] = p.[pkProjId]
       WHERE p.[pkProjId] = @ProjId
     `);
@@ -773,6 +772,16 @@ async function saveProject(
     FROM [mkt].[PRB_ProjectSocial] WHERE [fkProjId]=@ProjId ORDER BY [cpkSrno]
   `)).recordset;
 
+  const locked = oldProject ? assertProjectLock(input, oldProject, oldEstimates, oldRoles) : false;
+  if (!locked) {
+    await addLookup(transaction, actorId, "ProjType", input.ProjType);
+    for (const estimate of input.Estimates) {
+      await addLookup(transaction, actorId, "AccServiceType", estimate.AccServiceType);
+    }
+    for (const role of input.Roles) {
+      await addLookup(transaction, actorId, "RoleCode", role.RoleCode);
+    }
+  }
   const now = new Date();
   const legacyRequest = transaction
     .request()
@@ -800,6 +809,12 @@ async function saveProject(
         (@ProjId, @CustId, @ContId, @ProjName, @ProjAlias, @ProjType,
          @DealHrs, @DealMin, @Notes, @Active, @UserId, @UserId,
          @Now, @Now, @StatusId)
+    `);
+  } else if (locked) {
+    await legacyRequest.query(`
+      UPDATE [dbo].[mProject]
+      SET [fkUserID] = @UserId, [ModifiedDate] = @Now, [fkProjStatusId] = @StatusId
+      WHERE [pkProjId] = @ProjId
     `);
   } else {
     await legacyRequest.query(`
@@ -845,6 +860,13 @@ async function saveProject(
          @PackageFlg, @DiscountGiven, @DiscountToAdjust, @DiscountAdjusted, @Credits,
          @UserId, @UserId, @Now, @Now)
     `);
+  } else if (locked) {
+    await extensionRequest.query(`
+      UPDATE [mkt].[PRB_ProjectMkt]
+      SET [MktStatus] = @MktStatus, [Credits] = @Credits,
+          [fkUserID] = @UserId, [ModifiedDate] = @Now
+      WHERE [fkProjId] = @ProjId
+    `);
   } else {
     await extensionRequest.query(`
       UPDATE [mkt].[PRB_ProjectMkt]
@@ -862,6 +884,7 @@ async function saveProject(
     ["PRB_ProjectRole", input.Roles],
     ["PRB_ProjectSocial", input.Links],
   ] as const) {
+    if (locked && tableName !== "PRB_ProjectSocial") continue;
     await transaction
       .request()
       .input("ProjId", sql.BigInt, projectId)

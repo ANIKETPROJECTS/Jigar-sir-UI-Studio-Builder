@@ -419,17 +419,17 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
           : null;
       const mappedStatus = nullableString(row, "MktStatus");
       const mktStatus: Project["MktStatus"] =
-        mappedStatus === "Discussion" ||
+        desktopStatus === "Closed"
+          ? "Closed"
+          : desktopStatus && ["Complete", "ProfInv", "Invoice", "Paid"].includes(desktopStatus)
+            ? "Work Done"
+            : mappedStatus === "Discussion" ||
         mappedStatus === "Project Approved" ||
         mappedStatus === "Work In Progress" ||
         mappedStatus === "Work Done" ||
         mappedStatus === "Closed"
           ? mappedStatus
-          : desktopStatus === "Complete"
-            ? "Work Done"
-            : desktopStatus === "Closed"
-              ? "Closed"
-              : "Project Approved";
+          : "Project Approved";
       return {
         ProjId: projectId,
         fkCustId: numberValue(row, "fkCustId"),

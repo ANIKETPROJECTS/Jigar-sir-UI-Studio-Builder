@@ -19,3 +19,8 @@ Deleted records should go to a separate Archive section, where they can be resto
 
 **Why:** The user asked for an Archive section with restore and permanent-delete options.
 **How to apply:** Make archive operations subject to user permissions and creator-only visibility; protect related records and require confirmation for permanent deletion.
+
+Project approval and completion lock project details for everyone, including administrators. Credits and links remain editable.
+
+**Why:** The user specified hardcoded locking rules without new database tables, and confirmed that nobody may change locked details.
+**How to apply:** Enforce locks in the API as well as the UI. Keep credits and links editable subject to ordinary project permissions; coordinate separate desktop booking enforcement independently.

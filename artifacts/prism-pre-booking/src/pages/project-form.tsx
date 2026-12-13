@@ -36,13 +36,30 @@ export default function ProjectForm() {
   const [tried, setTried] = useState(false);
   const [quick, setQuick] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const savedStatus = existing?.fkProjStatusId === 'Closed'
+    ? 'Closed'
+    : existing?.fkProjStatusId && ['Complete', 'ProfInv', 'Invoice', 'Paid'].includes(existing.fkProjStatusId)
+      ? 'Work Done'
+      : existing?.MktStatus;
+  const lockIndex = savedStatus ? MKT_STATUSES.indexOf(savedStatus) : -1;
+  const locked = lockIndex >= 1;
+  const completed = lockIndex >= 3;
+  const lockReason = completed
+    ? 'This project is completed. Project details, estimates and roles are locked for everyone.'
+    : 'This project is confirmed. Project details, estimates and roles are locked for everyone.';
   const dirty = JSON.stringify(p) !== initial.current;
   useEffect(() => {
     ui.setDirty(dirty);
   }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => ui.setDirty(false), []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const set = <K extends keyof Project>(k: K, v: Project[K]) => setP((x) => ({ ...x, [k]: v }));
+  const set = <K extends keyof Project>(k: K, v: Project[K]) => {
+    if (locked && !['Credits', 'Links', 'MktStatus'].includes(k)) {
+      toast({ title: 'Field locked', description: lockReason });
+      return;
+    }
+    setP((x) => ({ ...x, [k]: v }));
+  };
   const contacts = db.contacts.filter((c) => c.fkCustId === p.fkCustId);
   const errs = {
     fkCustId: !p.fkCustId ? 'Customer is required' : '',
@@ -105,6 +122,9 @@ export default function ProjectForm() {
             <Chip tone={p.fkProjStatusId ? 'primary' : 'muted'}>Desktop status: {mktToDesktop(p.MktStatus) ?? 'none'}</Chip>
           </div>
           {blockedByArchive && <div role="note" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">This project is in Archive. Restore it before editing.</div>}
+          <div role="note" data-testid="project-lock-notice" className={cn('rounded-lg border px-3 py-3 text-xs leading-5', locked ? 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200' : 'border-primary/20 bg-accent text-accent-foreground')}>
+            {locked ? <><strong>Locked:</strong> {lockReason} <strong>Editable:</strong> Credits and links{canSave ? '' : ' (project edit permission is required)'}. Status may move forward one step.</> : <><strong>Editable:</strong> Project details, estimates, roles, credits and links, subject to your permissions. Once confirmed, details, estimates and roles are locked. Booking must not begin before confirmation.</>}
+          </div>
 
           {/* Stepper tabs */}
           <div className="flex gap-1 overflow-x-auto rounded-xl border bg-card p-1 shadow-sm">
@@ -125,6 +145,7 @@ export default function ProjectForm() {
 
           <div key={tab} className="panel-in">
             {tab === 'Basic' && (
+              <fieldset disabled={locked} title={locked ? lockReason : undefined} className={cn(locked && 'opacity-75')} onClickCapture={() => { if (locked) toast({ title: 'Fields locked', description: lockReason }); }}>
               <SectionCard title="Basic" desc="Existing desktop fields (mProject)">
                 <div className="grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2">
                   <div className="space-y-1.5">
@@ -152,6 +173,7 @@ export default function ProjectForm() {
                   </div>
                 </div>
               </SectionCard>
+              </fieldset>
             )}
 
             {tab === 'Marketing' && (
@@ -170,7 +192,13 @@ export default function ProjectForm() {
                     <div className="flex flex-wrap items-center gap-1.5">
                       {MKT_STATUSES.map((s, i) => (
                         <div key={s} className="flex items-center gap-1.5">
-                          <button type="button" onClick={() => set('MktStatus', s)} data-testid={`pill-mkt-${i}`} className={cn('rounded-full border px-3 py-1.5 text-xs font-semibold transition', p.MktStatus === s ? 'border-primary bg-primary text-primary-foreground shadow-sm' : MKT_STATUSES.indexOf(p.MktStatus) > i ? 'border-primary/30 bg-accent text-accent-foreground' : 'bg-card hover:border-primary/40')}>
+                          <button type="button" onClick={() => {
+                            if ((!isNew && lockIndex === 0 && i > 1) || (isNew && i > 1) || (locked && (i < lockIndex || i > lockIndex + 1))) {
+                              toast({ title: 'Status locked', description: locked ? 'Confirmed projects can only move forward one status at a time.' : 'Confirm the project before starting work or booking.' });
+                              return;
+                            }
+                            set('MktStatus', s);
+                          }} title={locked && (i < lockIndex || i > lockIndex + 1) ? 'Confirmed projects can only move forward one status at a time.' : undefined} data-testid={`pill-mkt-${i}`} className={cn('rounded-full border px-3 py-1.5 text-xs font-semibold transition', locked && (i < lockIndex || i > lockIndex + 1) && 'opacity-50', p.MktStatus === s ? 'border-primary bg-primary text-primary-foreground shadow-sm' : MKT_STATUSES.indexOf(p.MktStatus) > i ? 'border-primary/30 bg-accent text-accent-foreground' : 'bg-card hover:border-primary/40')}>
                             {s}
                           </button>
                           {i < MKT_STATUSES.length - 1 && <ArrowRight className="h-3 w-3 text-muted-foreground" />}
@@ -189,6 +217,7 @@ export default function ProjectForm() {
                       </div>
                     </div>
                   </div>
+                  <fieldset disabled={locked} title={locked ? lockReason : undefined} className={cn('space-y-5', locked && 'opacity-75')} onClickCapture={() => { if (locked) toast({ title: 'Fields locked', description: lockReason }); }}>
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     <div className="space-y-1.5">
                       <FieldLabel>Project In-charge (studio) <span className="ml-1 font-mono text-[10px] font-normal text-muted-foreground">fkInChargeUserId</span></FieldLabel>
@@ -219,11 +248,13 @@ export default function ProjectForm() {
                       <div className={cn('num flex h-[38px] items-center rounded-lg px-3 text-sm font-bold', balance > 0 ? 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300' : 'bg-muted')} data-testid="text-balance">{fmtINR(balance)}</div>
                     </div>
                   </div>
+                  </fieldset>
                 </div>
               </SectionCard>
             )}
 
             {tab === 'Estimates & Limits' && (
+              <fieldset disabled={locked} title={locked ? lockReason : undefined} className={cn(locked && 'opacity-75')} onClickCapture={() => { if (locked) toast({ title: 'Fields locked', description: lockReason }); }}>
               <SectionCard
                 title="Estimates & Limits"
                 desc="mkt.ProjectEstimate"
@@ -255,9 +286,11 @@ export default function ProjectForm() {
                   </div>
                 )}
               </SectionCard>
+              </fieldset>
             )}
 
             {tab === 'Roles' && (
+              <fieldset disabled={locked} title={locked ? lockReason : undefined} className={cn(locked && 'opacity-75')} onClickCapture={() => { if (locked) toast({ title: 'Fields locked', description: lockReason }); }}>
               <SectionCard
                 title="Roles"
                 desc="mkt.ProjectRole"
@@ -282,10 +315,12 @@ export default function ProjectForm() {
                   </div>
                 )}
               </SectionCard>
+              </fieldset>
             )}
 
             {tab === 'Credits & Links' && (
               <SectionCard title="Credits & Links" desc="For social media posts">
+                <p className="mb-3 text-xs font-medium text-primary">Editable at every project status, with project edit permission.</p>
                 <TextField textarea rows={4} label="Credits" dbName="Credits" value={p.Credits} onChange={(v) => set('Credits', v)} testid="input-credits" placeholder="e.g. Sound design & final mix at PRISM Studios, Mumbai" />
                 <div className="mt-5 mb-2 flex items-center justify-between">
                   <FieldLabel>Social Links</FieldLabel>
