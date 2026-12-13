@@ -160,7 +160,7 @@ export function EmptyState({ icon, title, body, action }: { icon: ReactNode; tit
   );
 }
 
-export function SectionCard({ title, desc, children, actions, className }: { title: string; desc?: string; children: ReactNode; actions?: ReactNode; className?: string }) {
+export function SectionCard({ title, desc, children, actions, className }: { title: ReactNode; desc?: string; children: ReactNode; actions?: ReactNode; className?: string }) {
   return (
     <section className={cn('rounded-2xl border bg-card shadow-sm', className)}>
       <header className="flex items-center justify-between gap-3 border-b px-5 py-3.5">

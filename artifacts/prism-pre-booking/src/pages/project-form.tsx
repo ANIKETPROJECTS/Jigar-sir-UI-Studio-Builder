@@ -60,7 +60,12 @@ export default function ProjectForm() {
       return;
     }
     try {
-      const saved = await service.saveProject({ ...p, FullProjName: p.FullProjName || p.ProjName });
+      const saved = await service.saveProject({
+        ...p,
+        DealHrs: isNew ? 0 : p.DealHrs,
+        DealMin: isNew ? 0 : p.DealMin,
+        FullProjName: isNew ? p.ProjName.trim() : (p.FullProjName || p.ProjName),
+      });
       initial.current = JSON.stringify(saved);
       setP(saved);
       ui.setDirty(false);
@@ -139,10 +144,6 @@ export default function ProjectForm() {
                   <TextField label="Short Name" dbName="ProjAlias" required max={15} value={p.ProjAlias} onChange={(v) => set('ProjAlias', v)} error={tried ? errs.ProjAlias : ''} testid="input-projalias" />
                   <EditableList id="dl-projtype" options={db.lookups.ProjType} />
                   <TextField label="Project Type" dbName="ProjType" max={10} required value={p.ProjType} onChange={(v) => set('ProjType', v)} list="dl-projtype" error={errs.ProjType && (tried || p.ProjType.length > 10) ? errs.ProjType : ''} hint="Pick or type a new type (DB max 10 chars)" testid="input-projtype" />
-                  <div className="grid grid-cols-2 gap-3">
-                    <TextField label="Deal Hours" dbName="DealHrs" type="number" value={p.DealHrs} onChange={(v) => set('DealHrs', Number(v))} testid="input-dealhrs" />
-                    <TextField label="Deal Minutes" dbName="DealMin" type="number" value={p.DealMin} onChange={(v) => set('DealMin', Math.min(59, Number(v)))} testid="input-dealmin" />
-                  </div>
                   <TextField className="md:col-span-2" textarea label="Notes" dbName="Notes" max={500} value={p.Notes} onChange={(v) => set('Notes', v)} error={errs.Notes} testid="input-projnotes" />
                   <YNToggle label="Active" value={p.Active} onChange={(v) => set('Active', v)} testid="switch-projactive" />
                   <div className="flex items-center justify-between rounded-lg border bg-muted/40 px-3 py-2.5">
@@ -154,9 +155,16 @@ export default function ProjectForm() {
             )}
 
             {tab === 'Marketing' && (
-              <SectionCard title="Marketing" desc="mkt.ProjectMkt">
+              <SectionCard
+                title={(
+                  <span className="inline-flex flex-wrap items-center gap-2">
+                    <span>Marketing</span>
+                    {p.ProjName.trim() && <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">{p.ProjName}</span>}
+                  </span>
+                )}
+                desc="mkt.ProjectMkt"
+              >
                 <div className="space-y-5">
-                  <TextField label="Full Project Name" dbName="FullProjName" value={p.FullProjName} onChange={(v) => set('FullProjName', v)} hint="ProjName is limited to 30 characters in the desktop app" testid="input-fullprojname" />
                   <div className="space-y-2">
                     <FieldLabel>Marketing Status <span className="ml-1 font-mono text-[10px] font-normal text-muted-foreground">MktStatus</span></FieldLabel>
                     <div className="flex flex-wrap items-center gap-1.5">

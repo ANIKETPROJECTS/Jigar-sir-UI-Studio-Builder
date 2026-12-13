@@ -713,6 +713,8 @@ async function saveProject(
   const projectId = isNew
     ? await nextLegacyId(transaction, "MPROJECT!PKPROJECTID")
     : input.ProjId;
+  const dealHrs = isNew ? 0 : input.DealHrs;
+  const dealMin = isNew ? 0 : input.DealMin;
   const customerResult = await transaction
     .request()
     .input("CustId", sql.BigInt, input.fkCustId)
@@ -780,8 +782,8 @@ async function saveProject(
     .input("ProjName", sql.VarChar(30), input.ProjName.trim())
     .input("ProjAlias", sql.VarChar(15), input.ProjAlias.trim())
     .input("ProjType", sql.VarChar(10), input.ProjType.trim())
-    .input("DealHrs", sql.Int, input.DealHrs)
-    .input("DealMin", sql.Int, input.DealMin)
+    .input("DealHrs", sql.Int, dealHrs)
+    .input("DealMin", sql.Int, dealMin)
     .input("Notes", sql.VarChar(500), input.Notes.trim())
     .input("Active", sql.VarChar(2), input.Active)
     .input("StatusId", sql.BigInt, Number(legacyStatusId))
@@ -950,8 +952,8 @@ async function saveProject(
         ProjName: input.ProjName.trim(),
         ProjAlias: input.ProjAlias.trim(),
         ProjType: input.ProjType.trim(),
-        DealHrs: input.DealHrs,
-        DealMin: input.DealMin,
+        DealHrs: dealHrs,
+        DealMin: dealMin,
         Notes: input.Notes.trim(),
         Active: input.Active,
         fkProjStatusId: Number(legacyStatusId),
