@@ -34,3 +34,8 @@ Only active administrators can be selected as Studio In Charge. Project In-charg
 
 **Why:** The user specified the two distinct project roles and confirmed the employee's access must stay limited to the assigned project.
 **How to apply:** Keep assignments in new `mkt` tables and enforce project, client, contact, and assignment visibility in the API as well as the UI. Preserve project action permissions and project locking.
+
+Web pre-projects must remain separate from `dbo.mProject` until a won project is submitted for conversion. The conversion form should contain only the fields shown in the desktop Project Master.
+
+**Why:** The user clarified that the web application manages pre-project conversations and the legacy project table is for confirmed projects.
+**How to apply:** Preserve related data and employee access during conversion. For existing records, the user chose to move web Discussion projects without desktop activity; leave projects with desktop activity for review.
