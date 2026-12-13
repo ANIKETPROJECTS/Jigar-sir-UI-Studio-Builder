@@ -5,10 +5,10 @@ import { Button } from '@/components/ui/button';
 import { NativeSelect, inputCls } from '@/components/common';
 import { useDb } from '@/mock/store';
 import { service, type AttachmentFile, type EnquiryInteraction, type Quote } from '@/mock/live-data';
+import { attachmentUrl, downloadFile, FileIcon } from './cards';
 import { fmtDate, fmtDateTime, fmtINR, fmtSize } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
-import { FileIcon, downloadFile } from './cards';
 import { runDbAction } from './helpers';
 
 function Delta({ a, b, money = true }: { a: number; b: number; money?: boolean }) {
@@ -174,6 +174,7 @@ export function QuotePreviewDialog({ quote, onClose }: { quote: Quote | null; on
 
 export function FilePreviewDialog({ file, onClose }: { file: AttachmentFile | null; onClose: () => void }) {
   if (!file) return null;
+  const previewUrl = file.DataUrl ?? attachmentUrl(file);
   return (
     <Dialog open={!!file} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-2xl">
@@ -181,12 +182,12 @@ export function FilePreviewDialog({ file, onClose }: { file: AttachmentFile | nu
           <DialogTitle className="truncate pr-6">{file.FileName}</DialogTitle>
           <DialogDescription>{file.FileType} · {fmtSize(file.FileSize)}</DialogDescription>
         </DialogHeader>
-        {file.DataUrl ? (
-          <img src={file.DataUrl} alt={file.FileName} className="max-h-[60vh] w-full rounded-lg object-contain" />
+        {file.FileType === 'Image' && previewUrl ? (
+          <img src={previewUrl} alt={file.FileName} className="max-h-[60vh] w-full rounded-lg object-contain" />
         ) : (
           <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed py-12 text-center">
             <FileIcon t={file.FileType} className="h-14 w-14" />
-            <p className="max-w-xs text-sm text-muted-foreground">Inline preview for {file.FileType} files will open from the document server once connected.</p>
+            <p className="max-w-xs text-sm text-muted-foreground">Download this {file.FileType} file to open it.</p>
           </div>
         )}
         <DialogFooter>

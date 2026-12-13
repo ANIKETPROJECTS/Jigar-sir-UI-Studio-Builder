@@ -8,10 +8,10 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { AuditFooter, Chip, EmptyState, FieldLabel, NativeSelect, TextField } from '@/components/common';
 import { useDb } from '@/mock/store';
 import { canPerformAction, isArchivedRecord, SOURCES, service, type AttachmentFile, type Enquiry, type Source } from '@/mock/live-data';
+import { ApprovalBadge, FileIcon, attachmentUrl } from './cards';
 import { fmtDate, fmtINR, fmtSize, fromLocalInput, toLocalInput } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
-import { ApprovalBadge, FileIcon } from './cards';
 import { effectiveStatus, runDbAction, sys, useWs } from './helpers';
 import { mktTone } from '@/pages/projects-list';
 
@@ -182,7 +182,7 @@ function FilesTab() {
   const ws = useWs();
   const [type, setType] = useState<'All' | AttachmentFile['FileType']>('All');
   const [view, setView] = useState<'grid' | 'list'>('grid');
-  const files = db.interactions.filter((i) => i.fkEnquiryId === ws.enquiry.EnquiryId && i.Attachments?.length).flatMap((i) => (i.Attachments ?? []).map((f) => ({ f, at: i.InteractionDate })));
+  const files = db.interactions.filter((i) => i.fkEnquiryId === ws.enquiry.EnquiryId && i.Attachments?.length).flatMap((i) => (i.Attachments ?? []).map((f) => ({ f: { ...f, InteractionId: i.InteractionId }, at: i.InteractionDate })));
   const shown = files.filter((x) => type === 'All' || x.f.FileType === type);
   if (!files.length) return <EmptyState icon={<FolderOpen className="h-5 w-5" />} title="No files yet" body="Use Attach in the composer, or paste an image." />;
   return (
@@ -198,7 +198,7 @@ function FilesTab() {
           <button key={f.FileId} onClick={() => ws.openFile(f)} className={cn('overflow-hidden rounded-xl border bg-card text-left transition hover:border-primary/50', view === 'list' && 'flex items-center gap-2 p-2')} data-testid={`file-${f.FileId}`}>
             {view === 'grid' ? (
               <>
-                <div className="flex aspect-[4/3] items-center justify-center bg-muted/50">{f.DataUrl ? <img src={f.DataUrl} alt="" className="h-full w-full object-cover" /> : <FileIcon t={f.FileType} className="h-12 w-12" />}</div>
+                <div className="flex aspect-[4/3] items-center justify-center bg-muted/50">{f.FileType === 'Image' && (f.DataUrl || f.StorageId) ? <img src={f.DataUrl ?? attachmentUrl(f) ?? undefined} alt="" className="h-full w-full object-cover" /> : <FileIcon t={f.FileType} className="h-12 w-12" />}</div>
                 <div className="p-2"><div className="truncate text-[11.5px] font-semibold">{f.FileName}</div><div className="text-[10px] text-muted-foreground">{fmtSize(f.FileSize)} · {fmtDate(at).slice(0, 10)}</div></div>
               </>
             ) : (

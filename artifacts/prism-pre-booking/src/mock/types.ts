@@ -172,6 +172,8 @@ export interface AttachmentFile {
   FileSize: number;
   FileType: "PDF" | "Image" | "Word" | "Excel" | "Other";
   DataUrl?: string;
+  StorageId?: string;
+  InteractionId?: number;
 }
 
 export interface EnquiryInteraction {

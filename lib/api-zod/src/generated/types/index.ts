@@ -65,6 +65,7 @@ export * from './getPrismActivityPageSize';
 export * from './getPrismActivityParams';
 export * from './getPrismActivitySortBy';
 export * from './getPrismActivitySortOrder';
+export * from './getPrismAttachmentParams';
 export * from './healthStatus';
 export * from './interactionCommand';
 export * from './interactionCommandAction';

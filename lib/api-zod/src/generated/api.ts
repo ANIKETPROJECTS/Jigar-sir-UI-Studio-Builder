@@ -237,7 +237,8 @@ export const GetPrismBootstrapResponse = zod.object({
   "FileName": zod.string(),
   "FileSize": zod.int(),
   "FileType": zod.enum(['PDF', 'Image', 'Word', 'Excel', 'Other']),
-  "DataUrl": zod.string().optional()
+  "DataUrl": zod.string().optional(),
+  "StorageId": zod.uuid().optional()
 }))
 })),
   "quotes": zod.array(zod.object({
@@ -471,7 +472,8 @@ export const ExecutePrismCommandBody = zod.union([zod.object({
   "FileName": zod.string(),
   "FileSize": zod.int(),
   "FileType": zod.enum(['PDF', 'Image', 'Word', 'Excel', 'Other']),
-  "DataUrl": zod.string().optional()
+  "DataUrl": zod.string().optional(),
+  "StorageId": zod.uuid().optional()
 }))
 })
 }),zod.object({
@@ -693,7 +695,8 @@ export const ExecutePrismCommandResponse = zod.object({
   "FileName": zod.string(),
   "FileSize": zod.int(),
   "FileType": zod.enum(['PDF', 'Image', 'Word', 'Excel', 'Other']),
-  "DataUrl": zod.string().optional()
+  "DataUrl": zod.string().optional(),
+  "StorageId": zod.uuid().optional()
 }))
 })),
   "quotes": zod.array(zod.object({
@@ -739,6 +742,20 @@ export const ExecutePrismCommandResponse = zod.object({
 })
 })
 })
+
+
+/**
+ * @summary Download a protected project communication document
+ */
+export const getPrismAttachmentQueryDownloadDefault = false;
+
+export const GetPrismAttachmentQueryParams = zod.object({
+  "interactionId": zod.coerce.number().int(),
+  "storageId": zod.uuid(),
+  "download": zod.coerce.boolean().default(getPrismAttachmentQueryDownloadDefault)
+})
+
+export const GetPrismAttachmentResponse = zod.unknown()
 
 
 /**

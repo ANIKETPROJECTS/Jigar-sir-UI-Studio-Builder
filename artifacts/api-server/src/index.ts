@@ -1,6 +1,32 @@
-import app from "./app";
-import { logger } from "./lib/logger";
-import { startPrismSql, stopPrismSql } from "./lib/prism-sql";
+import { loadEnvFile } from "node:process";
+import { resolve } from "node:path";
+
+for (const envPath of [
+  resolve(process.cwd(), ".env"),
+  resolve(process.cwd(), "../../.env"),
+]) {
+  try {
+    loadEnvFile(envPath);
+    break;
+  } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "ENOENT"
+    ) {
+      continue;
+    }
+    throw error;
+  }
+}
+
+const [{ default: app }, { logger }, { startPrismSql, stopPrismSql }] =
+  await Promise.all([
+    import("./app"),
+    import("./lib/logger"),
+    import("./lib/prism-sql"),
+  ]);
 
 const rawPort = process.env["PORT"];
 

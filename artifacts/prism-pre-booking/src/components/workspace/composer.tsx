@@ -364,14 +364,12 @@ function NegotiationPanel({ onClose }: { onClose: () => void }) {
 }
 
 function readFile(f: File): Promise<AttachmentFile> {
-  return new Promise((res) => {
+  return new Promise((res, rej) => {
     const base: AttachmentFile = { FileId: Date.now() + Math.floor(Math.random() * 10000), FileName: f.name || `pasted-${Date.now()}.png`, FileSize: f.size, FileType: f.type.startsWith('image/') ? 'Image' : fileTypeOf(f.name) };
-    if (base.FileType === 'Image' && f.size < 1_500_000) {
-      const r = new FileReader();
-      r.onload = () => res({ ...base, DataUrl: String(r.result) });
-      r.onerror = () => res(base);
-      r.readAsDataURL(f);
-    } else res(base);
+    const r = new FileReader();
+    r.onload = () => typeof r.result === 'string' ? res({ ...base, DataUrl: r.result }) : rej(new Error(`Could not read ${base.FileName}.`));
+    r.onerror = () => rej(new Error(`Could not read ${base.FileName}.`));
+    r.readAsDataURL(f);
   });
 }
 
@@ -380,19 +378,32 @@ function AttachPanel({ onClose, initial }: { onClose: () => void; initial: File[
   const [files, setFiles] = useState<File[]>(initial);
   const [caption, setCaption] = useState('');
   const [over, setOver] = useState(false);
+  const [sending, setSending] = useState(false);
   const [dir, setDir] = useState<Direction>(M2C);
   const inputRef = useRef<HTMLInputElement>(null);
   const add = (list: FileList | File[]) => setFiles((p) => [...p, ...Array.from(list)]);
   const send = async () => {
     if (!files.length) return;
-    const atts = await Promise.all(files.map(readFile));
-    const rec = await runDbAction(() => service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'attachment', Direction: dir, Channel: 'WhatsApp', InteractionType: null, Body: caption.trim(), Attachments: atts, Subject: '', DeliveryStatus: null, fkQuoteId: null }), 'Attachment could not be saved');
-    if (!rec) return;
-    toast({ title: `${atts.length} file(s) attached` });
-    onClose();
+    const totalSize = files.reduce((sum, file) => sum + file.size, 0);
+    if (files.length > 10 || files.some((file) => file.size > 8 * 1024 * 1024) || totalSize > 20 * 1024 * 1024) {
+      toast({ title: 'Attachment limit exceeded', description: 'Attach up to 10 files, each under 8 MiB, with a combined size under 20 MiB.', variant: 'destructive' });
+      return;
+    }
+    setSending(true);
+    try {
+      const atts = await Promise.all(files.map(readFile));
+      const rec = await runDbAction(() => service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'attachment', Direction: dir, Channel: 'WhatsApp', InteractionType: null, Body: caption.trim(), Attachments: atts, Subject: '', DeliveryStatus: null, fkQuoteId: null }), 'Attachment could not be saved');
+      if (!rec) return;
+      toast({ title: `${atts.length} file(s) attached` });
+      onClose();
+    } catch (error) {
+      toast({ title: 'Attachment could not be read', description: error instanceof Error ? error.message : 'Try selecting the file again.', variant: 'destructive' });
+    } finally {
+      setSending(false);
+    }
   };
   return (
-    <PanelShell title="Attach files" onClose={onClose} footer={<><Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" onClick={send} disabled={!files.length} data-testid="button-send-files">Attach {files.length || ''}</Button></>}>
+    <PanelShell title="Attach files" onClose={onClose} footer={<><Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" onClick={send} disabled={!files.length || sending} data-testid="button-send-files">{sending ? 'Saving…' : `Attach ${files.length || ''}`}</Button></>}>
       <div onPaste={(ev) => ev.clipboardData.files.length && add(ev.clipboardData.files)} className="space-y-3">
         <DirToggle dir={dir} setDir={setDir} />
         <div
@@ -406,7 +417,7 @@ function AttachPanel({ onClose, initial }: { onClose: () => void; initial: File[
         >
           <Upload className="h-5 w-5 text-primary" />
           <div className="text-sm font-semibold">Drop files, click to browse, or paste an image</div>
-          <div className="text-xs text-muted-foreground">PDF, images, Word, Excel · multiple allowed</div>
+          <div className="text-xs text-muted-foreground">PDF, images, Word, Excel · up to 10 files, 8 MiB each</div>
           <input ref={inputRef} type="file" multiple hidden onChange={(ev) => ev.target.files && add(ev.target.files)} data-testid="input-file" />
         </div>
         {files.length > 0 && (

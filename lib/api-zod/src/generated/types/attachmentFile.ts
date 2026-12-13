@@ -13,4 +13,5 @@ export interface AttachmentFile {
   FileSize: number;
   FileType: AttachmentFileFileType;
   DataUrl?: string;
+  StorageId?: string;
 }

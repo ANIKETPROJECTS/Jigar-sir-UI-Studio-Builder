@@ -97,6 +97,38 @@ paths:
           description: Conflicting or stale record
         "503":
           description: Required PRISM migration or database service is unavailable
+  /prism/attachments:
+    get:
+      operationId: getPrismAttachment
+      tags: [prism]
+      summary: Download a protected project communication document
+      parameters:
+        - name: interactionId
+          in: query
+          required: true
+          schema: { type: integer }
+        - name: storageId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: download
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Stored document bytes
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "401":
+          description: Sign-in required
+        "403":
+          description: Workspace access denied
+        "404":
+          description: Document not found
+        "503":
+          description: Configured document storage is unavailable
   /prism/activity:
     get:
       operationId: getPrismActivity
@@ -417,6 +449,7 @@ components:
         FileSize: { type: integer }
         FileType: { type: string, enum: [PDF, Image, Word, Excel, Other] }
         DataUrl: { type: string }
+        StorageId: { type: string, format: uuid }
     EnquiryInteraction:
       type: object
       required: [InteractionId, fkEnquiryId, Kind, Direction, Channel, InteractionType, Subject, Body, fkUserId, InteractionDate, DeliveryStatus, fkQuoteId, fkCorrectsId, CorrectedFlg, Attachments]

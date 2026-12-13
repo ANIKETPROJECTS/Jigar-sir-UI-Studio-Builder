@@ -166,27 +166,47 @@ export function FileIcon({ t, className }: { t: AttachmentFile['FileType']; clas
   return <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg', tone, className)}><I className="h-4 w-4" /></span>;
 }
 
+export function attachmentUrl(file: AttachmentFile, download = false): string | null {
+  if (!file.StorageId || !file.InteractionId) return null;
+  const params = new URLSearchParams({
+    interactionId: String(file.InteractionId),
+    storageId: file.StorageId,
+  });
+  const path = `/api/prism/attachments?${params.toString()}`;
+  return download ? `${path}&download=true` : path;
+}
+
 export function downloadFile(f: AttachmentFile) {
   if (f.DataUrl) {
     const a = document.createElement('a');
     a.href = f.DataUrl;
     a.download = f.FileName;
     a.click();
-  } else toast({ title: 'Download simulated', description: `${f.FileName} would download from the file server.` });
+    return;
+  }
+  const url = attachmentUrl(f, true);
+  if (!url) {
+    toast({ title: 'File unavailable', description: 'This older attachment has no stored file data.' });
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = f.FileName;
+  a.click();
 }
 
 export function AttachmentCard({ i }: { i: EnquiryInteraction }) {
   const ws = useWs();
   const files = i.Attachments ?? [];
-  const imgs = files.filter((f) => f.FileType === 'Image' && f.DataUrl);
-  const others = files.filter((f) => !(f.FileType === 'Image' && f.DataUrl));
+  const imgs = files.filter((f) => f.FileType === 'Image' && (f.DataUrl || f.StorageId));
+  const others = files.filter((f) => !(f.FileType === 'Image' && (f.DataUrl || f.StorageId)));
   return (
     <div className="w-[min(360px,75vw)] space-y-1.5" data-testid={`card-attachment-${i.InteractionId}`}>
       {imgs.length > 0 && (
         <div className={cn('grid gap-1 overflow-hidden rounded-lg', imgs.length > 1 ? 'grid-cols-2' : 'grid-cols-1')}>
           {imgs.slice(0, 4).map((f, k) => (
-            <button key={f.FileId} onClick={() => ws.openFile(f)} className="relative aspect-[4/3] overflow-hidden rounded-md bg-muted">
-              <img src={f.DataUrl} alt={f.FileName} className="h-full w-full object-cover transition-transform duration-300 hover:scale-105" />
+            <button key={f.FileId} onClick={() => ws.openFile({ ...f, InteractionId: i.InteractionId })} className="relative aspect-[4/3] overflow-hidden rounded-md bg-muted">
+              <img src={f.DataUrl ?? attachmentUrl({ ...f, InteractionId: i.InteractionId }) ?? undefined} alt={f.FileName} className="h-full w-full object-cover transition-transform duration-300 hover:scale-105" />
               {k === 3 && imgs.length > 4 && <span className="absolute inset-0 flex items-center justify-center bg-black/50 text-lg font-bold text-white">+{imgs.length - 4}</span>}
             </button>
           ))}
@@ -199,7 +219,7 @@ export function AttachmentCard({ i }: { i: EnquiryInteraction }) {
             <div className="truncate text-[12.5px] font-semibold">{f.FileName}</div>
             <div className="text-[11px] text-muted-foreground">{f.FileType} · {fmtSize(f.FileSize)}</div>
           </div>
-          <button onClick={() => ws.openFile(f)} className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-muted" title="Preview" data-testid={`button-preview-file-${f.FileId}`}><Eye className="h-3.5 w-3.5" /></button>
+          <button onClick={() => ws.openFile({ ...f, InteractionId: i.InteractionId })} className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-muted" title="Preview" data-testid={`button-preview-file-${f.FileId}`}><Eye className="h-3.5 w-3.5" /></button>
           <button onClick={() => downloadFile(f)} className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-muted" title="Download" data-testid={`button-download-file-${f.FileId}`}><Download className="h-3.5 w-3.5" /></button>
         </div>
       ))}

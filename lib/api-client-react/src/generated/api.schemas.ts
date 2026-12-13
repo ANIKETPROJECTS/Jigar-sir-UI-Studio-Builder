@@ -336,6 +336,7 @@ export interface AttachmentFile {
   FileSize: number;
   FileType: AttachmentFileFileType;
   DataUrl?: string;
+  StorageId?: string;
 }
 
 export type EnquiryInteractionKind = typeof EnquiryInteractionKind[keyof typeof EnquiryInteractionKind];
@@ -1329,6 +1330,12 @@ export interface PrismCommandResult {
   affectedId: number;
   snapshot: PrismBootstrap;
 }
+
+export type GetPrismAttachmentParams = {
+interactionId: number;
+storageId: string;
+download?: boolean;
+};
 
 export type GetPrismActivityParams = {
 /**

@@ -551,21 +551,37 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
     interactions = interactionRows.recordset.map((row) => {
       const attachmentRows = safeJsonArray(row["AttachmentsJson"]);
       const attachments = attachmentRows.filter(
-        (entry): entry is EnquiryInteraction["Attachments"][number] =>
-          typeof entry === "object" &&
-          entry !== null &&
-          "FileId" in entry &&
-          typeof entry.FileId === "number" &&
-          "FileName" in entry &&
-          typeof entry.FileName === "string" &&
-          "FileSize" in entry &&
-          typeof entry.FileSize === "number" &&
-          "FileType" in entry &&
-          ["PDF", "Image", "Word", "Excel", "Other"].includes(
-            String(entry.FileType),
-          ) &&
-          (!("DataUrl" in entry) || typeof entry.DataUrl === "string"),
+        (entry): entry is EnquiryInteraction["Attachments"][number] => {
+          if (typeof entry !== "object" || entry === null) return false;
+          const attachment = entry as Record<string, unknown>;
+          return (
+            typeof attachment["FileId"] === "number" &&
+            typeof attachment["FileName"] === "string" &&
+            typeof attachment["FileSize"] === "number" &&
+            ["PDF", "Image", "Word", "Excel", "Other"].includes(
+              String(attachment["FileType"]),
+            ) &&
+            (attachment["DataUrl"] === undefined ||
+              typeof attachment["DataUrl"] === "string") &&
+            (attachment["StorageId"] === undefined ||
+              typeof attachment["StorageId"] === "string") &&
+            (typeof attachment["DataUrl"] === "string" ||
+              typeof attachment["StorageId"] === "string")
+          );
+        },
       );
+      const publicAttachments = attachments.map((attachment) => ({
+        FileId: attachment.FileId,
+        FileName: attachment.FileName,
+        FileSize: attachment.FileSize,
+        FileType: attachment.FileType,
+        ...(typeof (attachment as unknown as Record<string, unknown>)["DataUrl"] === "string"
+          ? { DataUrl: (attachment as unknown as Record<string, unknown>)["DataUrl"] as string }
+          : {}),
+        ...(typeof (attachment as unknown as Record<string, unknown>)["StorageId"] === "string"
+          ? { StorageId: (attachment as unknown as Record<string, unknown>)["StorageId"] as string }
+          : {}),
+      }));
       const interaction: EnquiryInteraction = {
         InteractionId: numberValue(row, "InteractionId"),
         fkEnquiryId: numberValue(row, "fkEnquiryId"),
@@ -581,7 +597,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
         fkQuoteId: nullableNumber(row, "fkQuoteId"),
         fkCorrectsId: nullableNumber(row, "fkCorrectsId"),
         CorrectedFlg: ynValue(row, "CorrectedFlg"),
-        Attachments: attachments,
+        Attachments: publicAttachments,
       };
       const numericOptionalKeys = [
         ["RateAsked", "RateAsked"],

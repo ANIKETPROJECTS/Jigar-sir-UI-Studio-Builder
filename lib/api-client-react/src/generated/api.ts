@@ -29,6 +29,7 @@ import type {
   AuthLoginInput,
   AuthSession,
   GetPrismActivityParams,
+  GetPrismAttachmentParams,
   HealthStatus,
   ManagedWebUser,
   ManagedWebUserInput,
@@ -544,6 +545,114 @@ export const useExecutePrismCommand = <TError = ErrorType<void>,
       > => {
       return useMutation(getExecutePrismCommandMutationOptions(options), queryClient);
     }
+
+export const getGetPrismAttachmentUrl = (params: GetPrismAttachmentParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/prism/attachments?${stringifiedParams}` : `/api/prism/attachments`
+}
+
+/**
+ * @summary Download a protected project communication document
+ */
+export const getPrismAttachment = async (params: GetPrismAttachmentParams, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
+
+  return customFetch<Blob>(getGetPrismAttachmentUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPrismAttachmentQueryKey = (params?: GetPrismAttachmentParams,) => {
+    return [
+    `/api/prism/attachments`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetPrismAttachmentQueryOptions = <TData = Awaited<ReturnType<typeof getPrismAttachment>>, TError = ErrorType<void>>(params: GetPrismAttachmentParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPrismAttachment>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPrismAttachmentQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPrismAttachment>>> = ({ signal }) => getPrismAttachment(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPrismAttachment>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetPrismAttachmentQueryResult = NonNullable<Awaited<ReturnType<typeof getPrismAttachment>>>
+export type GetPrismAttachmentQueryError = ErrorType<void>
+
+
+export function useGetPrismAttachment<TData = Awaited<ReturnType<typeof getPrismAttachment>>, TError = ErrorType<void>>(
+ params: GetPrismAttachmentParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPrismAttachment>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPrismAttachment>>,
+          TError,
+          Awaited<ReturnType<typeof getPrismAttachment>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPrismAttachment<TData = Awaited<ReturnType<typeof getPrismAttachment>>, TError = ErrorType<void>>(
+ params: GetPrismAttachmentParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPrismAttachment>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPrismAttachment>>,
+          TError,
+          Awaited<ReturnType<typeof getPrismAttachment>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPrismAttachment<TData = Awaited<ReturnType<typeof getPrismAttachment>>, TError = ErrorType<void>>(
+ params: GetPrismAttachmentParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPrismAttachment>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Download a protected project communication document
+ */
+
+export function useGetPrismAttachment<TData = Awaited<ReturnType<typeof getPrismAttachment>>, TError = ErrorType<void>>(
+ params: GetPrismAttachmentParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPrismAttachment>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetPrismAttachmentQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGetPrismActivityUrl = (params?: GetPrismActivityParams,) => {
   const normalizedParams = new URLSearchParams();

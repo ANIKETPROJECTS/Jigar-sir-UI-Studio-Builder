@@ -18,6 +18,12 @@ import { loadCurrentWebUser } from "../lib/prism-web-users";
 import { webClientStorageInstalled } from "../lib/prism-web-clients";
 import { actionRightsInstalled, assertActionRight } from "../lib/prism-action-rights";
 import { archiveSection } from "../lib/prism-archive";
+import {
+  communicationDocumentContentType,
+  readCommunicationAttachment,
+  removeStagedCommunicationAttachments,
+  storeCommunicationAttachments,
+} from "../lib/prism-document-storage";
 
 const router: IRouter = Router();
 
@@ -239,6 +245,107 @@ router.get("/prism/bootstrap", async (request, response) => {
   }
 });
 
+router.get(
+  "/prism/attachments",
+  async (request, response): Promise<void> => {
+    setNoStore(response);
+    const interactionIdRaw = request.query["interactionId"];
+    const storageId = request.query["storageId"];
+    const interactionId = Number(interactionIdRaw);
+    if (
+      typeof interactionIdRaw !== "string" ||
+      !/^[1-9]\d*$/.test(interactionIdRaw) ||
+      !Number.isSafeInteger(interactionId) ||
+      typeof storageId !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(storageId)
+    ) {
+      response.status(400).json({ error: "The requested document is invalid." });
+      return;
+    }
+
+    try {
+      const user = await requireUser(request, response);
+      if (!user) {
+        response.status(401).json({ error: "Sign in to download documents." });
+        return;
+      }
+
+      const scope = await getPrismMenuScope(user, "workspace");
+      if (!scope) {
+        throw new ApiError(403, "Your Prism account cannot access Workspace documents.");
+      }
+
+      const result = await requirePrismPool()
+        .request()
+        .input("InteractionId", sql.BigInt, interactionId)
+        .query<{
+          CreatedBy: number;
+          AttachmentsJson: string | null;
+        }>(`
+          SELECT enquiry.[fkUserIDO] AS [CreatedBy], interaction.[AttachmentsJson]
+          FROM [mkt].[PRB_EnquiryInteraction] AS interaction
+          INNER JOIN [mkt].[PRB_Enquiry] AS enquiry
+            ON enquiry.[pkEnquiryId] = interaction.[fkEnquiryId]
+          WHERE interaction.[pkInteractionId] = @InteractionId
+        `);
+      const row = result.recordset[0];
+      if (!row) {
+        response.status(404).json({ error: "The requested document could not be found." });
+        return;
+      }
+      if (scope === "own" && Number(row.CreatedBy) !== user.UserId) {
+        throw new ApiError(403, "You do not have access to this Workspace document.");
+      }
+
+      let attachmentRows: unknown[] = [];
+      try {
+        const value: unknown = JSON.parse(row.AttachmentsJson ?? "[]");
+        if (Array.isArray(value)) attachmentRows = value;
+      } catch {
+        attachmentRows = [];
+      }
+      const attachment = attachmentRows.find(
+        (item): item is Record<string, unknown> =>
+          typeof item === "object" &&
+          item !== null &&
+          "StorageId" in item &&
+          item.StorageId === storageId,
+      );
+      const fileName =
+        attachment && typeof attachment["FileName"] === "string"
+          ? attachment["FileName"]
+          : null;
+      const storageKey =
+        attachment && typeof attachment["StorageKey"] === "string"
+          ? attachment["StorageKey"]
+          : null;
+      if (
+        !fileName ||
+        !storageKey ||
+        !storageKey.split("/").at(-1)?.startsWith(`${storageId}-`)
+      ) {
+        response.status(404).json({ error: "The requested document could not be found." });
+        return;
+      }
+
+      const bytes = await readCommunicationAttachment(storageKey);
+      const asDownload =
+        request.query["download"] === "1" ||
+        request.query["download"] === "true";
+      const safeHeaderName = fileName.replace(/[\r\n"\\]/g, "_");
+      response.setHeader(
+        "Content-Disposition",
+        `${asDownload ? "attachment" : "inline"}; filename="${safeHeaderName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+      );
+      response.setHeader("Content-Type", communicationDocumentContentType(fileName));
+      response.setHeader("X-Content-Type-Options", "nosniff");
+      response.send(bytes);
+    } catch (error) {
+      sendPrismError(response, error, { failureStage: "download-attachment" });
+    }
+  },
+);
+
 router.post("/prism/commands", async (request, response) => {
   setNoStore(response);
   const parsed = ExecutePrismCommandBody.safeParse(request.body);
@@ -248,6 +355,8 @@ router.post("/prism/commands", async (request, response) => {
   }
   const command = parsed.data as PrismCommandInput;
   let failureStage = "authenticate";
+  let stagedAttachmentPaths: string[] = [];
+  let attachmentCommandCommitted = false;
 
   try {
     const user = await requireUser(request, response);
@@ -332,8 +441,41 @@ router.post("/prism/commands", async (request, response) => {
     }
     failureStage = "check-record-scope";
     await assertRecordScope(user, scope, command);
+    if (
+      command.action === "appendInteraction" &&
+      command.interaction.Attachments.length > 0
+    ) {
+      failureStage = "stage-attachments";
+      const parentResult = await requirePrismPool()
+        .request()
+        .input("EnquiryId", sql.BigInt, command.interaction.fkEnquiryId)
+        .query<{ CustomerId: number; ProjectId: number | null }>(`
+          SELECT enquiry.[fkCustId] AS [CustomerId],
+                 COALESCE(enquiry.[fkProjId], linkedProject.[fkProjId]) AS [ProjectId]
+          FROM [mkt].[PRB_Enquiry] AS enquiry
+          OUTER APPLY (
+            SELECT TOP (1) project.[fkProjId]
+            FROM [mkt].[PRB_ProjectMkt] AS project
+            WHERE project.[fkEnquiryId] = enquiry.[pkEnquiryId]
+            ORDER BY project.[fkProjId] DESC
+          ) AS linkedProject
+          WHERE enquiry.[pkEnquiryId] = @EnquiryId
+        `);
+      const parent = parentResult.recordset[0];
+      if (!parent) {
+        throw new ApiError(404, "The enquiry no longer exists.");
+      }
+      const staged = await storeCommunicationAttachments(
+        Number(parent.CustomerId),
+        parent.ProjectId === null ? 0 : Number(parent.ProjectId),
+        command.interaction.Attachments,
+      );
+      stagedAttachmentPaths = staged.createdPaths;
+      command.interaction.Attachments = staged.attachments;
+    }
     failureStage = "execute-command";
     const affectedId = await executePrismCommand(user, command);
+    attachmentCommandCommitted = true;
     failureStage = "reload-workspace";
     const snapshot = await loadPrismSnapshot(user);
     response.json({
@@ -341,6 +483,21 @@ router.post("/prism/commands", async (request, response) => {
       snapshot: GetPrismBootstrapResponse.parse(snapshot),
     });
   } catch (error) {
+    if (!attachmentCommandCommitted && stagedAttachmentPaths.length > 0) {
+      await removeStagedCommunicationAttachments(stagedAttachmentPaths).catch(
+        (cleanupError: unknown) => {
+          logger.warn(
+            {
+              errorName:
+                cleanupError instanceof Error
+                  ? cleanupError.name
+                  : "UnknownError",
+            },
+            "Failed to clean up staged PRISM documents",
+          );
+        },
+      );
+    }
     sendPrismError(response, error, {
       action: command.action,
       failureStage,
