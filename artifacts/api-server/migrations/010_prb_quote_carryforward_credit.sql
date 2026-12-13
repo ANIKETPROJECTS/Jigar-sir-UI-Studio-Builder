@@ -29,11 +29,13 @@ BEGIN TRY
 
   -- An unsent draft can adopt the new "defer, do not discount this quote" rule.
   -- Sent and accepted historical quotes retain their recorded totals.
-  UPDATE [mkt].[PRB_QuoteMain]
-  SET [DiscountDeferredFlg] = 'Y'
-  WHERE [QuoteStatus] = N'Draft'
-    AND [DiscountAdjustFlg] = 'Y'
-    AND [DiscountDeferredFlg] = 'N';
+  EXEC sys.sp_executesql N'
+    UPDATE [mkt].[PRB_QuoteMain]
+    SET [DiscountDeferredFlg] = ''Y''
+    WHERE [QuoteStatus] = N''Draft''
+      AND [DiscountAdjustFlg] = ''Y''
+      AND [DiscountDeferredFlg] = ''N'';
+  ';
 
   IF OBJECT_ID(N'mkt.PRB_SchemaVersion', N'U') IS NOT NULL
      AND NOT EXISTS (SELECT 1 FROM [mkt].[PRB_SchemaVersion] WHERE [VersionNo] = 10)
