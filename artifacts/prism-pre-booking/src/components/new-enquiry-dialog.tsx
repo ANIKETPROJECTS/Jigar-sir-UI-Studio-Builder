@@ -16,7 +16,7 @@ const todayLocalInput = () => {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
 
-const blank = () => ({ fkCustId: 0, fkContId: -1, fkProjId: null as number | null, fkProjectEmployeeUserId: null as number | null, Source: 'Call' as Source, ExpectedStartDate: todayLocalInput() });
+const blank = () => ({ fkCustId: 0, fkContId: -1, fkProjId: null as number | null, fkProjectEmployeeUserId: null as number | null, Source: 'Call' as Source, ExpectedStartDate: todayLocalInput(), Notes: '' });
 
 export function NewEnquiryDialog() {
   const { user: authUser } = useAuth();
@@ -77,6 +77,30 @@ export function NewEnquiryDialog() {
       Stage: 'New', PrevStage: null, LostReason: '', LostNotes: '', HoldResumeDate: null, HoldNote: '', fkProjId: selectedProject.ProjId, UnreadFlg: 'N', LastActivityDate: now,
       fkUserIDO: 1, fkUserID: 1, CreateDate: now, ModifiedDate: now,
       });
+      if (f.Notes.trim()) {
+        try {
+          await service.addInteraction({
+            fkEnquiryId: e.EnquiryId,
+            Kind: 'note',
+            Direction: null,
+            Channel: null,
+            InteractionType: null,
+            Subject: '',
+            Body: f.Notes.trim(),
+            DeliveryStatus: null,
+            fkQuoteId: null,
+          });
+        } catch (error) {
+          toast({
+            title: 'Enquiry created, but the note could not be saved',
+            description: error instanceof Error ? error.message : 'Open the enquiry and add the note from its Notes tab.',
+            variant: 'destructive',
+          });
+          setNewEnquiryOpen(false);
+          navigate(`/?enq=${e.EnquiryId}`);
+          return;
+        }
+      }
       toast({ title: 'Enquiry created', description: e.EnqNo });
       setNewEnquiryOpen(false);
       navigate(`/?enq=${e.EnquiryId}`);
@@ -163,6 +187,16 @@ export function NewEnquiryDialog() {
               {canAdminAssignEmployee && employeeOptions.length === 0 && (
                 <p className="text-xs text-muted-foreground">Create an employee profile before assigning this project.</p>
               )}
+            </div>
+            <div className="space-y-1.5 sm:col-span-2">
+              <TextField
+                textarea
+                label="Notes"
+                value={f.Notes}
+                onChange={(value) => setF({ ...f, Notes: value })}
+                testid="input-new-enquiry-notes"
+              />
+              <p className="text-xs text-muted-foreground">Internal note visible to the team only; it is not sent to the client.</p>
             </div>
             <DialogFooter className="sm:col-span-2">
               <Button type="button" variant="ghost" onClick={() => setNewEnquiryOpen(false)}>

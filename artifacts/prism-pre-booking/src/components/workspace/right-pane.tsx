@@ -5,11 +5,11 @@ import { Line, LineChart, ResponsiveContainer, Tooltip as RTooltip, XAxis, YAxis
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { AuditFooter, Chip, EmptyState, FieldLabel, NativeSelect, TextField } from '@/components/common';
+import { Chip, EmptyState } from '@/components/common';
 import { useDb } from '@/mock/store';
-import { canPerformAction, isArchivedRecord, SOURCES, service, type AttachmentFile, type Enquiry, type Source } from '@/mock/live-data';
+import { canPerformAction, isArchivedRecord, service, type AttachmentFile } from '@/mock/live-data';
 import { ApprovalBadge, FileIcon, attachmentUrl } from './cards';
-import { fmtDate, fmtINR, fmtSize, fromLocalInput, toLocalInput } from '@/lib/format';
+import { fmtDate, fmtINR, fmtSize } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
 import { effectiveStatus, runDbAction, sys, useWs } from './helpers';
@@ -39,23 +39,19 @@ const waLink = (m: string) => `https://wa.me/91${m.replace(/\D/g, '').slice(-10)
 function DetailsTab() {
   const db = useDb();
   const { enquiry: e } = useWs();
-  const canEdit = canPerformAction('enquiries', 'edit');
   const c = db.customers.find((x) => x.CustId === e.fkCustId);
   const contacts = db.contacts.filter((x) => x.fkCustId === e.fkCustId);
   const ct = contacts.find((x) => x.ContId === e.fkContId);
   const def = contacts.find((x) => x.DefaultFlg === 'Y');
-  const [f, setF] = useState(() => toForm(e));
-  useEffect(() => setF(toForm(e)), [e.EnquiryId, e.ModifiedDate]); // eslint-disable-line react-hooks/exhaustive-deps
-  const dirty = JSON.stringify(f) !== JSON.stringify(toForm(e));
-  const save = async () => {
-    if (!f.Requirement.trim()) return;
-    const ownerChanged = Number(f.fkOwnerUserId) !== e.fkOwnerUserId;
-    const saved = await runDbAction(() => service.saveEnquiry({ ...e, Source: f.Source as Source, Requirement: f.Requirement, ExpectedValue: Number(f.ExpectedValue) || 0, ExpectedStartDate: fromLocalInput(f.ExpectedStartDate), fkOwnerUserId: Number(f.fkOwnerUserId), NextFollowUpDate: fromLocalInput(f.NextFollowUpDate), fkContId: Number(f.fkContId) }), 'Enquiry could not be saved');
-    if (!saved) return;
-    if (ownerChanged) sys(e.EnquiryId, `Owner changed to ${db.users.find((u) => u.UserId === Number(f.fkOwnerUserId))?.UserName}`);
-    toast({ title: 'Enquiry saved' });
-  };
-  const phone = ct?.ContMobile1 || c?.Mobile || '';
+  const project = db.projects.find((item) => item.ProjId === e.fkProjId)
+    ?? db.projects.find((item) => item.fkEnquiryId === e.EnquiryId);
+  const projectEmployee = project?.fkProjectInChargeUserId == null
+    ? null
+    : db.users.find((user) => user.UserId === project.fkProjectInChargeUserId);
+  const studioInCharge = project
+    ? db.users.find((user) => user.UserId === project.fkInChargeUserId)
+    : null;
+  const phone = ct?.ContMobile1 || c?.Mobile || c?.CustTele || '';
   const mail = ct?.ContMail1 || c?.CustMail || '';
   return (
     <div className="space-y-3">
@@ -63,9 +59,16 @@ function DetailsTab() {
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <Link href={`/clients/${c?.CustId}`} className="block truncate text-[15px] font-bold hover:text-primary" data-testid="link-client">{c?.CustName}</Link>
-            <div className="num text-[11px] text-muted-foreground">GST {c?.GstNum || '—'}</div>
+            <div className="mt-0.5 text-[11px] text-muted-foreground">{c?.Active === 'Y' ? 'Active client' : 'Inactive client'}</div>
           </div>
           <Chip>{c?.CustAlias}</Chip>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg bg-muted/40 p-2.5 text-[11.5px]">
+          <DetailValue label="GST" value={c?.GstNum} />
+          <DetailValue label="PAN" value={c?.PanNum} />
+          <DetailValue label="Email" value={mail} />
+          <DetailValue label="Phone" value={phone} />
+          {c?.CustAddress && <div className="col-span-2"><DetailValue label="Address" value={c.CustAddress} /></div>}
         </div>
         <div className="mt-3 rounded-lg bg-muted/50 p-2.5">
           <div className="flex items-center gap-1.5 text-[13px] font-semibold">
@@ -80,47 +83,44 @@ function DetailsTab() {
           </div>
         </div>
         {def && def.ContId !== ct?.ContId && <div className="mt-2 flex items-center gap-1 text-[11.5px] text-muted-foreground"><Star className="h-3 w-3" /> Default contact: <b className="text-foreground">{def.ContPerson}</b></div>}
+        {c?.Notes && <div className="mt-2 rounded-lg border border-dashed p-2 text-[11.5px]"><span className="font-semibold">Client notes: </span>{c.Notes}</div>}
       </div>
 
-      <form className="space-y-3 rounded-xl border bg-card p-3.5 shadow-sm" onSubmit={(ev) => { ev.preventDefault(); save(); }}>
+      <div className="space-y-3 rounded-xl border bg-card p-3.5 shadow-sm">
         <div className="flex items-center justify-between">
-          <div className="text-[13px] font-bold">Enquiry</div>
-          <span className="num text-[11px] text-muted-foreground">{e.EnqNo}</span>
+          <div className="text-[13px] font-bold">Project Details</div>
+          {project && <Chip tone={mktTone(project.MktStatus)}>{project.MktStatus}</Chip>}
         </div>
-        <fieldset disabled={!canEdit} className="space-y-3 disabled:opacity-75">
-          <div className="space-y-1.5">
-            <FieldLabel>Contact Person</FieldLabel>
-            <NativeSelect value={f.fkContId} onChange={(v) => setF({ ...f, fkContId: v })}>
-              <option value={-1}>— None —</option>
-              {contacts.map((x) => <option key={x.ContId} value={x.ContId}>{x.ContPerson}</option>)}
-            </NativeSelect>
-          </div>
-          <div className="space-y-1.5">
-            <FieldLabel>Source</FieldLabel>
-            <NativeSelect value={f.Source} onChange={(v) => setF({ ...f, Source: v })} testid="select-detail-source">{SOURCES.map((s) => <option key={s}>{s}</option>)}</NativeSelect>
-          </div>
-          <TextField textarea label="Requirement" value={f.Requirement} onChange={(v) => setF({ ...f, Requirement: v })} testid="input-detail-requirement" error={!f.Requirement.trim() ? 'Required' : ''} />
-          <TextField label="Expected Value (₹)" type="number" value={f.ExpectedValue} onChange={(v) => setF({ ...f, ExpectedValue: v })} hint={fmtINR(Number(f.ExpectedValue))} testid="input-detail-value" />
-          <TextField label="Expected start" type="date" value={f.ExpectedStartDate} onChange={(v) => setF({ ...f, ExpectedStartDate: v })} />
-          <div className="space-y-1.5">
-            <FieldLabel>Owner</FieldLabel>
-            <NativeSelect value={f.fkOwnerUserId} onChange={(v) => setF({ ...f, fkOwnerUserId: v })} testid="select-detail-owner">{db.users.map((u) => <option key={u.UserId} value={u.UserId}>{u.UserName}</option>)}</NativeSelect>
-          </div>
-          <TextField label="Next Follow-up" type="datetime-local" value={f.NextFollowUpDate} onChange={(v) => setF({ ...f, NextFollowUpDate: v })} />
-        </fieldset>
-        <div className="flex justify-end gap-2">
-          {canEdit && dirty && <Button type="button" size="sm" variant="ghost" onClick={() => setF(toForm(e))}>Reset</Button>}
-          {canEdit && <Button type="submit" size="sm" disabled={!dirty} data-testid="button-save-details">Save</Button>}
-        </div>
-        <AuditFooter rec={e} className="border-t pt-2" />
-      </form>
+        {project ? (
+          <>
+            <Link href={`/projects/${project.ProjId}`} className="block rounded-lg bg-muted/40 p-2.5 hover:bg-muted" data-testid="link-enquiry-project">
+              <div className="text-[13px] font-semibold text-primary">{project.ProjName}</div>
+              <div className="mt-0.5 text-[11px] text-muted-foreground">{project.ProjAlias} · {project.Active === 'Y' ? 'Active' : 'Inactive'}</div>
+            </Link>
+            <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+              <DetailValue label="Project type" value={project.ProjType} />
+              <DetailValue label="Project In-charge" value={project.projectEmployeeAssignmentRestricted ? 'Assigned by another administrator' : projectEmployee?.UserName ?? 'Unassigned'} />
+              <DetailValue label="Studio In-charge" value={studioInCharge?.UserName} />
+              <DetailValue label="Project ID" value={String(project.ProjId)} />
+            </div>
+            {project.Notes && <div className="rounded-lg border border-dashed p-2 text-[11.5px]"><span className="font-semibold">Project notes: </span>{project.Notes}</div>}
+          </>
+        ) : (
+          <div className="rounded-lg bg-muted/40 p-3 text-[12px] text-muted-foreground">No project is linked to this enquiry.</div>
+        )}
+      </div>
     </div>
   );
 }
-const toForm = (e: Enquiry) => ({
-  Source: e.Source as string, Requirement: e.Requirement, ExpectedValue: String(e.ExpectedValue), ExpectedStartDate: toLocalInput(e.ExpectedStartDate, false),
-  fkOwnerUserId: String(e.fkOwnerUserId), NextFollowUpDate: toLocalInput(e.NextFollowUpDate), fkContId: String(e.fkContId),
-});
+
+function DetailValue({ label, value }: { label: string; value?: string | null }) {
+  return (
+    <div className="min-w-0">
+      <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</div>
+      <div className="break-words text-[11.5px] font-medium">{value || '—'}</div>
+    </div>
+  );
+}
 
 function QuotesTab() {
   const db = useDb();
