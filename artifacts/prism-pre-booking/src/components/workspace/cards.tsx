@@ -32,7 +32,7 @@ export function QuoteCard({ quote }: { quote: Quote }) {
   const all = service.getQuotes(quote.fkEnquiryId);
   const canEditQuote = canPerformAction('quotes', 'edit');
   const canCreateQuote = canPerformAction('quotes', 'create');
-  const latestV = Math.max(...all.map((q) => q.VersionNo));
+  const latestV = Math.max(...all.filter((q) => q.QuoteNo === quote.QuoteNo).map((q) => q.VersionNo));
   const st = effectiveStatus(quote);
   const isLatest = quote.VersionNo === latestV;
   const setStatus = async (QuoteStatus: Quote['QuoteStatus']) => {
@@ -81,7 +81,7 @@ export function QuoteCard({ quote }: { quote: Quote }) {
       <div className="flex flex-wrap gap-1 border-t bg-muted/30 px-2 py-1.5">
         <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => ws.openPreview(quote)} data-testid={`button-view-quote-${quote.QuoteId}`}><Eye className="h-3 w-3" /> View</Button>
         {canEditQuote && quote.QuoteStatus === 'Draft' && <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => ws.openQuote({ mode: 'edit', quoteId: quote.QuoteId })} data-testid={`button-edit-quote-${quote.QuoteId}`}><PencilLine className="h-3 w-3" /> Edit</Button>}
-        {canCreateQuote && isLatest && quote.QuoteStatus !== 'Draft' && quote.QuoteStatus !== 'Accepted' && <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => ws.openQuote({ mode: 'revise', fromId: quote.QuoteId })} data-testid={`button-revise-quote-${quote.QuoteId}`}><PencilLine className="h-3 w-3" /> Revise</Button>}
+        {canCreateQuote && canEditQuote && isLatest && quote.QuoteStatus !== 'Draft' && quote.QuoteStatus !== 'Accepted' && <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => ws.openQuote({ mode: 'revise', fromId: quote.QuoteId })} data-testid={`button-revise-quote-${quote.QuoteId}`}><PencilLine className="h-3 w-3" /> Revise</Button>}
         {all.length > 1 && <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => ws.openCompare(all.find((q) => q.VersionNo === quote.VersionNo - 1)?.QuoteId ?? all[0].QuoteId, quote.QuoteId)} data-testid={`button-compare-quote-${quote.QuoteId}`}><GitCompare className="h-3 w-3" /> Compare</Button>}
         {canEditQuote && isLatest && quote.QuoteStatus !== 'Accepted' && quote.QuoteStatus !== 'Rejected' && <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => ws.openQuote({ mode: 'edit', quoteId: quote.QuoteId })} data-testid={`button-send-again-${quote.QuoteId}`}><Send className="h-3 w-3" /> {quote.QuoteStatus === 'Draft' ? 'Send' : 'Send again'}</Button>}
         {canEditQuote && (st === 'Sent' || st === 'Expired') && (

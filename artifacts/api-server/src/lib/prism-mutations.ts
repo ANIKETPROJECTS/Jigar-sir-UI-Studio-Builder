@@ -2009,7 +2009,7 @@ async function saveQuote(
       new Date(String(existing["ValidTill"])).toISOString().slice(0, 10) ===
         input.ValidTill.toISOString().slice(0, 10);
 
-    if (sameContent) {
+    if (sameContent && input.QuoteId > 0) {
       const quoteId = Number(existing["QuoteId"]);
       await transaction
         .request()

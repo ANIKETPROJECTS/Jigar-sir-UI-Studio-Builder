@@ -20,7 +20,7 @@ function buildDraft(mode: QuoteMode, e: Enquiry, quotes: Quote[]): { q: Quote; p
   const now = new Date().toISOString();
   if (mode.mode === 'edit') {
     const q = quotes.find((x) => x.QuoteId === mode.quoteId)!;
-    return { q: structuredClone(q), prev: quotes.find((x) => x.VersionNo === q.VersionNo - 1) ?? null };
+    return { q: structuredClone(q), prev: quotes.find((x) => x.QuoteNo === q.QuoteNo && x.VersionNo === q.VersionNo - 1) ?? null };
   }
   if (mode.mode === 'revise') {
     const from = quotes.find((x) => x.QuoteId === mode.fromId)!;
@@ -92,7 +92,10 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
       [L[i], L[j]] = [L[j], L[i]];
       return { ...x, Lines: L };
     });
-  const prevLine = (l: QuoteDet) => prev?.Lines.find((p) => p.AccServiceType === l.AccServiceType);
+  const prevLine = (l: QuoteDet) => {
+    const matches = prev?.Lines.filter((p) => p.AccServiceType === l.AccServiceType) ?? [];
+    return matches.length === 1 ? matches[0] : undefined;
+  };
   const originalQuote = q.QuoteId ? db.quotes.find((x) => x.QuoteId === q.QuoteId) : undefined;
   const approvalBaseline = originalQuote ?? prev ?? undefined;
   const valid = q.Lines.length > 0
@@ -161,7 +164,7 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
             <span className="rounded-md bg-primary px-1.5 py-0.5 text-[11px] font-bold text-primary-foreground">V{q.VersionNo}</span>
             <Chip>{q.QuoteStatus}</Chip>
             <ApprovalBadge s={over ? (q.ApprovalStatus === 'Approved' && approvalBaseline && quoteDiscountTotal(approvalBaseline) === totals.TotalDiscountAmt ? 'Approved' : 'Pending') : 'Not Required'} />
-            {prev && <span className="text-xs text-muted-foreground">Revising from V{prev.VersionNo} – changed rates are highlighted</span>}
+            {prev && <span className="text-xs text-muted-foreground">Based on {prev.QuoteNo} V{prev.VersionNo} · previous prices are shown below</span>}
           </div>
           <SheetDescription className="sr-only">Quote builder</SheetDescription>
           <div className="grid grid-cols-2 gap-3 pt-2 md:grid-cols-4">
@@ -173,6 +176,23 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
         </SheetHeader>
 
         <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+          {prev && (
+            <div className="rounded-xl border border-primary/20 bg-accent/30 p-3 text-xs" data-testid="previous-quote-details">
+              <div className="flex flex-wrap justify-between gap-2 font-semibold">
+                <span>Previous quote: {prev.QuoteNo} V{prev.VersionNo}</span>
+                <span>Previous total including GST: {fmtINR(quoteTotals(prev.Lines, prev.DiscountAmt).TotalAmt)}</span>
+              </div>
+              <div className="mt-2 space-y-1">
+                {prev.Lines.map((line, index) => (
+                  <div key={`${line.QuoteDetId}-${index}`} className="flex flex-wrap justify-between gap-x-4 text-muted-foreground">
+                    <span>{line.AccServiceType} · {line.EstHrs}h {line.EstMin}m · rate {fmtINR(line.Rate)}</span>
+                    <span>Amount {fmtINR(line.Amount)} · discount {fmtINR(line.LineDiscountAmt)}</span>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-2 text-muted-foreground">The fields below start with the previous quote’s details. Changes create a new version of this quote.</p>
+            </div>
+          )}
           <EditableList id="dl-qsvc" options={db.lookups.AccServiceType} />
           <div className="overflow-x-auto rounded-xl border">
             <table className="w-full min-w-[820px] text-sm">

@@ -145,7 +145,7 @@ function QuotesTab() {
   return (
     <div className="space-y-3">
       <div className="flex gap-2">
-        {canPerformAction('quotes', 'create') && <Button size="sm" variant="outline" className="h-8 flex-1 gap-1 text-xs" onClick={() => ws.openQuote({ mode: 'new' })} data-testid="button-new-quote-pane"><Plus className="h-3 w-3" /> New</Button>}
+        {canPerformAction('quotes', 'create') && <Button size="sm" variant="outline" className="h-8 flex-1 gap-1 text-xs" onClick={() => ws.openQuote({ mode: 'new' })} data-testid="button-new-quote-pane"><Plus className="h-3 w-3" /> New blank quote</Button>}
         <Button size="sm" className="h-8 flex-1 gap-1 text-xs" disabled={sel.length !== 2} onClick={() => { const [a, b] = [...sel].sort((x, y) => (quotes.find((q) => q.QuoteId === x)!.VersionNo - quotes.find((q) => q.QuoteId === y)!.VersionNo)); ws.openCompare(a, b); }} data-testid="button-compare-selected"><GitCompare className="h-3 w-3" /> Compare {sel.length}/2</Button>
       </div>
       <div className="space-y-1.5">
@@ -163,6 +163,11 @@ function QuotesTab() {
                 <span className="ml-auto"><ApprovalBadge s={q.ApprovalStatus} /></span>
               </div>
             </button>
+            {canPerformAction('quotes', 'create') && canPerformAction('quotes', 'edit')
+              && !['Draft', 'Accepted'].includes(q.QuoteStatus)
+              && !quotes.some((other) => other.QuoteNo === q.QuoteNo && other.VersionNo > q.VersionNo) && (
+                <Button type="button" size="sm" variant="outline" className="h-8 shrink-0 text-xs" onClick={() => ws.openQuote({ mode: 'revise', fromId: q.QuoteId })} data-testid={`button-revise-pane-${q.QuoteId}`}>Revise</Button>
+              )}
           </div>
         ))}
       </div>
