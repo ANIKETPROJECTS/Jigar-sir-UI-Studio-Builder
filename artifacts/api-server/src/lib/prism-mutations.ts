@@ -1368,15 +1368,40 @@ async function saveEnquiry(
       throw new ApiError(400, "The selected contact is not linked to this client.");
     }
   }
+  if (input.fkProjId !== null) await requirePreProjectStorage(transaction);
+  const projectAssignmentsReady = input.fkProjId !== null
+    && await projectEmployeeAssignmentsInstalled();
   const managedUsers = await webUserManagementInstalled();
   const owner = await transaction
     .request()
     .input("UserId", sql.BigInt, input.fkOwnerUserId)
     .input("ActorId", sql.BigInt, actorId)
+    .input("ProjectId", sql.BigInt, input.fkProjId)
     .query<{ UserId: number }>(managedUsers ? `
       SELECT WebUserId AS UserId FROM mkt.PRB_WebUser
       WHERE WebUserId = @UserId AND ActiveFlg = 'Y'
-        AND (MarketingFlg = 'Y' OR WebUserId = @ActorId)
+        AND (
+          MarketingFlg = 'Y'
+          OR WebUserId = @ActorId
+          OR EXISTS (
+            SELECT 1
+            FROM mkt.PRB_PreProjectEmployee AS assignment
+            INNER JOIN mkt.Employee AS employee
+              ON employee.WebUserId=assignment.fkEmployeeWebUserId
+                AND employee.ArchivedFlg='N'
+            WHERE assignment.fkProjId=@ProjectId
+              AND assignment.fkEmployeeWebUserId=@UserId
+          )
+          ${projectAssignmentsReady ? `OR EXISTS (
+            SELECT 1
+            FROM mkt.PRB_ProjectEmployee AS assignment
+            INNER JOIN mkt.Employee AS employee
+              ON employee.WebUserId=assignment.fkEmployeeWebUserId
+                AND employee.ArchivedFlg='N'
+            WHERE assignment.fkProjId=@ProjectId
+              AND assignment.fkEmployeeWebUserId=@UserId
+          )` : ""}
+        )
     ` : `
       SELECT [pkUserId] AS [UserId]
       FROM [dbo].[mUser]
@@ -1419,6 +1444,7 @@ async function saveEnquiry(
       .input("ProjectId", sql.BigInt, input.fkProjId)
       .input("CustId", sql.BigInt, input.fkCustId)
       .input("ActorId", sql.BigInt, actorId)
+      .input("OwnerUserId", sql.BigInt, input.fkOwnerUserId)
       .input("IsAdmin", sql.Char(1), isAdmin ? "Y" : "N")
       .input("EnquiryId", sql.BigInt, enquiryId)
       .query<{ ProjectId: number }>(`
@@ -1431,6 +1457,15 @@ async function saveEnquiry(
           AND project.Active='Y'
           AND marketing.MktStatus=N'Discussion'
           AND (marketing.fkEnquiryId IS NULL OR marketing.fkEnquiryId=@EnquiryId)
+          AND EXISTS (
+            SELECT 1
+            FROM mkt.PRB_PreProjectEmployee AS assignment
+            INNER JOIN mkt.Employee AS employee
+              ON employee.WebUserId=assignment.fkEmployeeWebUserId
+                AND employee.ArchivedFlg='N'
+            WHERE assignment.fkProjId=project.ProjectId
+              AND assignment.fkEmployeeWebUserId=@OwnerUserId
+          )
           AND (
             @IsAdmin='Y'
             OR (
@@ -1533,6 +1568,33 @@ async function saveEnquiry(
           [LastActivityDate] = @Now, [fkUserID] = @UserId, [ModifiedDate] = @Now
       WHERE [pkEnquiryId] = @EnquiryId
     `);
+  }
+
+  if (isNew && input.fkProjId !== null) {
+    const linkedProject = await transaction.request()
+      .input("ProjectId", sql.BigInt, input.fkProjId)
+      .input("EnquiryId", sql.BigInt, enquiryId)
+      .input("UserId", sql.BigInt, actorId)
+      .input("Now", sql.DateTime2(3), now)
+      .query<{ ProjectId: number }>(`
+        UPDATE mkt.PRB_ProjectMkt
+        SET fkEnquiryId=@EnquiryId, fkUserID=@UserId, ModifiedDate=@Now
+        OUTPUT INSERTED.fkProjId AS ProjectId
+        WHERE fkProjId=@ProjectId AND fkEnquiryId IS NULL
+          AND MktStatus=N'Discussion'
+      `);
+    if (!linkedProject.recordset.length) {
+      throw new ApiError(409, "The selected pre-project is already linked to another enquiry.");
+    }
+    await insertPrbAudit(transaction, {
+      userId: actorId,
+      tableName: "mkt.PRB_ProjectMkt",
+      recordId: String(input.fkProjId),
+      action: "UPDATE",
+      entityType: "projects",
+      summary: `Linked pre-project to enquiry ${enqNo}`,
+      newValue: JSON.stringify({ fkEnquiryId: enquiryId }),
+    });
   }
 
   await insertPrbAudit(transaction, {

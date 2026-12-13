@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react';
 import { useLocation } from 'wouter';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { FieldLabel, NativeSelect, TextField } from '@/components/common';
+import { FieldLabel, NativeSelect, TextField, inputCls } from '@/components/common';
 import { CustomerPicker } from '@/components/customer-picker';
 import { QuickClientDialog } from '@/components/quick-client-dialog';
 import { useDb, useUi } from '@/mock/store';
-import { canPerformAction, CURRENT_USER_ID, service, type Source } from '@/mock/live-data';
+import { canPerformAction, service, type Source } from '@/mock/live-data';
 import { fromLocalInput } from '@/lib/format';
 import { toast } from '@/hooks/use-toast';
 
@@ -16,7 +16,7 @@ const todayLocalInput = () => {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
 
-const blank = () => ({ fkCustId: 0, fkContId: -1, fkProjId: null as number | null, Source: 'Call' as Source, ExpectedStartDate: todayLocalInput(), fkOwnerUserId: CURRENT_USER_ID });
+const blank = () => ({ fkCustId: 0, fkContId: -1, fkProjId: null as number | null, Source: 'Call' as Source, ExpectedStartDate: todayLocalInput() });
 
 export function NewEnquiryDialog() {
   const db = useDb();
@@ -38,13 +38,18 @@ export function NewEnquiryDialog() {
       && project.isPreProject
       && project.MktStatus === 'Discussion'
       && project.Active === 'Y'
-      && project.fkEnquiryId === null)
+      && project.fkEnquiryId === null
+      && project.fkProjectInChargeUserId !== null
+      && db.users.some((user) => user.UserId === project.fkProjectInChargeUserId))
     .sort((a, b) => a.ProjName.localeCompare(b.ProjName));
   const setCust = (id: number) => {
     const def = service.getContacts(id).find((c) => c.DefaultFlg === 'Y');
     setF((p) => ({ ...p, fkCustId: id, fkContId: def?.ContId ?? -1, fkProjId: null }));
   };
   const selectedProject = availableProjects.find((project) => project.ProjId === f.fkProjId);
+  const selectedEmployee = selectedProject
+    ? db.users.find((user) => user.UserId === selectedProject.fkProjectInChargeUserId)
+    : undefined;
   const errs = { cust: !f.fkCustId ? 'Select a customer' : '', project: !selectedProject ? 'Select a project' : '' };
   const save = async () => {
     setTried(true);
@@ -53,7 +58,7 @@ export function NewEnquiryDialog() {
     try {
       const e = await service.saveEnquiry({
       EnquiryId: 0, EnqNo: '', fkCustId: f.fkCustId, fkContId: Number(f.fkContId), Source: f.Source, Requirement: selectedProject.FullProjName || selectedProject.ProjName, ExpectedValue: 0,
-      ExpectedStartDate: fromLocalInput(f.ExpectedStartDate), fkOwnerUserId: Number(f.fkOwnerUserId), NextFollowUpDate: null, FollowUpNote: '',
+      ExpectedStartDate: fromLocalInput(f.ExpectedStartDate), fkOwnerUserId: selectedProject.fkProjectInChargeUserId!, NextFollowUpDate: null, FollowUpNote: '',
       Stage: 'New', PrevStage: null, LostReason: '', LostNotes: '', HoldResumeDate: null, HoldNote: '', fkProjId: selectedProject.ProjId, UnreadFlg: 'N', LastActivityDate: now,
       fkUserIDO: 1, fkUserID: 1, CreateDate: now, ModifiedDate: now,
       });
@@ -109,20 +114,15 @@ export function NewEnquiryDialog() {
               </NativeSelect>
               {tried && errs.project && <p className="text-xs text-destructive">{errs.project}</p>}
               {f.fkCustId !== 0 && availableProjects.length === 0 && (
-                <p className="text-xs text-muted-foreground">This customer has no available web pre-projects.</p>
+                <p className="text-xs text-muted-foreground">No available web pre-projects have an assigned Project In-charge employee.</p>
               )}
             </div>
             <TextField label="Initiate Date" type="date" value={f.ExpectedStartDate} onChange={(v) => setF({ ...f, ExpectedStartDate: v })} testid="input-enquiry-start" />
-            <div className="space-y-1.5">
+            <div className="space-y-1.5" data-testid="field-enquiry-owner">
               <FieldLabel>Assigned Marketing Person</FieldLabel>
-              <NativeSelect value={f.fkOwnerUserId} onChange={(v) => setF({ ...f, fkOwnerUserId: Number(v) })} testid="select-enquiry-owner">
-                {db.users.map((u) => (
-                  <option key={u.UserId} value={u.UserId}>
-                    {u.UserName}
-                    {u.UserId === CURRENT_USER_ID ? ' (me)' : ''}
-                  </option>
-                ))}
-              </NativeSelect>
+              <div className={inputCls} aria-readonly="true" data-testid="text-enquiry-owner">
+                {selectedEmployee?.UserName ?? (selectedProject ? 'Assigned employee unavailable' : 'Select a project first')}
+              </div>
             </div>
             <DialogFooter className="sm:col-span-2">
               <Button type="button" variant="ghost" onClick={() => setNewEnquiryOpen(false)}>

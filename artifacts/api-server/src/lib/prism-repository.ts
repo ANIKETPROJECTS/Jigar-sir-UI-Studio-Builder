@@ -749,7 +749,11 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
     if (workspaceScope === "own") {
       const ownEnquiryIds = new Set(
         enquiries
-          .filter((enquiry) => enquiry.fkUserIDO === user.UserId)
+          .filter((enquiry) =>
+            enquiry.fkUserIDO === user.UserId
+            || enquiry.fkOwnerUserId === user.UserId
+            || (enquiry.fkProjId !== null && assignedProjectIds.has(enquiry.fkProjId)),
+          )
           .map((enquiry) => enquiry.EnquiryId),
       );
       enquiries = enquiries.filter((enquiry) => ownEnquiryIds.has(enquiry.EnquiryId));

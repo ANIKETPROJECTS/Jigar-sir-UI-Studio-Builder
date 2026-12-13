@@ -257,8 +257,10 @@ async function assertRecordScope(
   let enquiryId: number | null = null;
   if (command.action === "saveEnquiry") {
     if (command.enquiry.EnquiryId <= 0) {
-      if (command.enquiry.fkOwnerUserId !== user.UserId) {
-        throw new ApiError(403, "Assign this enquiry to your own account.");
+      const ownerIsAssignedEmployee = command.enquiry.fkProjId !== null
+        && await employeeHasAssignedProject(command.enquiry.fkOwnerUserId, command.enquiry.fkProjId);
+      if (command.enquiry.fkOwnerUserId !== user.UserId && !ownerIsAssignedEmployee) {
+        throw new ApiError(403, "Assign the enquiry to the selected project's assigned employee.");
       }
       return;
     }
@@ -292,8 +294,12 @@ async function assertRecordScope(
     enquiryId = result.recordset[0]?.EnquiryId ?? null;
   }
 
-  if (command.action === "saveEnquiry" && command.enquiry.fkOwnerUserId !== user.UserId) {
-    throw new ApiError(403, "You can only assign enquiries to your own account.");
+  if (command.action === "saveEnquiry") {
+    const ownerIsAssignedEmployee = command.enquiry.fkProjId !== null
+      && await employeeHasAssignedProject(command.enquiry.fkOwnerUserId, command.enquiry.fkProjId);
+    if (command.enquiry.fkOwnerUserId !== user.UserId && !ownerIsAssignedEmployee) {
+      throw new ApiError(403, "Assign the enquiry to the selected project's assigned employee.");
+    }
   }
   if (enquiryId === null) {
     throw new ApiError(404, "The requested workspace record no longer exists.");
@@ -301,13 +307,21 @@ async function assertRecordScope(
   const ownerResult = await pool
     .request()
     .input("EnquiryId", sql.BigInt, enquiryId)
-    .query<{ CreatedBy: number }>(`
-      SELECT [fkUserIDO] AS [CreatedBy]
+    .query<{ CreatedBy: number; OwnerUserId: number; ProjectId: number | null }>(`
+      SELECT [fkUserIDO] AS [CreatedBy], [fkOwnerUserId] AS [OwnerUserId],
+             [fkProjId] AS [ProjectId]
       FROM [mkt].[PRB_Enquiry]
       WHERE [pkEnquiryId] = @EnquiryId
     `);
   const createdBy = ownerResult.recordset[0]?.CreatedBy;
-  if (createdBy === undefined || Number(createdBy) !== user.UserId) {
+  const ownerUserId = ownerResult.recordset[0]?.OwnerUserId;
+  const projectId = ownerResult.recordset[0]?.ProjectId;
+  const assignedProjectAccess = projectId != null
+    && await employeeHasAssignedProject(user.UserId, Number(projectId));
+  if (createdBy === undefined ||
+      (Number(createdBy) !== user.UserId
+        && Number(ownerUserId) !== user.UserId
+        && !assignedProjectAccess)) {
     logger.warn(
       {
         action: command.action,
