@@ -129,7 +129,11 @@ export function NegotiationCard({ i }: { i: EnquiryInteraction }) {
   };
   return (
     <div className="w-[min(400px,78vw)] overflow-hidden rounded-xl border bg-card text-foreground shadow-sm" data-testid={`card-negotiation-${i.InteractionId}`}>
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-3.5 py-3">
+      {i.Body.startsWith('Service negotiation — ') ? (
+        <div className="space-y-2 px-3.5 py-3 text-xs">
+          {i.Body.split('\n').map((line, index) => <div key={index} className={index === 0 ? 'font-semibold' : 'border-t pt-2 leading-relaxed'}>{line.split(' | ').map((part, partIndex) => <div key={partIndex} className={partIndex === 0 ? 'font-semibold' : 'text-muted-foreground'}>{part}</div>)}</div>)}
+        </div>
+      ) : <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-3.5 py-3">
         <div>
           <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Rate asked</div>
           <div className="num text-lg font-bold">{fmtINR(asked)}<span className="text-xs font-normal text-muted-foreground">/hr</span></div>
@@ -142,7 +146,7 @@ export function NegotiationCard({ i }: { i: EnquiryInteraction }) {
           <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Rate offered</div>
           <div className="num text-lg font-bold text-primary">{fmtINR(offered)}<span className="text-xs font-normal text-muted-foreground">/hr</span></div>
         </div>
-      </div>
+      </div>}
       <div className="grid grid-cols-2 gap-2 border-t px-3.5 py-2 text-[12px]">
         <div>
           <div className="text-muted-foreground">Discount requested</div>

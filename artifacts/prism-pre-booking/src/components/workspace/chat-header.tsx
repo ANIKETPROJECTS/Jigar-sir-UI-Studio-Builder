@@ -106,9 +106,10 @@ export function ChatHeader({ onToggleLeft, onToggleRight }: { onToggleLeft?: () 
 
 function PinnedStrip() {
   const db = useDb();
-  const { enquiry: e } = useWs();
+  const ws = useWs();
+  const { enquiry: e } = ws;
   const canEditEnquiry = canPerformAction('enquiries', 'edit');
-  const quotes = service.getQuotes(e.EnquiryId).sort((a, b) => b.VersionNo - a.VersionNo);
+  const quotes = service.getQuotes(e.EnquiryId).sort((a, b) => b.QuoteId - a.QuoteId);
   const latest = quotes[0];
   const neg = db.interactions.filter((i) => i.fkEnquiryId === e.EnquiryId && i.Kind === 'negotiation').sort((a, b) => b.InteractionDate.localeCompare(a.InteractionDate))[0];
   const od = isOverdue(e.NextFollowUpDate) && !['Won', 'Lost'].includes(e.Stage);
@@ -124,12 +125,16 @@ function PinnedStrip() {
     <div className="flex items-stretch divide-x overflow-x-auto border-t bg-muted/30 text-sm" data-testid="strip-pinned">
       <Cell label="Latest quote">
         {latest ? (
-          <span className="flex items-center gap-1.5">
+          <Popover><PopoverTrigger asChild><button type="button" className="flex items-center gap-1.5 rounded hover:bg-accent" aria-label="View quote versions">
             <span className="num text-xs">{latest.QuoteNo.split('/').pop()}</span>
             <span className="rounded bg-primary/10 px-1 text-[10px] font-bold text-primary">V{latest.VersionNo}</span>
             <span className="num">{fmtINR(quoteTotals(latest.Lines, latest.DiscountAmt, latest.DiscountDeferredFlg, latest.CreditAppliedAmt).TotalAmt)}</span>
             <Chip className="text-[10px]">{effectiveStatus(latest)}</Chip>
-          </span>
+            <span aria-hidden="true">▾</span>
+          </button></PopoverTrigger><PopoverContent align="start" className="max-h-72 w-72 overflow-y-auto p-2">
+            <div className="px-2 py-1 text-xs font-semibold">Quote versions</div>
+            {quotes.map((quote) => <button key={quote.QuoteId} className="flex w-full items-center justify-between gap-2 rounded px-2 py-2 text-left text-xs hover:bg-accent" onClick={() => ws.openPreview(quote)}><span>{quote.QuoteNo} · V{quote.VersionNo}<br /><span className="text-muted-foreground">{quote.QuoteStatus}</span></span><strong>{fmtINR(quoteTotals(quote.Lines, quote.DiscountAmt, quote.DiscountDeferredFlg, quote.CreditAppliedAmt).TotalAmt)}</strong></button>)}
+          </PopoverContent></Popover>
         ) : (
           <span className="text-muted-foreground">No quote yet</span>
         )}
@@ -139,7 +144,7 @@ function PinnedStrip() {
         {latest && latest.ApprovalStatus === 'Pending' && <Chip tone="amber" className="ml-1.5 text-[10px]">Needs approval</Chip>}
       </Cell>
       <Cell label="Rate asked vs offered">
-        {neg ? (
+        {neg && neg.RateAsked != null && neg.RateOffered != null ? (
           <span className="num">
             {fmtINR(neg.RateAsked)} <span className="text-muted-foreground">vs</span> {fmtINR(neg.RateOffered)}<span className="text-[11px] text-muted-foreground">/hr</span>
           </span>

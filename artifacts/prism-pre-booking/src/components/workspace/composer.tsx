@@ -317,21 +317,34 @@ function MessagePanel({ onClose }: { onClose: () => void }) {
 
 function NegotiationPanel({ onClose }: { onClose: () => void }) {
   const { enquiry: e } = useWs();
-  const latest = service.getQuotes(e.EnquiryId).sort((a, b) => b.VersionNo - a.VersionNo)[0];
+  const latest = service.getQuotes(e.EnquiryId).sort((a, b) => b.QuoteId - a.QuoteId)[0];
   const base = latest?.SubTotal ?? e.ExpectedValue ?? 0;
-  const avgRate = latest ? Math.round(latest.SubTotal / Math.max(1, latest.Lines.reduce((s, l) => s + l.EstHrs + l.EstMin / 60, 0))) : 0;
-  const [f, setF] = useState({ asked: '', offered: avgRate ? String(avgRate) : '', reqAmt: '', reqPct: '', apprAmt: '', apprPct: '', reason: '', dir: C2M, ch: 'Call' as Channel });
-  const asked = Number(f.asked) || 0;
-  const offered = Number(f.offered) || 0;
-  const diff = asked ? ((offered - asked) / asked) * 100 : 0;
+  const [rates, setRates] = useState<string[]>(() => latest?.Lines.map(() => '') ?? []);
+  const [f, setF] = useState({ reqAmt: '', reqPct: '', apprAmt: '', apprPct: '', reason: '', dir: C2M, ch: 'Call' as Channel });
   const pct = (amt: string) => (base ? ((Number(amt) / base) * 100).toFixed(1) : '');
   const amt = (p: string) => (base ? String(Math.round((Number(p) / 100) * base)) : '');
   const apprPctNum = Number(f.apprPct) || 0;
   const save = async () => {
-    if (!asked && !offered && !f.reqAmt) return;
+    if (!rates.some((rate) => rate !== '') && !f.reqAmt && !f.apprAmt && !f.reason.trim()) return;
+    if (rates.some((rate) => rate !== '' && (!Number.isFinite(Number(rate)) || Number(rate) < 0))) {
+      toast({ title: 'Enter a valid rate for each service', variant: 'destructive' });
+      return;
+    }
+    if ([f.reqAmt, f.apprAmt].some((value) => value !== '' && (!Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > base))) {
+      toast({ title: 'Discount must be between ₹0 and the quote subtotal', variant: 'destructive' });
+      return;
+    }
+    const body = latest ? [
+      `Service negotiation — ${latest.QuoteNo} V${latest.VersionNo}`,
+      ...latest.Lines.map((line, index) => {
+        const requested = rates[index];
+        const requestedAmount = requested === '' ? null : Math.round(Number(requested) * (line.EstHrs + line.EstMin / 60) * 100) / 100;
+        return `${line.AccServiceType} | ${line.EstHrs}h ${line.EstMin}m | Quoted rate ${fmtINR(line.Rate)}/hr | Quoted amount ${fmtINR(line.Amount)} | Service discount ${fmtINR(line.LineDiscountAmt)}${requestedAmount === null ? '' : ` | Client requested ${fmtINR(Number(requested))}/hr (${fmtINR(requestedAmount)} before discounts and GST)`}`;
+      }),
+    ].join('\n') : '';
     const saved = await runDbAction(() => service.addInteraction({
-      fkEnquiryId: e.EnquiryId, Kind: 'negotiation', Direction: f.dir, Channel: f.ch, InteractionType: 'Negotiation', Body: '', Subject: '', DeliveryStatus: null, fkQuoteId: latest?.QuoteId ?? null,
-      RateAsked: asked, RateOffered: offered, DiscReqAmt: Number(f.reqAmt) || 0, DiscReqPct: Number(f.reqPct) || 0, DiscApprAmt: Number(f.apprAmt) || 0, DiscApprPct: apprPctNum, Reason: f.reason,
+      fkEnquiryId: e.EnquiryId, Kind: 'negotiation', Direction: f.dir, Channel: f.ch, InteractionType: 'Negotiation', Body: body, Subject: '', DeliveryStatus: null, fkQuoteId: latest?.QuoteId ?? null,
+      DiscReqAmt: Number(f.reqAmt) || 0, DiscReqPct: Number(f.reqPct) || 0, DiscApprAmt: Number(f.apprAmt) || 0, DiscApprPct: apprPctNum, Reason: f.reason,
       NegApprovalStatus: apprPctNum > DISCOUNT_THRESHOLD_PCT ? 'Pending' : 'Not Required',
     }), 'Negotiation could not be saved');
     if (!saved) return;
@@ -343,12 +356,18 @@ function NegotiationPanel({ onClose }: { onClose: () => void }) {
     <PanelShell title="Negotiation" onClose={onClose} footer={<><Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" onClick={save} data-testid="button-save-negotiation">Log negotiation</Button></>}>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <div className="col-span-2 flex items-end md:col-span-4"><DirToggle dir={f.dir} setDir={(d) => setF({ ...f, dir: d })} /></div>
-        <div><span className={lbl}>Rate Asked (₹/hr)</span><input type="number" autoFocus className={cn(inputCls, 'num')} value={f.asked} onChange={(ev) => setF({ ...f, asked: ev.target.value })} data-testid="input-rate-asked" /></div>
-        <div><span className={lbl}>Rate Offered (₹/hr)</span><input type="number" className={cn(inputCls, 'num')} value={f.offered} onChange={(ev) => setF({ ...f, offered: ev.target.value })} data-testid="input-rate-offered" /></div>
-        <div className="col-span-2 flex items-end">
-          <div className={cn('w-full rounded-lg px-3 py-2 text-[12.5px]', !asked ? 'bg-muted text-muted-foreground' : diff > 0 ? 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300' : 'bg-teal-50 text-teal-700 dark:bg-teal-950 dark:text-teal-300')} data-testid="text-rate-diff">
-            {asked ? <>Difference <b className="num">{fmtINR(offered - asked)}</b>/hr · <b>{diff.toFixed(1)}%</b> {diff > 0 ? 'above' : 'below'} client ask</> : 'Enter both rates to see the gap'}
-          </div>
+        <div className="col-span-2 md:col-span-4"><span className={lbl}>Communication medium</span><NativeSelect value={f.ch} onChange={(v) => setF({ ...f, ch: v as Channel })}>{CHANNELS.map((channel) => <option key={channel}>{channel}</option>)}</NativeSelect></div>
+        <div className="col-span-2 overflow-x-auto rounded-lg border md:col-span-4">
+          {latest ? <table className="w-full min-w-[650px] text-xs">
+            <caption className="px-3 py-2 text-left font-semibold">Based on {latest.QuoteNo} V{latest.VersionNo} · enter only the rates discussed</caption>
+            <thead className="bg-muted/40 text-muted-foreground"><tr><th className="p-2 text-left">Service</th><th>Hours</th><th>Quoted rate</th><th>Quoted amount</th><th>Discount</th><th>Client requested ₹/hr</th><th>Requested amount</th></tr></thead>
+            <tbody>{latest.Lines.map((line, index) => {
+              const value = rates[index] ?? '';
+              const requestedAmount = value === '' ? null : Math.round(Number(value) * (line.EstHrs + line.EstMin / 60) * 100) / 100;
+              return <tr key={`${line.QuoteDetId}-${index}`} className="border-t"><td className="p-2 font-medium">{line.AccServiceType}</td><td className="text-center">{line.EstHrs}:{String(line.EstMin).padStart(2, '0')}</td><td className="text-right">{fmtINR(line.Rate)}</td><td className="text-right">{fmtINR(line.Amount)}</td><td className="text-right">{fmtINR(line.LineDiscountAmt)}</td><td className="p-2"><input aria-label={`Requested rate for ${line.AccServiceType}`} type="number" min="0" step="0.01" className={cn(inputCls, 'num min-w-24')} value={value} onChange={(ev) => setRates((old) => old.map((rate, i) => i === index ? ev.target.value : rate))} /></td><td className="p-2 text-right">{requestedAmount === null ? '—' : fmtINR(requestedAmount)}</td></tr>;
+            })}</tbody>
+          </table> : <p className="p-3 text-xs text-muted-foreground">Create a quote to negotiate its individual services.</p>}
+          <p className="px-3 pb-2 text-[11px] text-muted-foreground">Requested amounts are rate × time, before discounts and GST. Logging a negotiation does not change the quote.</p>
         </div>
         <div><span className={lbl}>Discount requested ₹</span><input type="number" className={cn(inputCls, 'num')} value={f.reqAmt} onChange={(ev) => setF({ ...f, reqAmt: ev.target.value, reqPct: pct(ev.target.value) })} data-testid="input-disc-req-amt" /></div>
         <div><span className={lbl}>Discount requested %</span><input type="number" className={cn(inputCls, 'num')} value={f.reqPct} onChange={(ev) => setF({ ...f, reqPct: ev.target.value, reqAmt: amt(ev.target.value) })} data-testid="input-disc-req-pct" /></div>
