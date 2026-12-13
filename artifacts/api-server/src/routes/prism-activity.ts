@@ -8,6 +8,7 @@ import { getSessionUser, setNoStore } from "../lib/prism-auth";
 import { ApiError, requirePrismPool } from "../lib/prism-database";
 import { loadCurrentWebUser } from "../lib/prism-web-users";
 import { logger } from "../lib/logger";
+import { employeeStorageInstalled } from "../lib/prism-employees";
 
 const router: IRouter = Router();
 
@@ -125,8 +126,10 @@ router.get("/prism/activity", async (request, response): Promise<void> => {
     }
 
     const pool = requirePrismPool();
+    const employeesReady = await employeeStorageInstalled();
     const makeRequest = () => {
       const dbRequest = pool.request()
+        .input("actorId", sql.BigInt, user.UserId)
         .input("search", sql.NVarChar(200), query.search?.trim() || null)
         .input("action", sql.NVarChar(12), query.action ?? null)
         .input("entityType", sql.NVarChar(24), query.entityType ?? null)
@@ -154,6 +157,15 @@ router.get("/prism/activity", async (request, response): Promise<void> => {
       FROM [mkt].[PRB_AuditLog] AS a
       LEFT JOIN [mkt].[PRB_WebUser] AS w ON w.[WebUserId] = a.[fkUserId]
       LEFT JOIN [dbo].[mUser] AS legacy ON legacy.[pkUserId] = a.[fkUserId]
+      ${employeesReady ? `WHERE NOT EXISTS (
+        SELECT 1 FROM mkt.Employee AS employee
+        WHERE employee.OwnerAdminUserId <> @actorId
+          AND (
+            employee.WebUserId = a.fkUserId OR
+            (a.TableName = N'mkt.PRB_WebUser'
+              AND a.RecordId = CONVERT(nvarchar(128), employee.WebUserId))
+          )
+      )` : ""}
     `;
     const countResult = await makeRequest()
       .query<{ TotalCount: number | string }>(`

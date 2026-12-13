@@ -1,4 +1,5 @@
 import sql from "mssql";
+import { employeeStorageInstalled } from "./prism-employees";
 import type {
   Contact,
   Customer,
@@ -161,11 +162,18 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
   const fiscalStartYear =
     today.getMonth() >= 3 ? today.getFullYear() : today.getFullYear() - 1;
   const fiscalYear = `${String(fiscalStartYear).slice(-2)}-${String(fiscalStartYear + 1).slice(-2)}`;
+  const employeesReady = userManagementInstalled && await employeeStorageInstalled();
   const [userRows, lookupRows, counterRows] = await Promise.all([
     pool.request().input("CurrentUserId", sql.BigInt, user.UserId).query<SqlRow>(userManagementInstalled ? `
       SELECT WebUserId AS UserId, DisplayName AS UserName, AdminFlg
       FROM mkt.PRB_WebUser
       WHERE ActiveFlg = 'Y' AND (MarketingFlg = 'Y' OR WebUserId = @CurrentUserId)
+      ${employeesReady ? `AND NOT EXISTS (
+        SELECT 1 FROM mkt.Employee AS employee
+        WHERE employee.WebUserId = mkt.PRB_WebUser.WebUserId
+          AND employee.OwnerAdminUserId <> @CurrentUserId
+          AND employee.WebUserId <> @CurrentUserId
+      )` : ""}
       ORDER BY DisplayName, WebUserId
     ` : `
       SELECT [pkUserId] AS [UserId], [UserName], [AdminFlg]

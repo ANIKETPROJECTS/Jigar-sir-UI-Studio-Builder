@@ -24,3 +24,8 @@ Project approval and completion lock project details for everyone, including adm
 
 **Why:** The user specified hardcoded locking rules without new database tables, and confirmed that nobody may change locked details.
 **How to apply:** Enforce locks in the API as well as the UI. Keep credits and links editable subject to ordinary project permissions; coordinate separate desktop booking enforcement independently.
+
+New employees are users with separate employee profiles, visible and manageable only by the administrator who created them. Employee and administrator roles are separate. Do not automatically assign existing non-admin users to administrators.
+
+**Why:** The user specified separate employee storage and per-administrator ownership, and chose to apply it only to new employees.
+**How to apply:** Preserve existing user logins and permissions; enforce employee ownership on every employee-management operation and user-facing employee list.

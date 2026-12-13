@@ -28,6 +28,7 @@ import type {
   AuthBootstrapInput,
   AuthLoginInput,
   AuthSession,
+  EmployeeArchiveInput,
   GetPrismActivityParams,
   GetPrismAttachmentParams,
   HealthStatus,
@@ -253,6 +254,94 @@ export const useSavePrismUser = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getSavePrismUserMutationOptions(options), queryClient);
+    }
+
+export const getArchivePrismEmployeeUrl = () => {
+
+
+
+
+  return `/api/prism/employees/archive`
+}
+
+/**
+ * @summary Archive or restore an administrator-owned employee account
+ */
+export const archivePrismEmployee = async (employeeArchiveInput: EmployeeArchiveInput, options?: Parameters<typeof customFetch>[1]): Promise<ManagedWebUser> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<ManagedWebUser>(getArchivePrismEmployeeUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(employeeArchiveInput)
+  }
+);}
+
+
+
+
+
+export const getArchivePrismEmployeeMutationKey = () => ['archivePrismEmployee'] as const;
+
+export const getArchivePrismEmployeeMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof archivePrismEmployee>>, TError,ArchivePrismEmployeeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof archivePrismEmployee>>, TError,ArchivePrismEmployeeMutationVariables, TContext> => {
+
+const mutationKey = getArchivePrismEmployeeMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof archivePrismEmployee>>, ArchivePrismEmployeeMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  archivePrismEmployee(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ArchivePrismEmployeeMutationResult = NonNullable<Awaited<ReturnType<typeof archivePrismEmployee>>>
+    export type ArchivePrismEmployeeMutationBody = BodyType<EmployeeArchiveInput>
+    export type ArchivePrismEmployeeMutationError = ErrorType<unknown>
+    export type ArchivePrismEmployeeMutationVariables = {data: BodyType<EmployeeArchiveInput>}
+
+    /**
+ * @summary Archive or restore an administrator-owned employee account
+ */
+export const useArchivePrismEmployee = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof archivePrismEmployee>>, TError,ArchivePrismEmployeeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof archivePrismEmployee>>,
+        TError,
+        ArchivePrismEmployeeMutationVariables,
+        TContext
+      > => {
+      return useMutation(getArchivePrismEmployeeMutationOptions(options), queryClient);
     }
 
 export const getHealthCheckUrl = () => {

@@ -11,6 +11,9 @@ export interface ManagedWebUser {
   name: string;
   admin: boolean;
   marketing: boolean;
+  employeeId?: number;
+  contactNumber?: string;
+  employeeArchived?: boolean;
   active: boolean;
   sections: string[];
   permissions?: string[];
@@ -30,6 +33,8 @@ export interface ManagedWebUserInput {
   name: string;
   admin: boolean;
   marketing: boolean;
+  /** @maxLength 30 */
+  contactNumber?: string;
   active: boolean;
   sections: string[];
   permissions?: string[];
@@ -38,6 +43,19 @@ export interface ManagedWebUserInput {
      * @maxLength 256
      */
   password?: string;
+}
+
+export type EmployeeArchiveInputOperation = typeof EmployeeArchiveInputOperation[keyof typeof EmployeeArchiveInputOperation];
+
+
+export const EmployeeArchiveInputOperation = {
+  archive: 'archive',
+  restore: 'restore',
+} as const;
+
+export interface EmployeeArchiveInput {
+  id: number;
+  operation: EmployeeArchiveInputOperation;
 }
 
 export interface HealthStatus {

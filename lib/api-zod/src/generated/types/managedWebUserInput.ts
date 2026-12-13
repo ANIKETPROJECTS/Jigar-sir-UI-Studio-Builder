@@ -20,6 +20,8 @@ export interface ManagedWebUserInput {
   name: string;
   admin: boolean;
   marketing: boolean;
+  /** @maxLength 30 */
+  contactNumber?: string;
   active: boolean;
   sections: string[];
   permissions?: string[];

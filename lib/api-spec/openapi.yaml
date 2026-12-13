@@ -42,6 +42,24 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ManagedWebUser"
+  /prism/employees/archive:
+    post:
+      operationId: archivePrismEmployee
+      tags: [prism]
+      summary: Archive or restore an administrator-owned employee account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmployeeArchiveInput"
+      responses:
+        "200":
+          description: Employee archive state updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedWebUser"
   /healthz:
     get:
       operationId: healthCheck
@@ -263,6 +281,9 @@ components:
         name: { type: string }
         admin: { type: boolean }
         marketing: { type: boolean }
+        employeeId: { type: integer }
+        contactNumber: { type: string }
+        employeeArchived: { type: boolean }
         active: { type: boolean }
         sections:
           type: array
@@ -279,6 +300,7 @@ components:
         name: { type: string, minLength: 1, maxLength: 200 }
         admin: { type: boolean }
         marketing: { type: boolean }
+        contactNumber: { type: string, maxLength: 30 }
         active: { type: boolean }
         sections:
           type: array
@@ -287,6 +309,12 @@ components:
           type: array
           items: { type: string }
         password: { type: string, minLength: 12, maxLength: 256 }
+    EmployeeArchiveInput:
+      type: object
+      required: [id, operation]
+      properties:
+        id: { type: integer }
+        operation: { type: string, enum: [archive, restore] }
     HealthStatus:
       type: object
       properties:

@@ -17,6 +17,9 @@ export const ListPrismUsersResponseItem = zod.object({
   "name": zod.string(),
   "admin": zod.boolean(),
   "marketing": zod.boolean(),
+  "employeeId": zod.int().optional(),
+  "contactNumber": zod.string().optional(),
+  "employeeArchived": zod.boolean().optional(),
   "active": zod.boolean(),
   "sections": zod.array(zod.string()),
   "permissions": zod.array(zod.string()).optional()
@@ -31,6 +34,8 @@ export const savePrismUserBodyLoginIdMax = 80;
 
 export const savePrismUserBodyNameMax = 200;
 
+export const savePrismUserBodyContactNumberMax = 30;
+
 export const savePrismUserBodyPasswordMin = 12;
 export const savePrismUserBodyPasswordMax = 256;
 
@@ -42,6 +47,7 @@ export const SavePrismUserBody = zod.object({
   "name": zod.string().min(1).max(savePrismUserBodyNameMax),
   "admin": zod.boolean(),
   "marketing": zod.boolean(),
+  "contactNumber": zod.string().max(savePrismUserBodyContactNumberMax).optional(),
   "active": zod.boolean(),
   "sections": zod.array(zod.string()),
   "permissions": zod.array(zod.string()).optional(),
@@ -54,6 +60,32 @@ export const SavePrismUserResponse = zod.object({
   "name": zod.string(),
   "admin": zod.boolean(),
   "marketing": zod.boolean(),
+  "employeeId": zod.int().optional(),
+  "contactNumber": zod.string().optional(),
+  "employeeArchived": zod.boolean().optional(),
+  "active": zod.boolean(),
+  "sections": zod.array(zod.string()),
+  "permissions": zod.array(zod.string()).optional()
+})
+
+
+/**
+ * @summary Archive or restore an administrator-owned employee account
+ */
+export const ArchivePrismEmployeeBody = zod.object({
+  "id": zod.int(),
+  "operation": zod.enum(['archive', 'restore'])
+})
+
+export const ArchivePrismEmployeeResponse = zod.object({
+  "id": zod.int(),
+  "loginId": zod.string(),
+  "name": zod.string(),
+  "admin": zod.boolean(),
+  "marketing": zod.boolean(),
+  "employeeId": zod.int().optional(),
+  "contactNumber": zod.string().optional(),
+  "employeeArchived": zod.boolean().optional(),
   "active": zod.boolean(),
   "sections": zod.array(zod.string()),
   "permissions": zod.array(zod.string()).optional()

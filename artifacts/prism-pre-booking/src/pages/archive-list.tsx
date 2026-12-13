@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { getListPrismUsersQueryKey, useArchivePrismEmployee, useListPrismUsers } from "@workspace/api-client-react";
 import { Archive, RotateCcw, Search, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -6,7 +8,7 @@ import { EmptyState, inputCls } from "@/components/common";
 import { Chip } from "@/components/common";
 import { toast } from "@/hooks/use-toast";
 import { canPerformAction, mutateArchiveRecord } from "@/mock/live-data";
-import { useDb } from "@/mock/store";
+import { useAuth, useDb } from "@/mock/store";
 import { cn } from "@/lib/utils";
 
 const TYPE_LABEL: Record<string, string> = {
@@ -19,6 +21,10 @@ const TYPE_LABEL: Record<string, string> = {
 
 export default function ArchiveList() {
   const db = useDb();
+  const { user } = useAuth();
+  const qc = useQueryClient();
+  const employeesQuery = useListPrismUsers({ query: { enabled: user?.AdminFlg === "Y" && canPerformAction("users", "edit") } });
+  const employeeArchive = useArchivePrismEmployee();
   const [query, setQuery] = useState("");
   const [purgeTarget, setPurgeTarget] = useState<(typeof db.archiveItems)[number] | null>(null);
   const [busyKey, setBusyKey] = useState("");
@@ -26,6 +32,19 @@ export default function ArchiveList() {
     const term = query.trim().toLowerCase();
     return !term || `${item.Label} ${item.EntityType} ${item.EntityId}`.toLowerCase().includes(term);
   });
+  const archivedEmployees = (employeesQuery.data ?? []).filter((employee) =>
+    employee.employeeArchived &&
+    (!query.trim() || `${employee.name} ${employee.loginId} ${employee.employeeId}`.toLowerCase().includes(query.trim().toLowerCase())));
+
+  function restoreEmployee(id: number, name: string) {
+    employeeArchive.mutate({ data: { id, operation: "restore" } }, {
+      onSuccess: () => {
+        void qc.invalidateQueries({ queryKey: getListPrismUsersQueryKey() });
+        toast({ title: "Employee restored", description: name });
+      },
+      onError: (error) => toast({ title: "Employee could not be restored", description: error instanceof Error ? error.message : "Try again.", variant: "destructive" }),
+    });
+  }
 
   async function run(item: (typeof db.archiveItems)[number], operation: "restore" | "purge") {
     const key = `${item.EntityType}:${item.EntityId}`;
@@ -63,8 +82,18 @@ export default function ArchiveList() {
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
             <input className={cn(inputCls, "pl-9")} placeholder="Search archived records…" value={query} onChange={(event) => setQuery(event.target.value)} data-testid="input-search-archive" />
           </div>
-          <span className="text-xs text-muted-foreground">{items.length} archived record{items.length === 1 ? "" : "s"}</span>
+          <span className="text-xs text-muted-foreground">{items.length + archivedEmployees.length} archived record{items.length + archivedEmployees.length === 1 ? "" : "s"}</span>
         </div>
+        {archivedEmployees.length > 0 && <section className="mt-6 rounded-2xl border bg-card p-4">
+          <h2 className="text-base font-semibold">Archived employees</h2>
+          <p className="mt-1 text-xs text-muted-foreground">Only employees you created are shown. Restoring returns their previous sign-in status; permanent deletion is unavailable to protect account history.</p>
+          <div className="mt-3 divide-y">
+            {archivedEmployees.map((employee) => <div key={employee.id} className="flex items-center justify-between gap-3 py-3">
+              <div><div className="text-sm font-semibold">{employee.name}</div><div className="text-xs text-muted-foreground">Employee ID {employee.employeeId} · {employee.loginId}</div></div>
+              <Button type="button" variant="outline" size="sm" disabled={employeeArchive.isPending} onClick={() => restoreEmployee(employee.id, employee.name)}><RotateCcw className="mr-1 h-3.5 w-3.5" /> Restore</Button>
+            </div>)}
+          </div>
+        </section>}
         <div className="overflow-hidden rounded-2xl border bg-card shadow-sm">
           {!items.length ? (
             <EmptyState

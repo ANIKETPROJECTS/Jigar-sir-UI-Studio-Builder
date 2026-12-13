@@ -12,6 +12,9 @@ export interface ManagedWebUser {
   name: string;
   admin: boolean;
   marketing: boolean;
+  employeeId?: number;
+  contactNumber?: string;
+  employeeArchived?: boolean;
   active: boolean;
   sections: string[];
   permissions?: string[];

@@ -39,6 +39,8 @@ export * from './customerActive';
 export * from './deliveryStatusCommand';
 export * from './deliveryStatusCommandAction';
 export * from './deliveryStatusCommandDeliveryStatus';
+export * from './employeeArchiveInput';
+export * from './employeeArchiveInputOperation';
 export * from './enquiry';
 export * from './enquiryCommand';
 export * from './enquiryCommandAction';

@@ -1,12 +1,13 @@
 import { Router, type IRouter, type Response } from "express";
 import sql from "mssql";
-import { SavePrismUserBody, type ManagedWebUser } from "@workspace/api-zod";
+import { ArchivePrismEmployeeBody, SavePrismUserBody, type ManagedWebUser } from "@workspace/api-zod";
 import { getSessionUser, hashWebPassword, setNoStore } from "../lib/prism-auth";
 import { ApiError, insertPrbAudit, requirePrismPool } from "../lib/prism-database";
 import { getPrismMenuScope } from "../lib/prism-repository";
 import { loadCurrentWebUser, webUserManagementInstalled } from "../lib/prism-web-users";
 import { logger } from "../lib/logger";
 import { assertActionRight } from "../lib/prism-action-rights";
+import { assertEmployeeOwner, employeeStorageInstalled } from "../lib/prism-employees";
 
 const router: IRouter = Router();
 const allowedSections = ["workspace", "enquiries", "quotes", "clients", "contacts", "projects", "users"];
@@ -26,16 +27,28 @@ function fail(response: Response, error: unknown) {
   response.status(500).json({ error: "The user management request failed." });
 }
 
-async function listUsers(): Promise<ManagedWebUser[]> {
+async function listUsers(actorId: number): Promise<ManagedWebUser[]> {
   const pool = requirePrismPool();
+  const employeesReady = await employeeStorageInstalled();
   const installed = await pool.request().query<{ ready: number }>(`
     SELECT CASE WHEN OBJECT_ID(N'mkt.PRB_ActionRights', N'U') IS NOT NULL THEN 1 ELSE 0 END AS ready
   `);
-  const result = await pool.request().query<{
+  const result = await pool.request().input("actorId", sql.BigInt, actorId).query<{
     WebUserId: number; LoginId: string; DisplayName: string; AdminFlg: string;
     MarketingFlg: string; ActiveFlg: string; MenuCode: string | null;
-  }>(`
-    SELECT u.WebUserId, u.LoginId, u.DisplayName, u.AdminFlg, u.MarketingFlg, u.ActiveFlg, r.MenuCode
+    EmployeeId: number | null; ContactNumber: string | null; ArchivedFlg: string | null;
+  }>(employeesReady ? `
+    SELECT u.WebUserId, u.LoginId, u.DisplayName, u.AdminFlg, u.MarketingFlg, u.ActiveFlg, r.MenuCode,
+           employee.EmployeeId, employee.ContactNumber, employee.ArchivedFlg
+    FROM mkt.PRB_WebUser AS u
+    LEFT JOIN mkt.Employee AS employee ON employee.WebUserId = u.WebUserId
+    LEFT JOIN mkt.PRB_UserRights AS r ON r.fkRightsUserId = u.WebUserId
+      AND r.ClientCode = N'DEFAULT' AND r.AllowFlg = 'Y'
+    WHERE employee.EmployeeId IS NULL OR employee.OwnerAdminUserId = @actorId
+    ORDER BY u.DisplayName, u.WebUserId, r.MenuCode
+  ` : `
+    SELECT u.WebUserId, u.LoginId, u.DisplayName, u.AdminFlg, u.MarketingFlg, u.ActiveFlg, r.MenuCode,
+           CAST(NULL AS bigint) AS EmployeeId, CAST(NULL AS nvarchar(30)) AS ContactNumber, CAST(NULL AS char(1)) AS ArchivedFlg
     FROM mkt.PRB_WebUser AS u
     LEFT JOIN mkt.PRB_UserRights AS r ON r.fkRightsUserId = u.WebUserId
       AND r.ClientCode = N'DEFAULT' AND r.AllowFlg = 'Y'
@@ -47,6 +60,7 @@ async function listUsers(): Promise<ManagedWebUser[]> {
     if (!users.has(id)) users.set(id, {
       id, loginId: row.LoginId, name: row.DisplayName, admin: row.AdminFlg === "Y",
       marketing: row.MarketingFlg === "Y", active: row.ActiveFlg === "Y", sections: [],
+      ...(row.EmployeeId != null ? { employeeId: Number(row.EmployeeId), contactNumber: row.ContactNumber ?? "", employeeArchived: row.ArchivedFlg === "Y" } : {}),
     });
     if (row.MenuCode && allowedSections.includes(row.MenuCode)) users.get(id)!.sections.push(row.MenuCode);
   }
@@ -74,7 +88,7 @@ async function listUsers(): Promise<ManagedWebUser[]> {
 
 router.get("/prism/users", async (request, response) => {
   setNoStore(response);
-  try { await authorize(request); response.json(await listUsers()); }
+  try { const actor = await authorize(request); response.json(await listUsers(actor.UserId)); }
   catch (error) { fail(response, error); }
 });
 
@@ -87,6 +101,13 @@ router.post("/prism/users", async (request, response) => {
     if (!parsed.success) throw new ApiError(400, "Invalid user details.");
     const input = parsed.data;
     await assertActionRight(actor, "users", input.id === 0 ? "create" : "edit");
+    const employeesReady = await employeeStorageInstalled();
+    if (input.id === 0 && !input.admin && !employeesReady) {
+      throw new ApiError(503, "An administrator must run migration 006_prb_employee.sql before creating employees.");
+    }
+    if (input.id === 0 && input.admin === input.marketing) {
+      throw new ApiError(400, "Choose either Administrator or Employee for the new account.");
+    }
     const installed = await requirePrismPool().request().query<{ ready: number }>(`
       SELECT CASE WHEN OBJECT_ID(N'mkt.PRB_ActionRights', N'U') IS NOT NULL THEN 1 ELSE 0 END AS ready
     `);
@@ -129,6 +150,34 @@ router.post("/prism/users", async (request, response) => {
     );
     if (input.id !== 0 && !existing.recordset[0]) throw new ApiError(404, "The user no longer exists.");
     const oldUser = existing.recordset[0];
+    if (oldUser?.AdminFlg === "Y" && input.id !== actor.UserId) {
+      throw new ApiError(403, "Administrators cannot modify another administrator's account.");
+    }
+    const employee = input.id !== 0 && employeesReady
+      ? (await t.request().input("id", sql.BigInt, input.id).query<{
+          EmployeeId: number; OwnerAdminUserId: number; ContactNumber: string; ArchivedFlg: string;
+        }>(`
+          SELECT EmployeeId, OwnerAdminUserId, ContactNumber, ArchivedFlg
+          FROM mkt.Employee WITH (UPDLOCK, HOLDLOCK) WHERE WebUserId = @id
+        `)).recordset[0]
+      : undefined;
+    if (employee) assertEmployeeOwner(Number(employee.OwnerAdminUserId), actor.UserId);
+    if (employee?.ArchivedFlg === "Y") {
+      throw new ApiError(409, "Restore this employee from Archive before editing.");
+    }
+    if (employee && (input.admin || !input.marketing)) {
+      throw new ApiError(400, "Employee accounts cannot be changed into administrator accounts.");
+    }
+    if (input.id !== 0 && oldUser && !employee &&
+        (input.admin !== (oldUser.AdminFlg === "Y") ||
+         input.marketing !== (oldUser.MarketingFlg === "Y"))) {
+      throw new ApiError(400, "Existing account roles cannot be converted to employee accounts.");
+    }
+    const isEmployee = Boolean(employee || (input.id === 0 && !input.admin));
+    const contactNumber = input.contactNumber?.trim() ?? "";
+    if (isEmployee && (!contactNumber || contactNumber.length > 30)) {
+      throw new ApiError(400, "Employee contact number is required (up to 30 characters).");
+    }
     const oldSections = oldUser
       ? (await t.request().input("id", sql.BigInt, input.id).query<{ MenuCode: string }>(`
           SELECT MenuCode FROM mkt.PRB_UserRights
@@ -166,6 +215,20 @@ router.post("/prism/users", async (request, response) => {
       UPDATE mkt.PRB_WebUser SET LoginId=@login, DisplayName=@name, AdminFlg=@admin,
         MarketingFlg=@marketing, ActiveFlg=@active, ModifiedAt=SYSUTCDATETIME() WHERE WebUserId=@id
     `);
+    if (isEmployee) {
+      await t.request()
+        .input("id", sql.BigInt, id)
+        .input("name", sql.NVarChar(200), name)
+        .input("contact", sql.NVarChar(30), contactNumber)
+        .input("owner", sql.BigInt, actor.UserId)
+        .query(input.id === 0 ? `
+          INSERT INTO mkt.Employee (WebUserId, EmployeeName, ContactNumber, OwnerAdminUserId, CreatedAt, ModifiedAt)
+          VALUES (@id, @name, @contact, @owner, SYSUTCDATETIME(), SYSUTCDATETIME())
+        ` : `
+          UPDATE mkt.Employee SET EmployeeName = @name, ContactNumber = @contact, ModifiedAt = SYSUTCDATETIME()
+          WHERE WebUserId = @id AND OwnerAdminUserId = @owner
+        `);
+    }
     if (input.password) {
       const password = hashWebPassword(input.password);
       await t.request().input("id", sql.BigInt, id).input("hash", sql.NVarChar(512), password)
@@ -223,6 +286,7 @@ router.post("/prism/users", async (request, response) => {
         admin: oldUser.AdminFlg === "Y",
         marketing: oldUser.MarketingFlg === "Y",
         active: oldUser.ActiveFlg === "Y",
+        ...(employee ? { contactNumber: employee.ContactNumber } : {}),
         sections: oldSections,
         permissions: oldPermissions,
       }) : null,
@@ -232,16 +296,73 @@ router.post("/prism/users", async (request, response) => {
         admin: input.admin,
         marketing: input.marketing,
         active: input.active,
+        ...(isEmployee ? { contactNumber } : {}),
         sections,
         permissions,
         passwordChanged: Boolean(input.password),
       }),
     });
     await t.commit(); tx = null;
-    const saved = (await listUsers()).find(user => user.id === id);
+    const saved = (await listUsers(actor.UserId)).find(user => user.id === id);
     if (!saved) throw new ApiError(500, "Saved user could not be loaded.");
     response.json(saved);
   } catch (error) { if (tx) await tx.rollback().catch(() => undefined); fail(response, error); }
+});
+
+router.post("/prism/employees/archive", async (request, response) => {
+  setNoStore(response);
+  let tx: sql.Transaction | null = null;
+  try {
+    const actor = await authorize(request);
+    await assertActionRight(actor, "users", "edit");
+    if (!(await employeeStorageInstalled())) {
+      throw new ApiError(503, "Run migration 006_prb_employee.sql before using employee Archive.");
+    }
+    const parsed = ArchivePrismEmployeeBody.safeParse(request.body);
+    if (!parsed.success) throw new ApiError(400, "Invalid employee archive request.");
+    const { id, operation } = parsed.data;
+    tx = new sql.Transaction(requirePrismPool());
+    await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    const row = (await tx.request().input("id", sql.BigInt, id).query<{
+      OwnerAdminUserId: number; EmployeeName: string; ArchivedFlg: string;
+      PreviousActiveFlg: string | null; ActiveFlg: string;
+    }>(`
+      SELECT e.OwnerAdminUserId, e.EmployeeName, e.ArchivedFlg, e.PreviousActiveFlg, u.ActiveFlg
+      FROM mkt.Employee AS e WITH (UPDLOCK, HOLDLOCK)
+      INNER JOIN mkt.PRB_WebUser AS u WITH (UPDLOCK, HOLDLOCK) ON u.WebUserId=e.WebUserId
+      WHERE e.WebUserId=@id
+    `)).recordset[0];
+    if (!row || Number(row.OwnerAdminUserId) !== actor.UserId) {
+      throw new ApiError(404, "The employee could not be found.");
+    }
+    if ((operation === "archive") === (row.ArchivedFlg === "Y")) {
+      throw new ApiError(409, operation === "archive" ? "Employee is already archived." : "Employee is not archived.");
+    }
+    const active = operation === "archive" ? "N" : row.PreviousActiveFlg ?? "N";
+    await tx.request().input("id", sql.BigInt, id)
+      .input("archive", sql.Char(1), operation === "archive" ? "Y" : "N")
+      .input("previous", sql.Char(1), operation === "archive" ? row.ActiveFlg : null)
+      .input("active", sql.Char(1), active)
+      .query(`
+        UPDATE mkt.Employee SET ArchivedFlg=@archive, PreviousActiveFlg=@previous,
+          ModifiedAt=SYSUTCDATETIME() WHERE WebUserId=@id;
+        UPDATE mkt.PRB_WebUser SET ActiveFlg=@active, ModifiedAt=SYSUTCDATETIME() WHERE WebUserId=@id;
+      `);
+    await insertPrbAudit(tx, {
+      userId: actor.UserId, tableName: "mkt.PRB_WebUser", recordId: String(id),
+      action: "UPDATE", entityType: "users", recordLabel: row.EmployeeName,
+      summary: `${operation === "archive" ? "Archived" : "Restored"} employee ${row.EmployeeName}`,
+      oldValue: JSON.stringify({ archived: row.ArchivedFlg === "Y", active: row.ActiveFlg === "Y" }),
+      newValue: JSON.stringify({ archived: operation === "archive", active: active === "Y" }),
+    });
+    await tx.commit(); tx = null;
+    const saved = (await listUsers(actor.UserId)).find((user) => user.id === id);
+    if (!saved) throw new ApiError(500, "Employee could not be loaded.");
+    response.json(saved);
+  } catch (error) {
+    if (tx) await tx.rollback().catch(() => undefined);
+    fail(response, error);
+  }
 });
 
 export default router;
