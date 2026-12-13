@@ -3,7 +3,7 @@ import { AlarmClock, FileText, Handshake, MessageSquareQuote, Paperclip, Phone, 
 import { Button } from '@/components/ui/button';
 import { Chip, NativeSelect, inputCls } from '@/components/common';
 import { useDb } from '@/mock/store';
-import { canPerformAction, CHANNELS, DISCOUNT_THRESHOLD_PCT, INTERACTION_TYPES, TEMPLATES, TEMPLATE_PLACEHOLDERS, service, type AttachmentFile, type Channel, type Direction, type InteractionType } from '@/mock/live-data';
+import { canPerformAction, CHANNELS, INTERACTION_TYPES, TEMPLATES, TEMPLATE_PLACEHOLDERS, service, type AttachmentFile, type Channel, type Direction, type InteractionType } from '@/mock/live-data';
 import { fmtDateTime, fmtINR, fmtSize, fromLocalInput, toLocalInput } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
@@ -318,34 +318,29 @@ function MessagePanel({ onClose }: { onClose: () => void }) {
 function NegotiationPanel({ onClose }: { onClose: () => void }) {
   const { enquiry: e } = useWs();
   const latest = service.getQuotes(e.EnquiryId).sort((a, b) => b.QuoteId - a.QuoteId)[0];
-  const base = latest?.SubTotal ?? e.ExpectedValue ?? 0;
   const [rates, setRates] = useState<string[]>(() => latest?.Lines.map(() => '') ?? []);
-  const [f, setF] = useState({ reqAmt: '', reqPct: '', apprAmt: '', apprPct: '', reason: '', dir: C2M, ch: 'Call' as Channel });
-  const pct = (amt: string) => (base ? ((Number(amt) / base) * 100).toFixed(1) : '');
-  const amt = (p: string) => (base ? String(Math.round((Number(p) / 100) * base)) : '');
-  const apprPctNum = Number(f.apprPct) || 0;
+  const [f, setF] = useState({ reason: '', dir: C2M, ch: 'Call' as Channel });
   const save = async () => {
-    if (!rates.some((rate) => rate !== '') && !f.reqAmt && !f.apprAmt && !f.reason.trim()) return;
+    if (!rates.some((rate) => rate !== '') && !f.reason.trim()) {
+      toast({ title: 'Add a negotiated service rate or a discussion note', variant: 'destructive' });
+      return;
+    }
     if (rates.some((rate) => rate !== '' && (!Number.isFinite(Number(rate)) || Number(rate) < 0))) {
       toast({ title: 'Enter a valid rate for each service', variant: 'destructive' });
       return;
     }
-    if ([f.reqAmt, f.apprAmt].some((value) => value !== '' && (!Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > base))) {
-      toast({ title: 'Discount must be between ₹0 and the quote subtotal', variant: 'destructive' });
-      return;
-    }
+    const counterLabel = f.dir === C2M ? 'Client requested' : 'Marketing offered';
     const body = latest ? [
       `Service negotiation — ${latest.QuoteNo} V${latest.VersionNo}`,
       ...latest.Lines.map((line, index) => {
-        const requested = rates[index];
-        const requestedAmount = requested === '' ? null : Math.round(Number(requested) * (line.EstHrs + line.EstMin / 60) * 100) / 100;
-        return `${line.AccServiceType} | ${line.EstHrs}h ${line.EstMin}m | Quoted rate ${fmtINR(line.Rate)}/hr | Quoted amount ${fmtINR(line.Amount)} | Service discount ${fmtINR(line.LineDiscountAmt)}${requestedAmount === null ? '' : ` | Client requested ${fmtINR(Number(requested))}/hr (${fmtINR(requestedAmount)} before discounts and GST)`}`;
+        const counterRate = rates[index];
+        const counterAmount = counterRate === '' ? null : Math.round(Number(counterRate) * (line.EstHrs + line.EstMin / 60) * 100) / 100;
+        return `${line.AccServiceType} | ${line.EstHrs}h ${line.EstMin}m | Quoted rate ${fmtINR(line.Rate)}/hr | Quoted amount ${fmtINR(line.Amount)} | Service discount ${fmtINR(line.LineDiscountAmt)}${counterAmount === null ? '' : ` | ${counterLabel} ${fmtINR(Number(counterRate))}/hr | Negotiated amount ${fmtINR(counterAmount)}`}`;
       }),
     ].join('\n') : '';
     const saved = await runDbAction(() => service.addInteraction({
       fkEnquiryId: e.EnquiryId, Kind: 'negotiation', Direction: f.dir, Channel: f.ch, InteractionType: 'Negotiation', Body: body, Subject: '', DeliveryStatus: null, fkQuoteId: latest?.QuoteId ?? null,
-      DiscReqAmt: Number(f.reqAmt) || 0, DiscReqPct: Number(f.reqPct) || 0, DiscApprAmt: Number(f.apprAmt) || 0, DiscApprPct: apprPctNum, Reason: f.reason,
-      NegApprovalStatus: apprPctNum > DISCOUNT_THRESHOLD_PCT ? 'Pending' : 'Not Required',
+      Reason: f.reason,
     }), 'Negotiation could not be saved');
     if (!saved) return;
     if (stageIdx(e.Stage) < stageIdx('Negotiation') || e.Stage === 'On Hold') moveStage(e, 'Negotiation');
@@ -360,23 +355,16 @@ function NegotiationPanel({ onClose }: { onClose: () => void }) {
         <div className="col-span-2 overflow-x-auto rounded-lg border md:col-span-4">
           {latest ? <table className="w-full min-w-[650px] text-xs">
             <caption className="px-3 py-2 text-left font-semibold">Based on {latest.QuoteNo} V{latest.VersionNo} · enter only the rates discussed</caption>
-            <thead className="bg-muted/40 text-muted-foreground"><tr><th className="p-2 text-left">Service</th><th>Hours</th><th>Quoted rate</th><th>Quoted amount</th><th>Discount</th><th>Client requested ₹/hr</th><th>Requested amount</th></tr></thead>
+            <thead className="bg-muted/40 text-muted-foreground"><tr><th className="p-2 text-left">Service</th><th>Hours</th><th>Quoted rate</th><th>Quoted amount</th><th>Discount</th><th>{f.dir === C2M ? 'Client requested ₹/hr' : 'Marketing offered ₹/hr'}</th><th>{f.dir === C2M ? 'Requested amount' : 'Offered amount'}</th></tr></thead>
             <tbody>{latest.Lines.map((line, index) => {
               const value = rates[index] ?? '';
-              const requestedAmount = value === '' ? null : Math.round(Number(value) * (line.EstHrs + line.EstMin / 60) * 100) / 100;
-              return <tr key={`${line.QuoteDetId}-${index}`} className="border-t"><td className="p-2 font-medium">{line.AccServiceType}</td><td className="text-center">{line.EstHrs}:{String(line.EstMin).padStart(2, '0')}</td><td className="text-right">{fmtINR(line.Rate)}</td><td className="text-right">{fmtINR(line.Amount)}</td><td className="text-right">{fmtINR(line.LineDiscountAmt)}</td><td className="p-2"><input aria-label={`Requested rate for ${line.AccServiceType}`} type="number" min="0" step="0.01" className={cn(inputCls, 'num min-w-24')} value={value} onChange={(ev) => setRates((old) => old.map((rate, i) => i === index ? ev.target.value : rate))} /></td><td className="p-2 text-right">{requestedAmount === null ? '—' : fmtINR(requestedAmount)}</td></tr>;
+              const negotiatedAmount = value === '' ? null : Math.round(Number(value) * (line.EstHrs + line.EstMin / 60) * 100) / 100;
+              return <tr key={`${line.QuoteDetId}-${index}`} className="border-t"><td className="p-2 font-medium">{line.AccServiceType}</td><td className="text-center">{line.EstHrs}:{String(line.EstMin).padStart(2, '0')}</td><td className="text-right">{fmtINR(line.Rate)}</td><td className="text-right">{fmtINR(line.Amount)}</td><td className="text-right">{fmtINR(line.LineDiscountAmt)}</td><td className="p-2"><input aria-label={`${f.dir === C2M ? 'Client requested' : 'Marketing offered'} rate for ${line.AccServiceType}`} type="number" min="0" step="0.01" className={cn(inputCls, 'num min-w-24')} value={value} onChange={(ev) => setRates((old) => old.map((rate, i) => i === index ? ev.target.value : rate))} /></td><td className="p-2 text-right">{negotiatedAmount === null ? '—' : fmtINR(negotiatedAmount)}</td></tr>;
             })}</tbody>
           </table> : <p className="p-3 text-xs text-muted-foreground">Create a quote to negotiate its individual services.</p>}
-          <p className="px-3 pb-2 text-[11px] text-muted-foreground">Requested amounts are rate × time, before discounts and GST. Logging a negotiation does not change the quote.</p>
+          <p className="px-3 pb-2 text-[11px] text-muted-foreground">The proposed amount is rate × time, before discounts and GST. Logging a negotiation does not change the quote.</p>
         </div>
-        <div><span className={lbl}>Discount requested ₹</span><input type="number" className={cn(inputCls, 'num')} value={f.reqAmt} onChange={(ev) => setF({ ...f, reqAmt: ev.target.value, reqPct: pct(ev.target.value) })} data-testid="input-disc-req-amt" /></div>
-        <div><span className={lbl}>Discount requested %</span><input type="number" className={cn(inputCls, 'num')} value={f.reqPct} onChange={(ev) => setF({ ...f, reqPct: ev.target.value, reqAmt: amt(ev.target.value) })} data-testid="input-disc-req-pct" /></div>
-        <div><span className={lbl}>Discount approved ₹</span><input type="number" className={cn(inputCls, 'num')} value={f.apprAmt} onChange={(ev) => setF({ ...f, apprAmt: ev.target.value, apprPct: pct(ev.target.value) })} data-testid="input-disc-appr-amt" /></div>
-        <div><span className={lbl}>Discount approved %</span><input type="number" className={cn(inputCls, 'num')} value={f.apprPct} onChange={(ev) => setF({ ...f, apprPct: ev.target.value, apprAmt: amt(ev.target.value) })} data-testid="input-disc-appr-pct" /></div>
-        <div className="col-span-2 md:col-span-4"><span className={lbl}>Reason</span><input className={inputCls} value={f.reason} onChange={(ev) => setF({ ...f, reason: ev.target.value })} placeholder="Why the client is pushing, what we can trade" data-testid="input-neg-reason" /></div>
-        <div className="col-span-2 text-[11px] text-muted-foreground md:col-span-4">
-          % computed on {latest ? `latest quote sub-total ${fmtINR(base)}` : `expected value ${fmtINR(base)}`}. {apprPctNum > DISCOUNT_THRESHOLD_PCT && <Chip tone="amber">Above {DISCOUNT_THRESHOLD_PCT}% – needs approval</Chip>}
-        </div>
+        <div className="col-span-2 md:col-span-4"><span className={lbl}>Discussion note (optional)</span><input className={inputCls} value={f.reason} onChange={(ev) => setF({ ...f, reason: ev.target.value })} placeholder="Add context about this client or marketing position" data-testid="input-neg-reason" /></div>
       </div>
     </PanelShell>
   );

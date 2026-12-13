@@ -1,4 +1,4 @@
-import { ArrowDownRight, ArrowUpRight, Clock, Download, Eye, File, FileSpreadsheet, FileText, GitCompare, Image as ImageIcon, PencilLine, Send, ShieldAlert, ShieldCheck, ShieldX, ThumbsDown, ThumbsUp, Timer } from 'lucide-react';
+import { Clock, Download, Eye, File, FileSpreadsheet, FileText, GitCompare, Image as ImageIcon, PencilLine, Send, ShieldAlert, ShieldCheck, ShieldX, ThumbsDown, ThumbsUp, Timer } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Chip } from '@/components/common';
 import { useDb, useUi, canApprove } from '@/mock/store';
@@ -118,56 +118,22 @@ export function QuoteCard({ quote }: { quote: Quote }) {
 }
 
 export function NegotiationCard({ i }: { i: EnquiryInteraction }) {
-  const ui = useUi();
-  const asked = i.RateAsked ?? 0;
-  const offered = i.RateOffered ?? 0;
-  const diff = asked ? ((offered - asked) / asked) * 100 : 0;
-  const approve = async (s: ApprovalStatus) => {
-    const saved = await runDbAction(() => service.setNegotiationApproval(i.InteractionId, s), 'Negotiation approval could not be updated');
-    if (!saved) return;
-    sys(i.fkEnquiryId, `Negotiation discount ${s.toLowerCase()} by ${ui.role}`);
-  };
+  const lines = i.Body.split('\n');
+  const serviceDetails = i.Body.startsWith('Service negotiation — ');
   return (
     <div className="w-[min(400px,78vw)] overflow-hidden rounded-xl border bg-card text-foreground shadow-sm" data-testid={`card-negotiation-${i.InteractionId}`}>
-      {i.Body.startsWith('Service negotiation — ') ? (
-        <div className="space-y-2 px-3.5 py-3 text-xs">
-          {i.Body.split('\n').map((line, index) => <div key={index} className={index === 0 ? 'font-semibold' : 'border-t pt-2 leading-relaxed'}>{line.split(' | ').map((part, partIndex) => <div key={partIndex} className={partIndex === 0 ? 'font-semibold' : 'text-muted-foreground'}>{part}</div>)}</div>)}
-        </div>
-      ) : <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-3.5 py-3">
-        <div>
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Rate asked</div>
-          <div className="num text-lg font-bold">{fmtINR(asked)}<span className="text-xs font-normal text-muted-foreground">/hr</span></div>
-        </div>
-        <div className={cn('flex items-center gap-0.5 rounded-full px-2 py-1 text-[11px] font-bold', diff > 0 ? 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300' : 'bg-teal-50 text-teal-700 dark:bg-teal-950 dark:text-teal-300')}>
-          {diff > 0 ? <ArrowUpRight className="h-3 w-3" /> : <ArrowDownRight className="h-3 w-3" />}
-          {Math.abs(diff).toFixed(1)}%
-        </div>
-        <div className="text-right">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Rate offered</div>
-          <div className="num text-lg font-bold text-primary">{fmtINR(offered)}<span className="text-xs font-normal text-muted-foreground">/hr</span></div>
-        </div>
-      </div>}
-      <div className="grid grid-cols-2 gap-2 border-t px-3.5 py-2 text-[12px]">
-        <div>
-          <div className="text-muted-foreground">Discount requested</div>
-          <div className="num font-semibold">{fmtINR(i.DiscReqAmt)} {i.DiscReqPct ? <span className="text-muted-foreground">({i.DiscReqPct}%)</span> : null}</div>
-        </div>
-        <div>
-          <div className="text-muted-foreground">Discount approved</div>
-          <div className="num font-semibold">{fmtINR(i.DiscApprAmt)} {i.DiscApprPct ? <span className="text-muted-foreground">({i.DiscApprPct}%)</span> : null}</div>
-        </div>
-      </div>
+      {serviceDetails ? <div className="space-y-2 px-3.5 py-3 text-xs">
+        <div className="font-semibold">{lines[0]}</div>
+        {lines.slice(1).filter(Boolean).map((line, index) => {
+          const parts = line.split(' | ');
+          return <div key={index} className="rounded-lg border bg-muted/20 px-2.5 py-2">
+            <div className="flex justify-between gap-2"><span className="font-semibold">{parts[0]}</span><span className="text-muted-foreground">{parts[1]}</span></div>
+            <div className="mt-1 text-muted-foreground">{parts.slice(2, 5).join(' · ')}</div>
+            {parts[5] && <div className="mt-1 font-semibold text-primary">{parts.slice(5).join(' · ')}</div>}
+          </div>;
+        })}
+      </div> : <div className="px-3.5 py-3 text-xs text-muted-foreground">Older negotiation record. Its historical overall rate comparison is hidden because it did not track rates per service.</div>}
       {i.Reason && <div className="border-t px-3.5 py-2 text-[12.5px] text-muted-foreground"><span className="font-semibold text-foreground">Reason: </span>{i.Reason}</div>}
-      <div className="flex items-center gap-2 border-t bg-muted/30 px-3 py-1.5">
-        <ApprovalBadge s={i.NegApprovalStatus ?? 'Not Required'} />
-        {i.NegApprovalStatus === 'Not Required' && <span className="text-[11px] text-muted-foreground">Within discount limit</span>}
-        {i.NegApprovalStatus === 'Pending' && canApprove(ui.role) && (
-          <span className="ml-auto flex gap-1">
-            <Button size="sm" className="h-6 bg-teal-600 px-2 text-[11px] hover:bg-teal-700" onClick={() => approve('Approved')} data-testid={`button-approve-discount-${i.InteractionId}`}>Approve discount</Button>
-            <Button size="sm" variant="outline" className="h-6 px-2 text-[11px]" onClick={() => approve('Rejected')} data-testid={`button-reject-discount-${i.InteractionId}`}>Reject</Button>
-          </span>
-        )}
-      </div>
     </div>
   );
 }

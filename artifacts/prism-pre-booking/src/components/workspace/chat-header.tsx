@@ -143,10 +143,10 @@ function PinnedStrip() {
         <span className="num">{latest ? fmtINR(quoteDiscountTotal(latest)) : '—'}</span>
         {latest && latest.ApprovalStatus === 'Pending' && <Chip tone="amber" className="ml-1.5 text-[10px]">Needs approval</Chip>}
       </Cell>
-      <Cell label="Rate asked vs offered">
-        {neg && neg.RateAsked != null && neg.RateOffered != null ? (
-          <span className="num">
-            {fmtINR(neg.RateAsked)} <span className="text-muted-foreground">vs</span> {fmtINR(neg.RateOffered)}<span className="text-[11px] text-muted-foreground">/hr</span>
+      <Cell label="Latest negotiation">
+        {neg ? (
+          <span className="text-xs">
+            {neg.Direction === 'Client → Marketing' ? 'Client negotiation' : 'Marketing negotiation'}
           </span>
         ) : (
           <span className="text-muted-foreground">—</span>
