@@ -3,23 +3,18 @@ import { Link } from 'wouter';
 import { Button } from '@/components/ui/button';
 import { Chip, SectionCard } from '@/components/common';
 import { QuotePreviewDialog } from '@/components/workspace/dialogs';
-import { fmtDate, fmtDateTime, fmtINR } from '@/lib/format';
-import { isArchivedRecord, quoteDiscountTotal, quoteTotals, type Enquiry, type EnquiryInteraction, type Quote } from '@/mock/live-data';
+import { fmtDate, fmtINR } from '@/lib/format';
+import { isArchivedRecord, quoteDiscountTotal, quoteTotals, type Enquiry, type Quote } from '@/mock/live-data';
 
-export function ProjectQuoteHistory({ enquiryId, enquiry, quotes, interactions }: {
+export function ProjectQuoteHistory({ enquiryId, enquiry, quotes }: {
   enquiryId: number | null;
   enquiry: Enquiry | undefined;
   quotes: Quote[];
-  interactions: EnquiryInteraction[];
 }) {
   const [preview, setPreview] = useState<Quote | null>(null);
   const linkedQuotes = quotes
     .filter((quote) => quote.fkEnquiryId === enquiryId && !isArchivedRecord('quote', quote.QuoteId))
     .sort((a, b) => b.QuoteDate.localeCompare(a.QuoteDate) || b.QuoteId - a.QuoteId);
-  const activity = interactions
-    .filter((entry) => entry.fkEnquiryId === enquiryId && (entry.fkQuoteId == null || linkedQuotes.some((quote) => quote.QuoteId === entry.fkQuoteId)))
-    .sort((a, b) => b.InteractionDate.localeCompare(a.InteractionDate));
-
   return (
     <>
       <SectionCard title="Quotes & negotiations" desc="Live records from the linked workspace enquiry">
@@ -62,20 +57,6 @@ export function ProjectQuoteHistory({ enquiryId, enquiry, quotes, interactions }
                 })}
               </div>
             )}
-            <div>
-              <h3 className="mb-2 text-sm font-semibold">Enquiry activity & communication</h3>
-              {activity.length === 0 ? <p className="text-sm text-muted-foreground">No enquiry activity is available to your account.</p> : (
-                <div className="space-y-2">{activity.map((entry) => (
-                  <div key={entry.InteractionId} className="rounded-lg border bg-muted/20 p-3 text-sm">
-                    <div className="flex flex-wrap gap-2 text-xs text-muted-foreground"><strong className="text-foreground">{entry.InteractionType || (entry.Kind === 'note' ? 'Internal note' : entry.Kind === 'negotiation' ? 'Negotiation' : entry.Kind === 'system' ? 'System activity' : entry.Kind)}</strong>{entry.Direction && <span>· {entry.Direction}</span>}{entry.Channel && <span>· {entry.Channel}</span>}<span>· {fmtDateTime(entry.InteractionDate)}</span></div>
-                    {entry.Subject && <p className="mt-1 font-medium">{entry.Subject}</p>}
-                    {entry.Body && <p className="mt-1 whitespace-pre-wrap">{entry.Body}</p>}
-                    {entry.Reason && <p className="mt-1 whitespace-pre-wrap">{entry.Reason}</p>}
-                    {entry.Kind === 'negotiation' && <p className="mt-1 text-xs text-muted-foreground">Rate asked: {fmtINR(entry.RateAsked)} · Rate offered: {fmtINR(entry.RateOffered)} · Discount requested: {fmtINR(entry.DiscReqAmt)} · Discount approved: {fmtINR(entry.DiscApprAmt)}</p>}
-                  </div>
-                ))}</div>
-              )}
-            </div>
             <p className="text-xs text-muted-foreground">Channels record how staff shared a quote; PRISM does not send messages. Formal invoices are not created in this module.</p>
           </div>
         )}

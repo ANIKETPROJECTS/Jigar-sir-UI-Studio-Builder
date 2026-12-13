@@ -332,7 +332,7 @@ export default function ProjectForm() {
                     </div>
                   </SectionCard>
                 </fieldset>
-                <ProjectQuoteHistory enquiryId={p.fkEnquiryId} enquiry={enquiry} quotes={db.quotes} interactions={db.interactions} />
+                <ProjectQuoteHistory enquiryId={p.fkEnquiryId} enquiry={enquiry} quotes={db.quotes} />
               </div>
             )}
 
