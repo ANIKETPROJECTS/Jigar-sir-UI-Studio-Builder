@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'wouter';
-import { Briefcase, FileText, FolderOpen, GitCompare, Mail, MessageCircle, Phone, Plus, Star } from 'lucide-react';
+import { Briefcase, FileText, FolderOpen, GitCompare, Mail, MessageCircle, Phone, Plus } from 'lucide-react';
 import { Line, LineChart, ResponsiveContainer, Tooltip as RTooltip, XAxis, YAxis } from 'recharts';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
@@ -42,7 +42,6 @@ function DetailsTab() {
   const c = db.customers.find((x) => x.CustId === e.fkCustId);
   const contacts = db.contacts.filter((x) => x.fkCustId === e.fkCustId);
   const ct = contacts.find((x) => x.ContId === e.fkContId);
-  const def = contacts.find((x) => x.DefaultFlg === 'Y');
   const project = db.projects.find((item) => item.ProjId === e.fkProjId)
     ?? db.projects.find((item) => item.fkEnquiryId === e.EnquiryId);
   const projectEmployee = project?.fkProjectInChargeUserId == null
@@ -51,8 +50,11 @@ function DetailsTab() {
   const studioInCharge = project
     ? db.users.find((user) => user.UserId === project.fkInChargeUserId)
     : null;
-  const phone = ct?.ContMobile1 || c?.Mobile || c?.CustTele || '';
-  const mail = ct?.ContMail1 || c?.CustMail || '';
+  const clientPhone = c?.Mobile || '';
+  const clientTelephone = c?.CustTele || '';
+  const clientMail = c?.CustMail || '';
+  const contactPhone = ct?.ContMobile1 || '';
+  const contactMail = ct?.ContMail1 || '';
   return (
     <div className="space-y-3">
       <div className="rounded-xl border bg-card p-3.5 shadow-sm">
@@ -66,23 +68,30 @@ function DetailsTab() {
         <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg bg-muted/40 p-2.5 text-[11.5px]">
           <DetailValue label="GST" value={c?.GstNum} />
           <DetailValue label="PAN" value={c?.PanNum} />
-          <DetailValue label="Email" value={mail} />
-          <DetailValue label="Phone" value={phone} />
+          <DetailValue label="Client email" value={clientMail} />
+          <DetailValue label="Client mobile" value={clientPhone} />
+          <DetailValue label="Client telephone" value={clientTelephone} />
           {c?.CustAddress && <div className="col-span-2"><DetailValue label="Address" value={c.CustAddress} /></div>}
         </div>
         <div className="mt-3 rounded-lg bg-muted/50 p-2.5">
-          <div className="flex items-center gap-1.5 text-[13px] font-semibold">
-            {ct?.ContPerson ?? c?.ContactPerson ?? 'No contact'}
-            {ct?.ContType && <span className="text-[11px] font-normal text-muted-foreground">· {ct.ContType}</span>}
-          </div>
-          <div className="num text-[11.5px] text-muted-foreground">{phone || '—'} · {mail || '—'}</div>
-          <div className="mt-2 grid grid-cols-3 gap-1.5">
-            <a href={phone ? `tel:${phone.replace(/\s/g, '')}` : undefined} className={cn('flex items-center justify-center gap-1 rounded-md border bg-card py-1.5 text-[11.5px] font-semibold hover:border-primary hover:text-primary', !phone && 'pointer-events-none opacity-40')} data-testid="button-quick-call"><Phone className="h-3 w-3" /> Call</a>
-            <a href={phone ? waLink(phone) : undefined} target="_blank" rel="noreferrer" className={cn('flex items-center justify-center gap-1 rounded-md border bg-card py-1.5 text-[11.5px] font-semibold hover:border-teal-500 hover:text-teal-600', !phone && 'pointer-events-none opacity-40')} data-testid="button-quick-whatsapp"><MessageCircle className="h-3 w-3" /> WhatsApp</a>
-            <a href={mail ? `mailto:${mail}` : undefined} className={cn('flex items-center justify-center gap-1 rounded-md border bg-card py-1.5 text-[11.5px] font-semibold hover:border-primary hover:text-primary', !mail && 'pointer-events-none opacity-40')} data-testid="button-quick-email"><Mail className="h-3 w-3" /> Email</a>
-          </div>
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Selected contact person</div>
+          {ct ? (
+            <>
+              <div className="mt-0.5 flex items-center gap-1.5 text-[13px] font-semibold">
+                {ct.ContPerson}
+                {ct.ContType && <span className="text-[11px] font-normal text-muted-foreground">· {ct.ContType}</span>}
+              </div>
+              <div className="num text-[11.5px] text-muted-foreground">{contactPhone || '—'} · {contactMail || '—'}</div>
+              <div className="mt-2 grid grid-cols-3 gap-1.5">
+                <a href={contactPhone ? `tel:${contactPhone.replace(/\s/g, '')}` : undefined} className={cn('flex items-center justify-center gap-1 rounded-md border bg-card py-1.5 text-[11.5px] font-semibold hover:border-primary hover:text-primary', !contactPhone && 'pointer-events-none opacity-40')} data-testid="button-quick-call"><Phone className="h-3 w-3" /> Call</a>
+                <a href={contactPhone ? waLink(contactPhone) : undefined} target="_blank" rel="noreferrer" className={cn('flex items-center justify-center gap-1 rounded-md border bg-card py-1.5 text-[11.5px] font-semibold hover:border-teal-500 hover:text-teal-600', !contactPhone && 'pointer-events-none opacity-40')} data-testid="button-quick-whatsapp"><MessageCircle className="h-3 w-3" /> WhatsApp</a>
+                <a href={contactMail ? `mailto:${contactMail}` : undefined} className={cn('flex items-center justify-center gap-1 rounded-md border bg-card py-1.5 text-[11.5px] font-semibold hover:border-primary hover:text-primary', !contactMail && 'pointer-events-none opacity-40')} data-testid="button-quick-email"><Mail className="h-3 w-3" /> Email</a>
+              </div>
+            </>
+          ) : (
+            <div className="mt-0.5 text-[12px] text-muted-foreground">No contact person is selected for this enquiry.</div>
+          )}
         </div>
-        {def && def.ContId !== ct?.ContId && <div className="mt-2 flex items-center gap-1 text-[11.5px] text-muted-foreground"><Star className="h-3 w-3" /> Default contact: <b className="text-foreground">{def.ContPerson}</b></div>}
         {c?.Notes && <div className="mt-2 rounded-lg border border-dashed p-2 text-[11.5px]"><span className="font-semibold">Client notes: </span>{c.Notes}</div>}
       </div>
 
