@@ -251,14 +251,14 @@ export default function UserManagement() {
       </div>
 
       <Dialog open={!!draft} onOpenChange={(o) => !o && close()}>
-        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="w-[calc(100vw-1.5rem)] max-h-[94dvh] overflow-y-auto p-5 sm:max-w-5xl sm:p-8">
           <DialogHeader>
             <DialogTitle>{isNew ? 'New user' : 'Edit user'}</DialogTitle>
             <DialogDescription>{isNew ? 'Set up sign-in details and section access.' : 'Passwords are never shown. Use reset to set a new one.'}</DialogDescription>
           </DialogHeader>
           {draft && (
-            <form onSubmit={submit} className="space-y-4" noValidate>
-              <div className="grid gap-3 sm:grid-cols-2">
+            <form onSubmit={submit} className="space-y-5" noValidate>
+              <div className="grid gap-4 sm:grid-cols-2">
                 <label className="block text-sm"><span className="mb-1 block font-medium">Login ID <span className="text-destructive">*</span></span>
                   <input className={cn(inputCls, 'num')} value={draft.loginId} maxLength={80} required autoComplete="off" onChange={(e) => set({ loginId: e.target.value })} data-testid="input-user-login" />
                 </label>
@@ -278,8 +278,8 @@ export default function UserManagement() {
                   ['marketing', 'Employee', 'A user who can own enquiries. Employee and administrator roles are separate.', draft.marketing, setMarketing],
                   ['active', 'Active', 'Inactive users cannot sign in.', draft.active, (v: boolean) => set({ active: v })],
                 ] as const).map(([k, label, hint, val, fn]) => (
-                  <label key={k} className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 hover-elevate">
-                    <input type="checkbox" disabled={!isNew && (k === 'admin' || k === 'marketing')} className="mt-0.5 h-4 w-4 accent-[hsl(var(--primary))]" checked={val} onChange={(e) => fn(e.target.checked)} data-testid={`checkbox-user-${k}`} />
+                  <label key={k} className="flex cursor-pointer items-start gap-3 rounded-lg border p-4 hover-elevate">
+                    <input type="checkbox" disabled={!isNew && (k === 'admin' || k === 'marketing')} className="mt-0.5 h-5 w-5 shrink-0 accent-[hsl(var(--primary))]" checked={val} onChange={(e) => fn(e.target.checked)} data-testid={`checkbox-user-${k}`} />
                     <span><span className="block text-sm font-semibold">{label}</span><span className="block text-xs text-muted-foreground">{hint}</span></span>
                   </label>
                 ))}
@@ -299,7 +299,7 @@ export default function UserManagement() {
                   {SECTIONS.map((s) => {
                     const on = draft.sections.includes(s.key);
                     return (
-                      <li key={s.key} className={cn('px-3 py-2 transition-colors', on ? 'bg-accent/60' : 'bg-card')} data-testid={`tree-section-${s.key}`}>
+                    <li key={s.key} className={cn('px-4 py-3 transition-colors', on ? 'bg-accent/60' : 'bg-card')} data-testid={`tree-section-${s.key}`}>
                         <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold">
                           <input type="checkbox" className="h-4 w-4 accent-[hsl(var(--primary))]" checked={on} onChange={() => toggleSection(s.key)} data-testid={`checkbox-section-${s.key}`} />
                           {s.label}
