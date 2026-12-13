@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useParams, useSearch } from 'wouter';
 import { ArrowLeft, ArrowRight, Info, Lock, MessagesSquare, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Progress } from '@/components/ui/progress';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { AuditFooter, Chip, EditableList, EmptyState, FieldLabel, NativeSelect, SectionCard, TextField, YNToggle, inputCls } from '@/components/common';
 import { CustomerPicker } from '@/components/customer-picker';
 import { QuickClientDialog } from '@/components/quick-client-dialog';
+import { ProjectQuoteHistory } from '@/components/project-quote-history';
 import { useAuth, useDb, useUi } from '@/mock/store';
 import { canPerformAction, isArchivedRecord, MKT_STATUSES, entryFlags, mktToDesktop, service, type Project, type ProjectLink } from '@/mock/live-data';
 import { blankProject } from '@/lib/blank';
@@ -14,9 +14,8 @@ import { fmtINR } from '@/lib/format';
 import { toast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 
-const TABS = ['Basic', 'Marketing', 'Estimates & Limits', 'Roles', 'Credits & Links'] as const;
+const TABS = ['Basic', 'Marketing', 'Estimates & Quotes', 'Roles', 'Credits & Links'] as const;
 type Tab = (typeof TABS)[number];
-const MOCK_UTIL = 42;
 
 export default function ProjectForm() {
   const params = useParams<{ id?: string }>();
@@ -312,55 +311,29 @@ export default function ProjectForm() {
                       </p>
                     </div>
                   </div>
-                  <YNToggle label="Package Deal" value={p.PackageFlg} onChange={(v) => set('PackageFlg', v)} testid="switch-package" hint="PackageFlg" />
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
-                    <TextField label="Discount Given (₹)" dbName="DiscountGiven" type="number" value={p.DiscountGiven} onChange={(v) => set('DiscountGiven', Number(v))} testid="input-discountgiven" />
-                    <TextField label="To Adjust In Next Project (₹)" dbName="DiscountToAdjust" type="number" value={p.DiscountToAdjust} onChange={(v) => set('DiscountToAdjust', Number(v))} testid="input-discounttoadjust" />
-                    <TextField label="Already Adjusted (₹)" dbName="DiscountAdjusted" type="number" value={p.DiscountAdjusted} onChange={(v) => set('DiscountAdjusted', Number(v))} testid="input-discountadjusted" />
-                    <div className="space-y-1.5">
-                      <FieldLabel>Balance to adjust</FieldLabel>
-                      <div className={cn('num flex h-[38px] items-center rounded-lg px-3 text-sm font-bold', balance > 0 ? 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300' : 'bg-muted')} data-testid="text-balance">{fmtINR(balance)}</div>
-                    </div>
-                  </div>
                   </fieldset>
                 </div>
               </SectionCard>
             )}
 
-            {tab === 'Estimates & Limits' && (
-              <fieldset disabled={locked} title={locked ? lockReason : undefined} className={cn(locked && 'opacity-75')} onClickCapture={() => { if (locked) toast({ title: 'Fields locked', description: lockReason }); }}>
-              <SectionCard
-                title="Estimates & Limits"
-                desc="mkt.ProjectEstimate"
-                actions={<Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={() => set('Estimates', [...p.Estimates, { EstId: nid(), AccServiceType: 'Sound & Music', EstHrs: 0, LimitValue: 0, AlertPct: 80 }])} data-testid="button-add-estimate"><Plus className="h-4 w-4" /> Add row</Button>}
-              >
-                <div className="mb-4"><YNToggle label="Package Deal" value={p.PackageFlg} onChange={(v) => set('PackageFlg', v)} hint="Repeated from Marketing tab" /></div>
-                <EditableList id="dl-svc" options={db.lookups.AccServiceType} />
-                {p.Estimates.length === 0 ? (
-                  <EmptyState icon={<Plus className="h-5 w-5" />} title="No estimates yet" body="Add service-wise hours and limit values. Converting from a won quote fills these automatically." />
-                ) : (
-                  <div className="space-y-2">
-                    <div className="hidden grid-cols-[1.4fr_.7fr_1fr_.6fr_1.2fr_40px] gap-3 px-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground md:grid">
-                      <span>Service Type</span><span>Est Hours</span><span>Limit Value (₹)</span><span>Alert %</span><span>Utilisation</span><span />
-                    </div>
-                    {p.Estimates.map((e, i) => (
-                      <div key={e.EstId} className="grid grid-cols-2 items-center gap-3 rounded-xl border bg-background p-2 md:grid-cols-[1.4fr_.7fr_1fr_.6fr_1.2fr_40px]" data-testid={`row-estimate-${i}`}>
-                        <input list="dl-svc" className={inputCls} value={e.AccServiceType} onChange={(ev) => set('Estimates', p.Estimates.map((x, j) => (j === i ? { ...x, AccServiceType: ev.target.value } : x)))} />
-                        <input type="number" className={cn(inputCls, 'num')} value={e.EstHrs} onChange={(ev) => set('Estimates', p.Estimates.map((x, j) => (j === i ? { ...x, EstHrs: Number(ev.target.value) } : x)))} />
-                        <input type="number" className={cn(inputCls, 'num')} value={e.LimitValue} onChange={(ev) => set('Estimates', p.Estimates.map((x, j) => (j === i ? { ...x, LimitValue: Number(ev.target.value) } : x)))} />
-                        <input type="number" className={cn(inputCls, 'num')} value={e.AlertPct} onChange={(ev) => set('Estimates', p.Estimates.map((x, j) => (j === i ? { ...x, AlertPct: Number(ev.target.value) } : x)))} />
-                        <div className="col-span-2 md:col-span-1">
-                          <div className="mb-1 flex justify-between text-[10.5px] text-muted-foreground"><span>Booked (preview)</span><span className="num">{MOCK_UTIL}%</span></div>
-                          <Progress value={MOCK_UTIL} className="h-1.5" />
-                        </div>
-                        <button type="button" onClick={() => set('Estimates', p.Estimates.filter((_, j) => j !== i))} className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive" data-testid={`button-remove-estimate-${i}`}><Trash2 className="h-4 w-4" /></button>
+            {tab === 'Estimates & Quotes' && (
+              <div className="space-y-5">
+                <fieldset disabled={locked} title={locked ? lockReason : undefined} className={cn(locked && 'opacity-75')}>
+                  <SectionCard title="Package & project discounts" desc="Project-level details, saved with the project">
+                    <div className="space-y-4">
+                      <YNToggle label="Package Deal" value={p.PackageFlg} onChange={(v) => set('PackageFlg', v)} testid="switch-package" />
+                      <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+                        <TextField label="Discount Given (₹)" type="number" value={p.DiscountGiven} onChange={(v) => set('DiscountGiven', Number(v))} testid="input-discountgiven" />
+                        <TextField label="To Adjust In Next Project (₹)" type="number" value={p.DiscountToAdjust} onChange={(v) => set('DiscountToAdjust', Number(v))} testid="input-discounttoadjust" />
+                        <TextField label="Already Adjusted (₹)" type="number" value={p.DiscountAdjusted} onChange={(v) => set('DiscountAdjusted', Number(v))} testid="input-discountadjusted" />
+                        <div className="space-y-1.5"><FieldLabel>Balance to adjust</FieldLabel><div className={cn('num flex h-[38px] items-center rounded-lg px-3 text-sm font-bold', balance > 0 ? 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300' : 'bg-muted')} data-testid="text-balance">{fmtINR(balance)}</div></div>
                       </div>
-                    ))}
-                    <p className="pt-1 text-xs text-muted-foreground">Utilisation bars are a static preview of future booking usage.</p>
-                  </div>
-                )}
-              </SectionCard>
-              </fieldset>
+                      <p className="text-xs text-muted-foreground">These project fields are separate from quote discounts. Quote totals appear below.</p>
+                    </div>
+                  </SectionCard>
+                </fieldset>
+                <ProjectQuoteHistory enquiryId={p.fkEnquiryId} enquiry={enquiry} quotes={db.quotes} interactions={db.interactions} />
+              </div>
             )}
 
             {tab === 'Roles' && (
