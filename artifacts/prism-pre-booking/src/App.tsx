@@ -15,6 +15,7 @@ import ClientForm from '@/pages/client-form';
 import ClientDetails from '@/pages/client-details';
 import ProjectsList from '@/pages/projects-list';
 import ProjectForm from '@/pages/project-form';
+import ProjectDetails from '@/pages/project-details';
 import EnquiriesList from '@/pages/enquiries-list';
 import QuotesList from '@/pages/quotes-list';
 import UserManagement from '@/pages/user-management';
@@ -41,6 +42,7 @@ function Router() {
           <Route path="/clients/:id">{(p) => <ClientForm key={p.id} />}</Route>
           <Route path="/projects" component={ProjectsList} />
           <Route path="/projects/new">{() => <ProjectForm key="new" />}</Route>
+          <Route path="/projects/:id/view">{(p) => <ProjectDetails key={p.id} />}</Route>
           <Route path="/projects/:id">{(p) => <ProjectForm key={p.id} />}</Route>
           <Route component={NotFound} />
         </Switch>
