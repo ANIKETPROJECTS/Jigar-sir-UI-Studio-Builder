@@ -33,6 +33,8 @@ test("an active administrator's workspace snapshot loads from Prism", async () =
       CompanyId: Number(company.recordset[0]!.CompanyId),
     });
     assert.ok(GetPrismBootstrapResponse.parse(snapshot));
+    assert.ok(snapshot.companyInfo.name.trim(), "The quote PDF needs the selected company's legal/display name.");
+    assert.equal(snapshot.companyInfo.gst, snapshot.companyGst ?? "");
   } finally {
     await pool.close();
     delete (globalThis as typeof globalThis & { __prismReadonlyPool?: sql.ConnectionPool }).__prismReadonlyPool;

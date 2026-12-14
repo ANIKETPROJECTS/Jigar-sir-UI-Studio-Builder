@@ -223,6 +223,17 @@ export const GetPrismBootstrapResponse = zod.object({
 })),
   "companyGst": zod.string().nullish(),
   "gstConfigurationError": zod.string().nullish(),
+  "companyInfo": zod.object({
+  "name": zod.string(),
+  "address": zod.string(),
+  "division": zod.string(),
+  "mobile": zod.string(),
+  "telephone": zod.string(),
+  "email": zod.string(),
+  "website": zod.string(),
+  "pan": zod.string(),
+  "gst": zod.string()
+}).optional(),
   "enquiries": zod.array(zod.object({
   "fkUserIDO": zod.int(),
   "fkUserID": zod.int(),
@@ -705,6 +716,17 @@ export const ExecutePrismCommandResponse = zod.object({
 })),
   "companyGst": zod.string().nullish(),
   "gstConfigurationError": zod.string().nullish(),
+  "companyInfo": zod.object({
+  "name": zod.string(),
+  "address": zod.string(),
+  "division": zod.string(),
+  "mobile": zod.string(),
+  "telephone": zod.string(),
+  "email": zod.string(),
+  "website": zod.string(),
+  "pan": zod.string(),
+  "gst": zod.string()
+}).optional(),
   "enquiries": zod.array(zod.object({
   "fkUserIDO": zod.int(),
   "fkUserID": zod.int(),

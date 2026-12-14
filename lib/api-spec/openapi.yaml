@@ -582,6 +582,7 @@ components:
         clientCredits: { type: array, items: { $ref: "#/components/schemas/ClientCreditBalance" } }
         companyGst: { type: ["string", "null"] }
         gstConfigurationError: { type: ["string", "null"] }
+        companyInfo: { $ref: "#/components/schemas/CompanyInfo" }
         enquiries: { type: array, items: { $ref: "#/components/schemas/Enquiry" } }
         interactions: { type: array, items: { $ref: "#/components/schemas/EnquiryInteraction" } }
         quotes: { type: array, items: { $ref: "#/components/schemas/Quote" } }
@@ -589,6 +590,19 @@ components:
         seq: { $ref: "#/components/schemas/SequenceState" }
         employeeAssignmentsReady: { type: boolean }
         preProjectStorageReady: { type: boolean }
+    CompanyInfo:
+      type: object
+      required: [name, address, division, mobile, telephone, email, website, pan, gst]
+      properties:
+        name: { type: string }
+        address: { type: string }
+        division: { type: string }
+        mobile: { type: string }
+        telephone: { type: string }
+        email: { type: string }
+        website: { type: string }
+        pan: { type: string }
+        gst: { type: string }
     ClientCreditBalance:
       type: object
       required: [CustId, AvailableAmt]

@@ -617,6 +617,18 @@ export interface ClientCreditBalance {
   AvailableAmt: number;
 }
 
+export interface CompanyInfo {
+  name: string;
+  address: string;
+  division: string;
+  mobile: string;
+  telephone: string;
+  email: string;
+  website: string;
+  pan: string;
+  gst: string;
+}
+
 export interface PrismBootstrap {
   menus: string[];
   actionPermissions: string[];
@@ -631,6 +643,7 @@ export interface PrismBootstrap {
   companyGst?: string | null;
   /** @nullable */
   gstConfigurationError?: string | null;
+  companyInfo?: CompanyInfo;
   enquiries: Enquiry[];
   interactions: EnquiryInteraction[];
   quotes: Quote[];

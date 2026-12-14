@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, Download, History, Minus, Printer } from 'lucide-react';
+import { ArrowDown, ArrowUp, Download, History, Minus } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { NativeSelect, inputCls } from '@/components/common';
@@ -101,80 +101,150 @@ export function CompareDialog({ open, onOpenChange, enquiryId, initial }: { open
 
 export function QuotePreviewDialog({ quote, onClose }: { quote: Quote | null; onClose: () => void }) {
   const db = useDb();
+  const [downloading, setDownloading] = useState(false);
+  const [pdfReady, setPdfReady] = useState(false);
+  const [pdfError, setPdfError] = useState(false);
+  useEffect(() => {
+    if (!quote) {
+      setPdfReady(false);
+      setPdfError(false);
+      return;
+    }
+    let active = true;
+    setPdfReady(false);
+    setPdfError(false);
+    void import("@/lib/quote-pdf")
+      .then(({ prepareQuotePdfFonts }) => prepareQuotePdfFonts())
+      .then(() => { if (active) setPdfReady(true); })
+      .catch(() => { if (active) setPdfError(true); });
+    return () => { active = false; };
+  }, [quote?.QuoteId]);
   if (!quote) return null;
-  const e = db.enquiries.find((x) => x.EnquiryId === quote.fkEnquiryId);
+  const activeQuote = quote;
+  const e = db.enquiries.find((x) => x.EnquiryId === activeQuote.fkEnquiryId);
   const c = db.customers.find((x) => x.CustId === e?.fkCustId);
   const ct = db.contacts.find((x) => x.ContId === e?.fkContId);
-  const totals = quoteTotals(quote.Lines, quote.DiscountAmt, quote.DiscountDeferredFlg, quote.CreditAppliedAmt, quote.GstTreatment, quote.GstRate);
+  const totals = quoteTotals(activeQuote.Lines, activeQuote.DiscountAmt, activeQuote.DiscountDeferredFlg, activeQuote.CreditAppliedAmt, activeQuote.GstTreatment, activeQuote.GstRate);
+  const company = db.companyInfo;
+  const preparedBy = db.users.find((user) => user.UserId === activeQuote.fkUserIDO)?.UserName ?? "";
+  async function downloadPdf() {
+    if (!company?.name) {
+      toast({ title: "Company details unavailable", description: "Refresh the workspace and try again." });
+      return;
+    }
+    setDownloading(true);
+    try {
+      const { downloadQuotePdf } = await import("@/lib/quote-pdf");
+      await downloadQuotePdf({ quote: activeQuote, customer: c, contact: ct, enquiry: e, company, preparedBy });
+      setPdfReady(true);
+      setPdfError(false);
+      toast({ title: "Quotation downloaded", description: "Your A4 PDF is ready." });
+    } catch (error) {
+      toast({
+        title: "Could not create the PDF",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setDownloading(false);
+    }
+  }
   return (
     <Dialog open={!!quote} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[92dvh] max-w-3xl overflow-y-auto bg-muted/60 p-6">
         <DialogHeader>
-          <DialogTitle>PDF preview (mock)</DialogTitle>
-          <DialogDescription>Real PDF generation is out of scope – this is how the document will read.</DialogDescription>
+          <DialogTitle>Quotation preview</DialogTitle>
+          <DialogDescription>Download a print-ready A4 PDF with 15 mm margins.</DialogDescription>
         </DialogHeader>
-        <div className="mx-auto w-full max-w-[640px] rounded-sm bg-white p-8 text-[12.5px] text-slate-800 shadow-xl" data-testid="preview-pdf">
-          <div className="flex items-start justify-between border-b-2 border-indigo-600 pb-4">
-            <div>
-              <div className="text-xl font-extrabold tracking-tight text-indigo-700">PRISM Studios</div>
-              <div className="text-[11px] text-slate-500">Post-production · Sound · VFX · Editing</div>
+        <div className="mx-auto min-h-[840px] w-full max-w-[595px] rounded-sm bg-white px-10 py-11 text-[11px] text-slate-800 shadow-xl sm:px-12" data-testid="preview-pdf">
+          <div className="flex items-start justify-between gap-5 border-b-2 border-indigo-600 pb-5">
+            <div className="min-w-0">
+              <div className="break-words text-xl font-extrabold tracking-tight text-indigo-800">{company?.name || "PRISM"}</div>
+              {company?.division && <div className="mt-1 text-[10px] text-slate-500">{company.division}</div>}
+              {company?.address && <div className="mt-2 max-w-[280px] whitespace-pre-wrap text-[10px] leading-4 text-slate-600">{company.address}</div>}
+              {[company?.mobile && `Mobile ${company.mobile}`, company?.telephone && `Tel ${company.telephone}`, company?.email, company?.website]
+                .filter(Boolean).length > 0 && (
+                <div className="mt-1 space-y-0.5 text-[9px] text-slate-500">
+                  {[company?.mobile && `Mobile ${company.mobile}`, company?.telephone && `Tel ${company.telephone}`, company?.email, company?.website]
+                    .filter(Boolean).map((line) => <div key={line}>{line}</div>)}
+                </div>
+              )}
+              {company?.pan && <div className="num mt-1 text-[9px] text-slate-500">PAN {company.pan}</div>}
+              {company?.gst && <div className="num text-[9px] text-slate-500">GSTIN {company.gst}</div>}
             </div>
-            <div className="text-right">
-              <div className="text-[11px] font-bold uppercase tracking-widest text-slate-500">Quotation</div>
-              <div className="num font-bold">{quote.QuoteNo} · V{quote.VersionNo}</div>
-              <div className="text-[11px]">Date {fmtDate(quote.QuoteDate)}</div>
-              <div className="text-[11px]">Valid till {fmtDate(quote.ValidTill)}</div>
+            <div className="shrink-0 text-right">
+              <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">Quotation</div>
+              <div className="num mt-1 max-w-[210px] break-all font-bold text-slate-900">{quote.QuoteNo} · V{quote.VersionNo}</div>
+              <div className="mt-1 text-[10px]">Date {fmtDate(quote.QuoteDate)}</div>
+              <div className="text-[10px]">Valid till {fmtDate(quote.ValidTill)}</div>
+              <span className="mt-2 inline-flex rounded-full bg-indigo-50 px-2.5 py-1 text-[9px] font-bold uppercase tracking-wide text-indigo-700">{quote.QuoteStatus}</span>
             </div>
           </div>
-          <div className="mt-4 grid grid-cols-2 gap-4">
-            <div>
+          <div className="mt-5 grid grid-cols-2 gap-3">
+            <div className="rounded-md border border-slate-200 bg-slate-50/60 p-3">
               <div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">To</div>
-              <div className="font-bold">{c?.CustName}</div>
-              <div>{ct ? `Attn: ${ct.ContPerson}` : ''}</div>
-              <div className="text-slate-500">{c?.CustAddress}</div>
-              {c?.GstNum && <div className="num text-[11px]">GSTIN {c.GstNum}</div>}
+              <div className="mt-1 font-bold text-slate-900">{c?.CustName || "Client"}</div>
+              {ct?.ContPerson && <div>Attn: {ct.ContPerson}</div>}
+              {c?.CustAddress && <div className="mt-1 whitespace-pre-wrap text-slate-600">{c.CustAddress}</div>}
+              {c?.CustMail && <div className="mt-1 text-slate-600">{c.CustMail}</div>}
+              {c?.Mobile && <div className="text-slate-600">Mobile {c.Mobile}</div>}
+              {c?.PanNum && <div className="num mt-1 text-[10px]">PAN {c.PanNum}</div>}
+              {c?.GstNum && <div className="num text-[10px]">GSTIN {c.GstNum}</div>}
             </div>
-            <div>
+            <div className="rounded-md border border-slate-200 bg-slate-50/60 p-3">
               <div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Reference</div>
-              <div className="num">{e?.EnqNo}</div>
-              <div className="text-slate-600">{e?.Requirement}</div>
+              <div className="num mt-1 font-semibold text-slate-900">{e?.EnqNo || "—"}</div>
+              <div className="mt-1 whitespace-pre-wrap text-slate-600">{e?.Requirement || "Marketing enquiry"}</div>
             </div>
           </div>
-          <table className="mt-5 w-full">
-            <thead className="border-y bg-slate-50 text-[10.5px] uppercase tracking-wide text-slate-500">
-              <tr><th className="py-1.5 text-left">Service</th><th className="text-right">Hrs</th><th className="text-right">Rate</th><th className="text-right">Amount</th><th className="text-right">Discount</th></tr>
+          <table className="mt-6 w-full table-fixed">
+            <thead className="border-y border-slate-300 bg-slate-50 text-[9px] uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="w-[33%] py-2 text-left">Service</th>
+                <th className="w-[12%] text-right">Time</th>
+                <th className="w-[16%] text-right">Rate</th>
+                <th className="w-[16%] text-right">Amount</th>
+                <th className="w-[12%] text-right">Discount</th>
+                <th className="w-[17%] text-right">Net</th>
+              </tr>
             </thead>
             <tbody>
               {quote.Lines.map((l) => (
-                <tr key={l.QuoteDetId} className="border-b">
-                  <td className="py-1.5">{l.AccServiceType}</td>
-                  <td className="num text-right">{l.EstHrs}:{String(l.EstMin).padStart(2, '0')}</td>
-                  <td className="num text-right">{fmtINR(l.Rate)}</td>
-                  <td className="num text-right">{fmtINR(l.Amount)}</td>
-                  <td className="num text-right">{l.LineDiscountAmt ? fmtINR(l.LineDiscountAmt) : '—'}</td>
+                <tr key={l.QuoteDetId} className="border-b border-slate-200 align-top">
+                  <td className="py-2 pr-2 font-medium">{l.AccServiceType}</td>
+                  <td className="num py-2 text-right">{l.EstHrs}:{String(l.EstMin).padStart(2, '0')}</td>
+                  <td className="num py-2 text-right">{fmtINR(l.Rate, true)}</td>
+                  <td className="num py-2 text-right">{fmtINR(l.Amount, true)}</td>
+                  <td className="num py-2 text-right">{l.LineDiscountAmt ? fmtINR(l.LineDiscountAmt, true) : '—'}</td>
+                  <td className="num py-2 text-right font-medium">{fmtINR(Math.max(0, l.Amount - l.LineDiscountAmt), true)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <div className="ml-auto mt-3 w-56 space-y-1">
-            <div className="flex justify-between"><span>Sub-total</span><span className="num">{fmtINR(totals.SubTotal)}</span></div>
-            {totals.LineDiscountAmt > 0 && <div className="flex justify-between"><span>Service discounts</span><span className="num">− {fmtINR(totals.LineDiscountAmt)}</span></div>}
-            {totals.AppliedQuoteDiscountAmt > 0 && <div className="flex justify-between"><span>Quote discount</span><span className="num">− {fmtINR(totals.AppliedQuoteDiscountAmt)}</span></div>}
-            {totals.CreditAppliedAmt > 0 && <div className="flex justify-between"><span>Client credit</span><span className="num">− {fmtINR(totals.CreditAppliedAmt)}</span></div>}
-            <div className="flex justify-between border-t pt-1"><span>Taxable amount</span><span className="num">{fmtINR(totals.TaxableAmount)}</span></div>
-            {(quote.GstTreatment ?? 'INTRA') === 'INTRA' && <><div className="flex justify-between"><span>CGST ({(quote.GstRate ?? 18) / 2}%)</span><span className="num">{fmtINR(totals.CgstAmt)}</span></div>
-            <div className="flex justify-between"><span>SGST ({(quote.GstRate ?? 18) / 2}%)</span><span className="num">{fmtINR(totals.SgstAmt)}</span></div></>}
-            {quote.GstTreatment === 'INTER' && <div className="flex justify-between"><span>IGST ({quote.GstRate ?? 18}%)</span><span className="num">{fmtINR(totals.IgstAmt)}</span></div>}
-            <div className="flex justify-between border-t-2 border-slate-800 pt-1 text-sm font-bold"><span>Total including GST</span><span className="num">{fmtINR(totals.TotalAmt)}</span></div>
+          <div className="ml-auto mt-4 w-full max-w-[270px] space-y-1.5">
+            <div className="flex justify-between"><span className="text-slate-500">Subtotal</span><span className="num">{fmtINR(totals.SubTotal, true)}</span></div>
+            {totals.LineDiscountAmt > 0 && <div className="flex justify-between"><span className="text-slate-500">Service discounts</span><span className="num">− {fmtINR(totals.LineDiscountAmt, true)}</span></div>}
+            {totals.AppliedQuoteDiscountAmt > 0 && <div className="flex justify-between"><span className="text-slate-500">Quote discount</span><span className="num">− {fmtINR(totals.AppliedQuoteDiscountAmt, true)}</span></div>}
+            {totals.CreditAppliedAmt > 0 && <div className="flex justify-between"><span className="text-slate-500">Client credit applied</span><span className="num">− {fmtINR(totals.CreditAppliedAmt, true)}</span></div>}
+            <div className="flex justify-between border-t border-slate-200 pt-1.5"><span className="text-slate-600">Taxable amount</span><span className="num">{fmtINR(totals.TaxableAmount, true)}</span></div>
+            {quote.GstTreatment === 'NONE' && <div className="text-right text-[9px] text-slate-500">GST not charged</div>}
+            {(quote.GstTreatment ?? 'INTRA') === 'INTRA' && <><div className="flex justify-between"><span className="text-slate-500">CGST ({(quote.GstRate ?? 18) / 2}%)</span><span className="num">{fmtINR(totals.CgstAmt, true)}</span></div>
+            <div className="flex justify-between"><span className="text-slate-500">SGST ({(quote.GstRate ?? 18) / 2}%)</span><span className="num">{fmtINR(totals.SgstAmt, true)}</span></div></>}
+            {quote.GstTreatment === 'INTER' && <div className="flex justify-between"><span className="text-slate-500">IGST ({quote.GstRate ?? 18}%)</span><span className="num">{fmtINR(totals.IgstAmt, true)}</span></div>}
+            <div className="flex justify-between border-t-2 border-indigo-700 pt-2 text-sm font-bold text-indigo-950"><span>Total including GST</span><span className="num">{fmtINR(totals.TotalAmt, true)}</span></div>
           </div>
-          {totals.DeferredDiscountAmt > 0 && <p className="ml-auto mt-2 max-w-56 text-right text-[10px] text-amber-700">₹{fmtINR(totals.DeferredDiscountAmt)} reserved for the client’s next project. Not deducted from this quotation.</p>}
-          {quote.ScopeOfWork && <div className="mt-5"><div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Scope of work / notes</div><p className="whitespace-pre-wrap">{quote.ScopeOfWork}</p></div>}
-          {quote.Terms && <div className="mt-3"><div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Terms</div><p className="whitespace-pre-wrap">{quote.Terms}</p></div>}
-          <div className="mt-6 text-[11px] text-slate-500">{db.users.find((user) => user.UserId === quote.fkUserIDO)?.UserName ?? 'PRISM Studios'} · Marketing, PRISM Studios</div>
+          {totals.DeferredDiscountAmt > 0 && <p className="ml-auto mt-2 max-w-[270px] rounded-md bg-amber-50 p-2 text-right text-[9px] leading-4 text-amber-800">{fmtINR(totals.DeferredDiscountAmt, true)} reserved for the client’s next project; not deducted here.</p>}
+          {quote.ScopeOfWork && <div className="mt-6"><div className="text-[9px] font-bold uppercase tracking-widest text-slate-400">Scope of work / notes</div><p className="mt-1 whitespace-pre-wrap leading-5">{quote.ScopeOfWork}</p></div>}
+          {quote.Terms && <div className="mt-4"><div className="text-[9px] font-bold uppercase tracking-widest text-slate-400">Terms & conditions</div><p className="mt-1 whitespace-pre-wrap leading-5">{quote.Terms}</p></div>}
+          <div className="mt-8 border-t border-slate-200 pt-3 text-[9px] text-slate-500">
+            <div>{preparedBy ? `Prepared by ${preparedBy}` : ""}</div>
+            <div className="mt-1">{company?.name || "PRISM"} · Generated from PRISM Pre-Booking</div>
+          </div>
         </div>
         <DialogFooter>
-          <Button variant="outline" className="gap-1.5" onClick={() => toast({ title: 'PDF generation is simulated', description: 'Connect the document service to export real PDFs.' })} data-testid="button-download-pdf"><Download className="h-4 w-4" /> Download</Button>
-          <Button variant="outline" className="gap-1.5" onClick={() => window.print()}><Printer className="h-4 w-4" /> Print</Button>
+          <Button variant="outline" className="gap-1.5" onClick={downloadPdf} disabled={downloading || (!pdfReady && !pdfError)} data-testid="button-download-pdf">
+            <Download className="h-4 w-4" /> {downloading || !pdfReady ? "Preparing PDF…" : pdfError ? "Retry PDF preparation" : "Download PDF"}
+          </Button>
           <Button onClick={onClose}>Close</Button>
         </DialogFooter>
       </DialogContent>

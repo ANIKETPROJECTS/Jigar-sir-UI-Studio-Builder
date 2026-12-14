@@ -113,14 +113,37 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
   await assertPrbSchema(pool);
   let companyGst: string | null = null;
   let gstConfigurationError: string | null = null;
+  const companyInfo: PrismBootstrap["companyInfo"] = {
+    name: "",
+    address: "",
+    division: "",
+    mobile: "",
+    telephone: "",
+    email: "",
+    website: "",
+    pan: "",
+    gst: "",
+  };
   try {
     const companyRows = await pool.request().input("companyId", sql.BigInt, user.CompanyId).query<SqlRow>(
-      "SELECT [CompGstNo] FROM [dbo].[mCompany] WHERE [pkCompId]=@companyId",
+      `SELECT [CompName], [CompAdd], [CompDivision], [CompMobileNo], [CompTeleOff],
+              [CompEMail], [CompWebSite], [CompPANNo], [CompGstNo]
+       FROM [dbo].[mCompany] WHERE [pkCompId]=@companyId`,
     );
     if (companyRows.recordset.length !== 1) {
       gstConfigurationError = "The selected company's GST details could not be found.";
     } else {
-      companyGst = stringValue(companyRows.recordset[0], "CompGstNo");
+      const company = companyRows.recordset[0]!;
+      companyGst = stringValue(company, "CompGstNo");
+      companyInfo.name = stringValue(company, "CompName");
+      companyInfo.address = stringValue(company, "CompAdd");
+      companyInfo.division = stringValue(company, "CompDivision");
+      companyInfo.mobile = stringValue(company, "CompMobileNo");
+      companyInfo.telephone = stringValue(company, "CompTeleOff");
+      companyInfo.email = stringValue(company, "CompEMail");
+      companyInfo.website = stringValue(company, "CompWebSite");
+      companyInfo.pan = stringValue(company, "CompPANNo");
+      companyInfo.gst = companyGst;
     }
   } catch {
     gstConfigurationError = "Company GST details could not be read. Check database access to dbo.mCompany.";
@@ -866,6 +889,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
     clientCredits,
     companyGst,
     gstConfigurationError,
+    companyInfo,
     enquiries,
     interactions,
     quotes,

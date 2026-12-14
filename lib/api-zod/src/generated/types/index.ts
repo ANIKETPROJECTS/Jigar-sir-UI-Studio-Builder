@@ -30,6 +30,7 @@ export * from './clientCommandAction';
 export * from './clientCreditBalance';
 export * from './clientInput';
 export * from './clientInputActive';
+export * from './companyInfo';
 export * from './contact';
 export * from './contactActive';
 export * from './contactDefaultFlg';

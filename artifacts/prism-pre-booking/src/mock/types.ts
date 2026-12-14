@@ -264,6 +264,17 @@ export interface ArchiveItem {
 export interface Db {
   companyGst?: string | null;
   gstConfigurationError?: string | null;
+  companyInfo?: {
+    name: string;
+    address: string;
+    division: string;
+    mobile: string;
+    telephone: string;
+    email: string;
+    website: string;
+    pan: string;
+    gst: string;
+  };
   menus: string[];
   actionPermissions: string[];
   archiveItems: ArchiveItem[];

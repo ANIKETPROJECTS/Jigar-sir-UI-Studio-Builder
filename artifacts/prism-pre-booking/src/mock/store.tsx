@@ -75,6 +75,7 @@ function emptySnapshot(): PrismBootstrap {
     lookups: { ContType: [], ProjType: [], RoleCode: [], AccServiceType: [] },
     seq: { enq: 0, quote: 0 },
     employeeAssignmentsReady: false,
+    companyInfo: undefined,
   };
 }
 

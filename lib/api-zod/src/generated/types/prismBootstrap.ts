@@ -7,6 +7,7 @@
  */
 import type { ArchiveRecord } from './archiveRecord';
 import type { ClientCreditBalance } from './clientCreditBalance';
+import type { CompanyInfo } from './companyInfo';
 import type { Contact } from './contact';
 import type { Customer } from './customer';
 import type { Enquiry } from './enquiry';
@@ -31,6 +32,7 @@ export interface PrismBootstrap {
   companyGst?: string | null;
   /** @nullable */
   gstConfigurationError?: string | null;
+  companyInfo?: CompanyInfo;
   enquiries: Enquiry[];
   interactions: EnquiryInteraction[];
   quotes: Quote[];
