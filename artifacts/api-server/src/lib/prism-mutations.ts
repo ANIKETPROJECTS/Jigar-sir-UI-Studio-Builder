@@ -1991,6 +1991,12 @@ async function saveQuote(
   companyId: number,
 ): Promise<number> {
   const money = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
+  const internalRemarksSchema = await transaction.request().query<{ installed: number }>(`
+    SELECT CASE WHEN COL_LENGTH(N'mkt.PRB_QuoteMain', N'InternalRemarks') IS NULL THEN 0 ELSE 1 END AS installed
+  `);
+  if (internalRemarksSchema.recordset[0]?.installed !== 1) {
+    throw new ApiError(409, "Internal quotation remarks are not enabled yet. Ask your PRISM database administrator to run migration 014_prb_quote_internal_remarks.sql.");
+  }
   const carryForwardSchema = await transaction.request().query<{ deferredInstalled: number; creditInstalled: number }>(`
     SELECT
       CASE WHEN COL_LENGTH(N'mkt.PRB_QuoteMain', N'DiscountDeferredFlg') IS NULL THEN 0 ELSE 1 END AS deferredInstalled,
@@ -2121,7 +2127,7 @@ async function saveQuote(
           .query<SqlRow>(`
             SELECT [pkQuoteId] AS [QuoteId], [fkEnquiryId], [QuoteNo], [VersionNo],
                    [QuoteDate], [ValidTill], [QuoteStatus], [ApprovalStatus],
-                   [ScopeOfWork], [Terms], [DiscountAmt], [DiscountAdjustFlg],
+                    [ScopeOfWork], [InternalRemarks], [Terms], [DiscountAmt], [DiscountAdjustFlg],
                    [DiscountDeferredFlg], [CreditAppliedAmt],
                    [SubTotal], [TotalAmt]
             FROM [mkt].[PRB_QuoteMain] WITH (UPDLOCK, HOLDLOCK)
@@ -2141,7 +2147,7 @@ async function saveQuote(
       .query<SqlRow>(`
         SELECT TOP (1) [pkQuoteId] AS [QuoteId], [fkEnquiryId], [QuoteNo], [VersionNo],
                [QuoteDate], [ValidTill], [QuoteStatus], [ApprovalStatus],
-               [ScopeOfWork], [Terms], [DiscountAmt], [DiscountAdjustFlg],
+                [ScopeOfWork], [InternalRemarks], [Terms], [DiscountAmt], [DiscountAdjustFlg],
                [DiscountDeferredFlg], [CreditAppliedAmt],
                [SubTotal], [TotalAmt]
         FROM [mkt].[PRB_QuoteMain] WITH (UPDLOCK, HOLDLOCK)
@@ -2193,6 +2199,7 @@ async function saveQuote(
       new Date(String(existing["QuoteDate"])).toISOString().slice(0, 10) ===
         input.QuoteDate.toISOString().slice(0, 10) &&
       String(existing["ScopeOfWork"]) === input.ScopeOfWork &&
+       String(existing["InternalRemarks"]) === input.InternalRemarks &&
       String(existing["Terms"]) === input.Terms &&
       Number(existing["DiscountAmt"]) === input.DiscountAmt &&
       String(existing["DiscountAdjustFlg"]) === input.DiscountAdjustFlg &&
@@ -2285,6 +2292,7 @@ async function saveQuote(
     .input("QuoteStatus", sql.NVarChar(24), input.QuoteStatus)
     .input("ApprovalStatus", sql.NVarChar(24), input.ApprovalStatus)
     .input("ScopeOfWork", sql.NVarChar(sql.MAX), input.ScopeOfWork)
+    .input("InternalRemarks", sql.NVarChar(sql.MAX), input.InternalRemarks)
     .input("Terms", sql.NVarChar(sql.MAX), input.Terms)
     .input("DiscountAmt", sql.Decimal(18, 2), input.DiscountAmt)
     .input("DiscountAdjustFlg", sql.VarChar(2), input.DiscountAdjustFlg)
@@ -2299,12 +2307,12 @@ async function saveQuote(
     .query(`
       INSERT INTO [mkt].[PRB_QuoteMain]
         ([pkQuoteId], [fkEnquiryId], [QuoteNo], [VersionNo], [QuoteDate], [ValidTill],
-         [QuoteStatus], [ApprovalStatus], [ScopeOfWork], [Terms], [DiscountAmt],
+         [QuoteStatus], [ApprovalStatus], [ScopeOfWork], [InternalRemarks], [Terms], [DiscountAmt],
          [DiscountAdjustFlg], [DiscountDeferredFlg], [CreditAppliedAmt], [SubTotal], [TotalAmt], [GstTreatment], [GstRate], [fkUserIDO], [fkUserID],
          [CreateDate], [ModifiedDate])
       VALUES
         (@QuoteId, @EnquiryId, @QuoteNo, @VersionNo, @QuoteDate, @ValidTill,
-         @QuoteStatus, @ApprovalStatus, @ScopeOfWork, @Terms, @DiscountAmt,
+         @QuoteStatus, @ApprovalStatus, @ScopeOfWork, @InternalRemarks, @Terms, @DiscountAmt,
          @DiscountAdjustFlg, @DiscountDeferredFlg, @CreditAppliedAmt, @SubTotal, @TotalAmt, @GstTreatment, @GstRate, @UserId, @UserId, @Now, @Now)
     `);
   for (const [index, line] of input.Lines.entries()) {
@@ -2374,6 +2382,7 @@ async function saveQuote(
       QuoteStatus: input.QuoteStatus,
       ApprovalStatus: input.ApprovalStatus,
       ScopeOfWork: input.ScopeOfWork,
+      InternalRemarks: input.InternalRemarks,
       Terms: input.Terms,
       DiscountAmt: input.DiscountAmt,
       DiscountAdjustFlg: input.DiscountAdjustFlg,

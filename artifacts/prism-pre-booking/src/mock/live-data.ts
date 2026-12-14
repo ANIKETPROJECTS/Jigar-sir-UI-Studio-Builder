@@ -469,6 +469,7 @@ export const service: DataService = {
         QuoteStatus: quote.QuoteStatus,
         ApprovalStatus: quote.ApprovalStatus,
         ScopeOfWork: quote.ScopeOfWork,
+        InternalRemarks: quote.InternalRemarks,
         Terms: quote.Terms,
         DiscountAmt: quote.DiscountAmt,
         DiscountAdjustFlg: quote.DiscountAdjustFlg,

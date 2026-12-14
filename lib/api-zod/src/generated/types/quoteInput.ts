@@ -22,6 +22,7 @@ export interface QuoteInput {
   QuoteStatus: QuoteInputQuoteStatus;
   ApprovalStatus: QuoteInputApprovalStatus;
   ScopeOfWork: string;
+  InternalRemarks: string;
   Terms: string;
   DiscountAmt: number;
   DiscountAdjustFlg: QuoteInputDiscountAdjustFlg;

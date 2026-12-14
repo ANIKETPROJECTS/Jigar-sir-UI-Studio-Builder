@@ -132,6 +132,7 @@ BEGIN TRY
       [QuoteStatus] nvarchar(24) NOT NULL,
       [ApprovalStatus] nvarchar(24) NOT NULL,
       [ScopeOfWork] nvarchar(max) NOT NULL,
+      [InternalRemarks] nvarchar(max) NOT NULL CONSTRAINT [DF_PRB_QuoteMain_InternalRemarks] DEFAULT (N''),
       [Terms] nvarchar(max) NOT NULL,
       [DiscountAmt] decimal(18,2) NOT NULL CONSTRAINT [DF_PRB_QuoteMain_DiscountAmt] DEFAULT (0),
       [DiscountAdjustFlg] varchar(2) NOT NULL CONSTRAINT [DF_PRB_QuoteMain_DiscountAdjustFlg] DEFAULT ('N'),

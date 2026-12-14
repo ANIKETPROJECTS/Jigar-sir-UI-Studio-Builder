@@ -530,7 +530,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/Audit"
         - type: object
-          required: [QuoteId, fkEnquiryId, QuoteNo, VersionNo, QuoteDate, ValidTill, QuoteStatus, ApprovalStatus, ScopeOfWork, Terms, DiscountAmt, DiscountAdjustFlg, DiscountDeferredFlg, CreditAppliedAmt, SubTotal, TotalAmt, Lines]
+          required: [QuoteId, fkEnquiryId, QuoteNo, VersionNo, QuoteDate, ValidTill, QuoteStatus, ApprovalStatus, ScopeOfWork, InternalRemarks, Terms, DiscountAmt, DiscountAdjustFlg, DiscountDeferredFlg, CreditAppliedAmt, SubTotal, TotalAmt, Lines]
           properties:
             QuoteId: { type: integer }
             fkEnquiryId: { type: integer }
@@ -541,6 +541,7 @@ components:
             QuoteStatus: { type: string, enum: [Draft, Sent, Revised, Accepted, Rejected, Expired] }
             ApprovalStatus: { type: string, enum: [Not Required, Pending, Approved, Rejected] }
             ScopeOfWork: { type: string }
+            InternalRemarks: { type: string }
             Terms: { type: string }
             DiscountAmt: { type: number }
             DiscountAdjustFlg: { type: string, enum: [Y, N] }
@@ -808,7 +809,7 @@ components:
         Attachments: { type: array, items: { $ref: "#/components/schemas/AttachmentFile" } }
     QuoteInput:
       type: object
-      required: [QuoteId, fkEnquiryId, QuoteNo, VersionNo, QuoteDate, ValidTill, QuoteStatus, ApprovalStatus, ScopeOfWork, Terms, DiscountAmt, DiscountAdjustFlg, DiscountDeferredFlg, CreditAppliedAmt, SubTotal, TotalAmt, Lines]
+      required: [QuoteId, fkEnquiryId, QuoteNo, VersionNo, QuoteDate, ValidTill, QuoteStatus, ApprovalStatus, ScopeOfWork, InternalRemarks, Terms, DiscountAmt, DiscountAdjustFlg, DiscountDeferredFlg, CreditAppliedAmt, SubTotal, TotalAmt, Lines]
       properties:
         QuoteId: { type: integer }
         fkEnquiryId: { type: integer }
@@ -819,6 +820,7 @@ components:
         QuoteStatus: { type: string, enum: [Draft, Sent, Revised, Accepted, Rejected, Expired] }
         ApprovalStatus: { type: string, enum: [Not Required, Pending, Approved, Rejected] }
         ScopeOfWork: { type: string }
+        InternalRemarks: { type: string }
         Terms: { type: string }
         DiscountAmt: { type: number }
         DiscountAdjustFlg: { type: string, enum: [Y, N] }

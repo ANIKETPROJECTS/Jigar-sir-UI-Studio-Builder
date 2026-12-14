@@ -238,6 +238,7 @@ export interface Quote extends Audit {
   QuoteStatus: QuoteStatus;
   ApprovalStatus: ApprovalStatus;
   ScopeOfWork: string;
+  InternalRemarks: string;
   Terms: string;
   DiscountAmt: number;
   DiscountAdjustFlg: YN;

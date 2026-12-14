@@ -32,3 +32,9 @@ New quotations should leave the editable Terms field blank by default. Add defau
 **Why:** The user asked to remove the current standard advance-payment terms and defer any default terms until requested.
 
 **How to apply:** Keep the Terms field and user-entered content available; only the initial value for a new quote stays empty.
+
+Quotation Internal Remarks are private to the PRISM staff quotation area; Scope of Work is client-facing. Never include Internal Remarks in customer quotation previews, PDFs, or quote communications.
+
+**Why:** The user requested a staff-only quotation remarks field separate from the Scope of Work shared with the client.
+
+**How to apply:** Persist the two fields separately and expose Internal Remarks only in staff-facing quotation views.

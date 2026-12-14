@@ -23,6 +23,7 @@ export type Quote = Audit & {
   QuoteStatus: QuoteQuoteStatus;
   ApprovalStatus: QuoteApprovalStatus;
   ScopeOfWork: string;
+  InternalRemarks: string;
   Terms: string;
   DiscountAmt: number;
   DiscountAdjustFlg: QuoteDiscountAdjustFlg;

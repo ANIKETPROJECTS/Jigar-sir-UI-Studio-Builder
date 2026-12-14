@@ -30,7 +30,7 @@ function buildDraft(mode: QuoteMode, e: Enquiry, quotes: Quote[]): { q: Quote; p
     };
   }
   return {
-    q: { QuoteId: 0, fkEnquiryId: e.EnquiryId, QuoteNo: service.nextQuoteNo(e.EnqNo), VersionNo: 1, QuoteDate: now, ValidTill: addDays(15), QuoteStatus: 'Draft', ApprovalStatus: 'Not Required', ScopeOfWork: '', Terms: '', DiscountAmt: 0, DiscountAdjustFlg: 'N', DiscountDeferredFlg: 'N', CreditAppliedAmt: 0, SubTotal: 0, TotalAmt: 0, Lines: [newLine()], fkUserIDO: 1, fkUserID: 1, CreateDate: '', ModifiedDate: '' },
+    q: { QuoteId: 0, fkEnquiryId: e.EnquiryId, QuoteNo: service.nextQuoteNo(e.EnqNo), VersionNo: 1, QuoteDate: now, ValidTill: addDays(15), QuoteStatus: 'Draft', ApprovalStatus: 'Not Required', ScopeOfWork: '', InternalRemarks: '', Terms: '', DiscountAmt: 0, DiscountAdjustFlg: 'N', DiscountDeferredFlg: 'N', CreditAppliedAmt: 0, SubTotal: 0, TotalAmt: 0, Lines: [newLine()], fkUserIDO: 1, fkUserID: 1, CreateDate: '', ModifiedDate: '' },
     prev: null,
   };
 }
@@ -264,7 +264,8 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
 
           <div className="grid gap-5 md:grid-cols-[1.4fr_1fr]">
             <div className="space-y-3">
-              <label className="block text-xs"><span className="mb-1 block font-semibold text-muted-foreground">Scope of Work / Notes</span><textarea rows={5} className={inputCls} value={q.ScopeOfWork} onChange={(ev) => setQ({ ...q, ScopeOfWork: ev.target.value })} data-testid="input-scope" /></label>
+              <label className="block text-xs"><span className="mb-1 block font-semibold text-muted-foreground">Scope of Work <span className="font-normal">· shared with client</span></span><textarea rows={5} className={inputCls} value={q.ScopeOfWork} onChange={(ev) => setQ({ ...q, ScopeOfWork: ev.target.value })} data-testid="input-scope" /></label>
+              <label className="block text-xs"><span className="mb-1 block font-semibold text-muted-foreground">Internal Remarks <span className="font-normal">· staff only</span></span><textarea rows={4} className={inputCls} value={q.InternalRemarks} onChange={(ev) => setQ({ ...q, InternalRemarks: ev.target.value })} data-testid="input-internal-remarks" placeholder="Visible only inside the PRISM quotation section." /></label>
               <label className="block text-xs"><span className="mb-1 block font-semibold text-muted-foreground">Terms</span><textarea rows={3} className={inputCls} value={q.Terms} onChange={(ev) => setQ({ ...q, Terms: ev.target.value })} data-testid="input-terms" /></label>
             </div>
             <div className="space-y-3">

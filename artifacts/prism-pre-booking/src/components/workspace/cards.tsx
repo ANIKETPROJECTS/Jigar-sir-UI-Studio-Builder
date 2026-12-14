@@ -56,6 +56,12 @@ export function QuoteCard({ quote }: { quote: Quote }) {
             <span className="num">{fmtINR(l.Amount)}</span>
           </div>
         ))}
+        {quote.InternalRemarks.trim() && (
+          <div className="mt-2 rounded-lg border border-dashed border-amber-300/70 bg-amber-50/60 px-2.5 py-2 text-[11.5px] text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/20 dark:text-amber-100" data-testid={`text-quote-internal-remarks-${quote.QuoteId}`}>
+            <div className="mb-0.5 text-[9px] font-bold uppercase tracking-wide opacity-70">Internal remarks · staff only</div>
+            <p className="whitespace-pre-wrap">{quote.InternalRemarks}</p>
+          </div>
+        )}
         <div className="mt-1.5 flex justify-between border-t pt-1.5 text-muted-foreground">
           <span>Discount applied</span>
           <span className="num">− {fmtINR(totals.TotalDiscountAmt)}</span>

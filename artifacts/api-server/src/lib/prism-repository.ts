@@ -611,6 +611,12 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
     const quoteGstSelect = quoteGstSchema.recordset[0]?.installed === 1
       ? "[GstTreatment], [GstRate]"
       : "CAST('INTRA' AS varchar(16)) AS [GstTreatment], CAST(18 AS decimal(5,2)) AS [GstRate]";
+    const quoteInternalRemarksSchema = await pool.request().query<{ installed: number }>(`
+      SELECT CASE WHEN COL_LENGTH(N'mkt.PRB_QuoteMain', N'InternalRemarks') IS NULL THEN 0 ELSE 1 END AS installed
+    `);
+    const quoteInternalRemarksSelect = quoteInternalRemarksSchema.recordset[0]?.installed === 1
+      ? "[InternalRemarks]"
+      : "CAST(N'' AS nvarchar(max)) AS [InternalRemarks]";
     const quoteFinanceSelect = [
       quoteCarryForwardSchema.recordset[0]?.deferredInstalled === 1
         ? "[DiscountDeferredFlg]"
@@ -657,7 +663,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
       pool.request().query<SqlRow>(`
         SELECT [pkQuoteId] AS [QuoteId], [fkEnquiryId], [QuoteNo], [VersionNo],
                [QuoteDate], [ValidTill], [QuoteStatus], [ApprovalStatus],
-               [ScopeOfWork], [Terms], [DiscountAmt], [DiscountAdjustFlg],
+                [ScopeOfWork], ${quoteInternalRemarksSelect}, [Terms], [DiscountAmt], [DiscountAdjustFlg],
                ${quoteFinanceSelect},
                ${quoteGstSelect},
                [SubTotal], [TotalAmt], [fkUserIDO], [fkUserID],
@@ -808,6 +814,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
         QuoteStatus: stringValue(row, "QuoteStatus") as Quote["QuoteStatus"],
         ApprovalStatus: stringValue(row, "ApprovalStatus") as Quote["ApprovalStatus"],
         ScopeOfWork: stringValue(row, "ScopeOfWork"),
+        InternalRemarks: stringValue(row, "InternalRemarks"),
         Terms: stringValue(row, "Terms"),
         DiscountAmt: numberValue(row, "DiscountAmt"),
         DiscountAdjustFlg: ynValue(row, "DiscountAdjustFlg"),
