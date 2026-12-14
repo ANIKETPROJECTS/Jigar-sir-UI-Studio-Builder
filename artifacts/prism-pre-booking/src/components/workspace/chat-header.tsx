@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
-import { AlarmClock, ArrowRight, Ban, Check, CircleCheckBig, PauseCircle, PanelLeft, PanelRight, Trophy } from 'lucide-react';
+import { AlarmClock, ArrowRight, Check, CircleCheckBig, PanelLeft, PanelRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Chip, inputCls } from '@/components/common';
@@ -12,6 +12,7 @@ import { effectiveStatus, moveStage, runDbAction, sys, useWs } from './helpers';
 import { ArchiveRecordButton } from '@/components/archive-record-button';
 
 const FLOW: Stage[] = ['New', 'Contacted', 'Quote Sent', 'Negotiation'];
+const OUTCOMES: Stage[] = ['Won', 'On Hold', 'Lost'];
 
 export function ChatHeader({ onToggleLeft, onToggleRight }: { onToggleLeft?: () => void; onToggleRight?: () => void }) {
   const db = useDb();
@@ -24,6 +25,20 @@ export function ChatHeader({ onToggleLeft, onToggleRight }: { onToggleLeft?: () 
   const canEditEnquiry = canPerformAction('enquiries', 'edit');
   const canCreateProject = canPerformAction('projects', 'create');
   const curIdx = FLOW.indexOf(e.Stage);
+  const priorActiveStage = e.PrevStage && FLOW.includes(e.PrevStage) ? e.PrevStage : 'New';
+  const progressIdx = closed ? FLOW.indexOf(priorActiveStage) : curIdx;
+  const selectStage = (stage: Stage) => {
+    if (stage === 'Won') {
+      if (e.Stage !== 'Won' && canCreateProject) ws.openOutcome('won');
+      return;
+    }
+    if (stage === 'Lost' || stage === 'On Hold') {
+      if (e.Stage !== stage && e.Stage !== 'Won') ws.openOutcome(stage === 'Lost' ? 'lost' : 'hold');
+      return;
+    }
+    if (e.Stage === 'Won' || e.Stage === stage) return;
+    moveStage(e, stage, closed ? { LostReason: '', LostNotes: '', HoldResumeDate: null, HoldNote: '' } : undefined);
+  };
 
   return (
     <div className="border-b bg-card">
@@ -52,17 +67,6 @@ export function ChatHeader({ onToggleLeft, onToggleRight }: { onToggleLeft?: () 
           <p className="mt-0.5 line-clamp-1 text-[13px] text-muted-foreground">{e.Requirement}</p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          {canEditEnquiry && <div className="hidden gap-1.5 md:flex">
-            {canCreateProject && <Button size="sm" variant="outline" className="h-8 gap-1 border-teal-300 text-teal-700 hover:bg-teal-50 dark:border-teal-800 dark:text-teal-300 dark:hover:bg-teal-950" onClick={() => ws.openOutcome('won')} disabled={e.Stage === 'Won'} data-testid="button-mark-won">
-              <Trophy className="h-3.5 w-3.5" /> Mark Won
-            </Button>}
-            <Button size="sm" variant="outline" className="h-8 gap-1 text-destructive hover:bg-destructive/5" onClick={() => ws.openOutcome('lost')} disabled={e.Stage === 'Lost' || e.Stage === 'Won'} data-testid="button-mark-lost">
-              <Ban className="h-3.5 w-3.5" /> Mark Lost
-            </Button>
-            <Button size="sm" variant="outline" className="h-8 gap-1" onClick={() => ws.openOutcome('hold')} disabled={e.Stage === 'On Hold' || e.Stage === 'Won'} data-testid="button-on-hold">
-              <PauseCircle className="h-3.5 w-3.5" /> On Hold
-            </Button>
-          </div>}
           {onToggleRight && (
             <button onClick={onToggleRight} className="hidden h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted lg:flex" data-testid="button-toggle-right" title="Toggle details">
               <PanelRight className="h-4 w-4" />
@@ -72,16 +76,16 @@ export function ChatHeader({ onToggleLeft, onToggleRight }: { onToggleLeft?: () 
         </div>
       </div>
 
-      {/* Stage stepper */}
+      {/* Lead progress and final outcomes */}
       <div className="flex items-center gap-1 overflow-x-auto px-4 pb-3">
         {FLOW.map((s, i) => {
-          const done = !closed && i < curIdx;
+          const done = e.Stage === 'Won' || (closed ? i <= progressIdx : i < curIdx);
           const cur = s === e.Stage;
           return (
             <div key={s} className="flex shrink-0 items-center gap-1">
               <button
-                onClick={() => canEditEnquiry && e.Stage !== s && e.Stage !== 'Won' && moveStage(e, s)}
-                disabled={!canEditEnquiry || e.Stage === 'Won'}
+                onClick={() => selectStage(s)}
+                disabled={!canEditEnquiry || e.Stage === 'Won' || cur}
                 data-testid={`step-${i}`}
                 className={cn(
                   'flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold transition-all disabled:cursor-default',
@@ -91,13 +95,35 @@ export function ChatHeader({ onToggleLeft, onToggleRight }: { onToggleLeft?: () 
                 <span className={cn('flex h-4 w-4 items-center justify-center rounded-full text-[9px]', cur ? 'bg-primary-foreground/25' : done ? 'bg-primary text-primary-foreground' : 'bg-muted')}>{done ? <Check className="h-2.5 w-2.5" /> : i + 1}</span>
                 {s}
               </button>
-              <span className={cn('h-px w-3', done ? 'bg-primary/50' : 'bg-border')} />
+              {i < FLOW.length - 1 && <span className={cn('h-px w-3', done ? 'bg-primary/50' : 'bg-border')} />}
             </div>
           );
         })}
-        {canEditEnquiry && canCreateProject && <div className="ml-2 flex gap-1 md:hidden">
-          <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => ws.openOutcome('won')} disabled={e.Stage === 'Won'}>Mark Won</Button>
-        </div>}
+        <span className="mx-1 h-5 w-px shrink-0 bg-border" aria-hidden="true" />
+        <span className="shrink-0 px-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Outcome</span>
+        {OUTCOMES.map((s, i) => {
+          const cur = s === e.Stage;
+          const wonUnavailable = s === 'Won' && !canCreateProject;
+          return <div key={s} className="flex shrink-0 items-center gap-1">
+            <button
+              onClick={() => selectStage(s)}
+              disabled={!canEditEnquiry || wonUnavailable || e.Stage === 'Won' || cur}
+              data-testid={`step-outcome-${s.toLowerCase().replaceAll(' ', '-')}`}
+              className={cn(
+                'rounded-full border px-2.5 py-1 text-[11.5px] font-semibold transition-colors disabled:cursor-default',
+                cur && s === 'Won' && 'border-teal-600 bg-teal-600 text-white',
+                cur && s === 'On Hold' && 'border-amber-500 bg-amber-500 text-white',
+                cur && s === 'Lost' && 'border-destructive bg-destructive text-destructive-foreground',
+                !cur && s === 'Won' && 'border-teal-200 text-teal-700 hover:bg-teal-50 dark:border-teal-900 dark:text-teal-300',
+                !cur && s === 'On Hold' && 'border-amber-200 text-amber-700 hover:bg-amber-50 dark:border-amber-900 dark:text-amber-300',
+                !cur && s === 'Lost' && 'border-red-200 text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300',
+              )}
+            >
+              {s}
+            </button>
+            {i < OUTCOMES.length - 1 && <span className="h-px w-2 bg-border" />}
+          </div>;
+        })}
       </div>
       <PinnedStrip />
     </div>

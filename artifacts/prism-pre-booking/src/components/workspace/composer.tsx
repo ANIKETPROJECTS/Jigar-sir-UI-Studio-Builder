@@ -20,12 +20,12 @@ const SLASH = [
   { cmd: '/note', label: 'Internal note', panel: 'note' as const },
   { cmd: '/file', label: 'Attach files', panel: 'attach' as const },
   { cmd: '/followup', label: 'Set follow-up', panel: 'followup' as const },
-  { cmd: '/template', label: 'Message from template', panel: 'message' as const },
+  { cmd: '/template', label: 'Log message using template', panel: 'message' as const },
 ];
 const TOOLBAR: { k: Exclude<Panel, null> | 'quote'; label: string; icon: typeof StickyNote }[] = [
   { k: 'note', label: 'Note', icon: StickyNote },
   { k: 'call', label: 'Log Call', icon: Phone },
-  { k: 'message', label: 'Message', icon: MessageSquareQuote },
+  { k: 'message', label: 'Log message', icon: MessageSquareQuote },
   { k: 'quote', label: 'New Quote', icon: FileText },
   { k: 'negotiation', label: 'Negotiation', icon: Handshake },
   { k: 'attach', label: 'Attach', icon: Paperclip },
@@ -220,17 +220,61 @@ export function Composer() {
 // ------------------------------------------------------------------ panels
 function NotePanel({ onClose }: { onClose: () => void }) {
   const { enquiry: e } = useWs();
-  const [t, setT] = useState('');
+  const [t, setT] = useState('• ');
+  const noteRef = useRef<HTMLTextAreaElement>(null);
+  const noteBody = t.split('\n').filter((line) => line.trim() !== '•').join('\n').trim();
+  useEffect(() => {
+    const input = noteRef.current;
+    if (!input) return;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }, []);
   const save = async () => {
-    if (!t.trim()) return;
-    const saved = await runDbAction(() => service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'note', Direction: null, Channel: null, InteractionType: null, Body: t.trim(), Subject: '', DeliveryStatus: null, fkQuoteId: null }), 'Note could not be saved');
+    if (!noteBody) return;
+    const saved = await runDbAction(() => service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'note', Direction: null, Channel: null, InteractionType: null, Body: noteBody, Subject: '', DeliveryStatus: null, fkQuoteId: null }), 'Note could not be saved');
     if (!saved) return;
     toast({ title: 'Internal note added' });
     onClose();
   };
   return (
-    <PanelShell title="Internal note – not sent to client" onClose={onClose} footer={<><Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" onClick={save} disabled={!t.trim()} data-testid="button-save-note">Add note</Button></>}>
-      <textarea autoFocus rows={3} className={cn(inputCls, 'border-amber-200 bg-amber-50/60 dark:border-amber-900 dark:bg-amber-950/30')} placeholder="Visible to the studio team only" value={t} onChange={(ev) => setT(ev.target.value)} onKeyDown={(ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) save(); }} data-testid="input-note" />
+    <PanelShell title="Internal note · visible to your team only" onClose={onClose} footer={<><Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" onClick={save} disabled={!noteBody} data-testid="button-save-note">Add note</Button></>}>
+      <div className="space-y-1.5">
+        <p className="text-[11px] text-muted-foreground">Enter continues the bullet list · Shift+Enter adds a plain line · Ctrl/⌘+Enter saves</p>
+        <textarea ref={noteRef} autoFocus rows={4} className={cn(inputCls, 'border-amber-200 bg-amber-50/60 dark:border-amber-900 dark:bg-amber-950/30')} placeholder="Visible to the studio team only" value={t} onChange={(ev) => setT(ev.target.value)} onKeyDown={(ev) => {
+          if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) {
+            ev.preventDefault();
+            void save();
+            return;
+          }
+          if (ev.key !== 'Enter' || ev.shiftKey) return;
+          const input = ev.currentTarget;
+          const cursor = input.selectionStart;
+          const lineStart = t.lastIndexOf('\n', cursor - 1) + 1;
+          const lineEndIndex = t.indexOf('\n', cursor);
+          const lineEnd = lineEndIndex === -1 ? t.length : lineEndIndex;
+          const line = t.slice(lineStart, lineEnd);
+          const bullet = line.match(/^(\s*•\s*)/);
+          if (!bullet) return;
+          ev.preventDefault();
+          const content = line.slice(bullet[0].length);
+          if (!content.trim()) {
+            const next = t.slice(0, lineStart) + t.slice(lineStart + bullet[0].length);
+            setT(next);
+            requestAnimationFrame(() => {
+              input.setSelectionRange(lineStart, lineStart);
+              input.focus();
+            });
+            return;
+          }
+          const next = t.slice(0, cursor) + '\n• ' + t.slice(cursor);
+          setT(next);
+          requestAnimationFrame(() => {
+            const nextCursor = cursor + 3;
+            input.setSelectionRange(nextCursor, nextCursor);
+            input.focus();
+          });
+        }} data-testid="input-note" />
+      </div>
     </PanelShell>
   );
 }
@@ -272,43 +316,67 @@ function renderChips(body: string) {
 
 function MessagePanel({ onClose }: { onClose: () => void }) {
   const { enquiry: e } = useWs();
-  const latest = service.getQuotes(e.EnquiryId).sort((a, b) => b.VersionNo - a.VersionNo)[0];
+  const latest = service.getQuotes(e.EnquiryId).sort((a, b) => b.QuoteId - a.QuoteId)[0];
   const [tpl, setTpl] = useState(TEMPLATES[1].name);
   const t = TEMPLATES.find((x) => x.name === tpl)!;
   const ctx = templateCtx(e, latest);
+  const [dir, setDir] = useState<Direction>(M2C);
   const [body, setBody] = useState(fillTemplate(t.body, ctx));
   const [subject, setSubject] = useState(fillTemplate(t.subject, ctx));
   const [ch, setCh] = useState<Channel>('WhatsApp');
   useEffect(() => {
-    setBody(fillTemplate(t.body, ctx));
-    setSubject(fillTemplate(t.subject, ctx));
+    if (dir === M2C) {
+      setBody(fillTemplate(t.body, ctx));
+      setSubject(fillTemplate(t.subject, ctx));
+    }
   }, [tpl]); // eslint-disable-line react-hooks/exhaustive-deps
-  const send = async () => {
-    const rec = await runDbAction(() => service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'message', Direction: M2C, Channel: ch, InteractionType: tpl as InteractionType, Body: body, Subject: ch === 'Email' ? subject : '', DeliveryStatus: null, fkQuoteId: latest?.QuoteId ?? null }), 'Message log could not be saved');
+  const setDirection = (next: Direction) => {
+    setDir(next);
+    setBody(next === M2C ? fillTemplate(t.body, ctx) : '');
+    setSubject(next === M2C ? fillTemplate(t.subject, ctx) : '');
+  };
+  const save = async () => {
+    const rec = await runDbAction(() => service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'message', Direction: dir, Channel: ch, InteractionType: dir === M2C ? tpl as InteractionType : 'Client Feedback', Body: body.trim(), Subject: ch === 'Email' ? subject.trim() : '', DeliveryStatus: null, fkQuoteId: latest?.QuoteId ?? null }), 'Message log could not be saved');
     if (!rec) return;
-    toast({ title: `Message logged via ${ch}` });
+    toast({ title: dir === C2M ? 'Client reply logged' : 'Outgoing message record saved', description: 'This log does not send a message.' });
     onClose();
   };
   return (
-      <PanelShell title="Log message from template" onClose={onClose} footer={<><Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" onClick={send} disabled={!body.trim()} className="gap-1" data-testid="button-send-template"><MessageSquareQuote className="h-3.5 w-3.5" /> Log message</Button></>}>
-      <div className="grid gap-3 md:grid-cols-[220px_1fr]">
-        <div className="space-y-3">
-          <div><span className={lbl}>Template</span><NativeSelect value={tpl} onChange={setTpl} testid="select-template">{TEMPLATES.map((x) => <option key={x.name}>{x.name}</option>)}</NativeSelect></div>
-          <div>
-            <span className={lbl}>Channel</span>
-            <div className="flex gap-1">
-              {(['SMS', 'WhatsApp', 'Email'] as Channel[]).map((c) => <button key={c} onClick={() => setCh(c)} data-testid={`template-channel-${c}`} className={cn('flex flex-1 items-center justify-center gap-1 rounded-lg border py-1.5 text-[11.5px] font-semibold', ch === c ? 'border-primary bg-accent text-accent-foreground' : 'text-muted-foreground')}><ChannelIcon c={c} /> {c}</button>)}
-            </div>
-          </div>
-          <div className="rounded-lg bg-muted/50 p-2.5 text-[12px] leading-relaxed text-muted-foreground">
-            <div className="mb-1 text-[10.5px] font-bold uppercase tracking-wider">Template</div>
-            {renderChips(t.body)}
+    <PanelShell title="Record a message or reply" onClose={onClose} footer={<><Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" onClick={save} disabled={!body.trim()} className="gap-1" data-testid="button-send-template"><MessageSquareQuote className="h-3.5 w-3.5" /> {dir === M2C ? 'Log sent message' : 'Log client reply'}</Button></>}>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <DirToggle dir={dir} setDir={setDirection} />
+          <div className="rounded-md border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-[11px] text-sky-900 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-100">
+            <span className="font-bold">Log only.</span> Nothing is sent through email, WhatsApp, or SMS.
           </div>
         </div>
-        <div className="space-y-2">
-          {ch === 'Email' && <div><span className={lbl}>Subject</span><input className={inputCls} value={subject} onChange={(ev) => setSubject(ev.target.value)} data-testid="input-template-subject" /></div>}
-          <div><span className={lbl}>Preview (editable)</span><textarea rows={6} className={inputCls} value={body} onChange={(ev) => setBody(ev.target.value)} data-testid="input-template-body" /></div>
-          {!latest && <p className="text-[11px] text-amber-600">No quote yet – quote placeholders are left as-is.</p>}
+        <div className="grid gap-3 md:grid-cols-[230px_1fr]">
+          <div className="space-y-3">
+            {dir === M2C ? <div>
+              <span className={lbl}>Outgoing template</span>
+              <NativeSelect value={tpl} onChange={setTpl} testid="select-template">{TEMPLATES.map((x) => <option key={x.name}>{x.name}</option>)}</NativeSelect>
+              <div className="mt-2 rounded-lg bg-muted/50 p-2.5 text-[12px] leading-relaxed text-muted-foreground">
+                <div className="mb-1 text-[10.5px] font-bold uppercase tracking-wider">Template reference</div>
+                {renderChips(t.body)}
+              </div>
+            </div> : <div className="rounded-lg border bg-muted/30 p-3 text-xs leading-relaxed text-muted-foreground">
+              Record the client’s actual message or a concise summary. No outgoing template is used for a client reply.
+            </div>}
+            <div>
+              <span className={lbl}>Channel</span>
+              <div className="flex gap-1">
+                {(['SMS', 'WhatsApp', 'Email'] as Channel[]).map((c) => <button key={c} onClick={() => setCh(c)} data-testid={`template-channel-${c}`} className={cn('flex flex-1 items-center justify-center gap-1 rounded-lg border py-1.5 text-[11.5px] font-semibold', ch === c ? 'border-primary bg-accent text-accent-foreground' : 'text-muted-foreground')}><ChannelIcon c={c} /> {c}</button>)}
+              </div>
+            </div>
+          </div>
+          <div className="space-y-2">
+            {ch === 'Email' && <div><span className={lbl}>{dir === M2C ? 'Email subject' : 'Client email subject'}</span><input className={inputCls} value={subject} onChange={(ev) => setSubject(ev.target.value)} data-testid="input-template-subject" /></div>}
+            <div>
+              <span className={lbl}>{dir === M2C ? 'Outgoing message copy (editable)' : 'Client message or reply'}</span>
+              <textarea rows={6} className={inputCls} value={body} onChange={(ev) => setBody(ev.target.value)} placeholder={dir === M2C ? 'Review or edit the template text that was sent' : 'Type the client’s message or summarize what they said'} data-testid="input-template-body" />
+            </div>
+            {dir === M2C && !latest && <p className="text-[11px] text-amber-600">No quote yet – quote placeholders are left as-is.</p>}
+          </div>
         </div>
       </div>
     </PanelShell>
