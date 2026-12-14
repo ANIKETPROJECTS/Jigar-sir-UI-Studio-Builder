@@ -561,7 +561,7 @@ function AttachPanel({ onClose, initial }: { onClose: () => void; initial: File[
     if (!files.length) return;
     const totalSize = files.reduce((sum, file) => sum + file.size, 0);
     if (files.length > 10 || files.some((file) => file.size > 8 * 1024 * 1024) || totalSize > 20 * 1024 * 1024) {
-      toast({ title: 'Attachment limit exceeded', description: 'Attach up to 10 files, each under 8 MiB, with a combined size under 20 MiB.', variant: 'destructive' });
+      toast({ title: 'Attachment limit exceeded', description: 'Attach up to 10 files, each under 8 MB, with a combined size under 20 MB.', variant: 'destructive' });
       return;
     }
     setSending(true);
@@ -592,7 +592,7 @@ function AttachPanel({ onClose, initial }: { onClose: () => void; initial: File[
         >
           <Upload className="h-5 w-5 text-primary" />
           <div className="text-sm font-semibold">Drop files, click to browse, or paste an image</div>
-          <div className="text-xs text-muted-foreground">PDF, images, Word, Excel · up to 10 files, 8 MiB each</div>
+          <div className="text-xs text-muted-foreground">PDF, images, Word, Excel · up to 10 files, 8 MB each</div>
           <input ref={inputRef} type="file" multiple hidden onChange={(ev) => ev.target.files && add(ev.target.files)} data-testid="input-file" />
         </div>
         {files.length > 0 && (

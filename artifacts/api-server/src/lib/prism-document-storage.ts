@@ -132,12 +132,12 @@ export async function storeCommunicationAttachments(
       ) {
         throw new ApiError(
           413,
-          "Each file must be under 8 MiB and match its uploaded file size.",
+          "Each file must be under 8 MB and match its uploaded file size.",
         );
       }
       totalBytes += bytes.length;
       if (totalBytes > MAX_TOTAL_BYTES) {
-        throw new ApiError(413, "The total size of attached files must be under 20 MiB.");
+        throw new ApiError(413, "The total size of attached files must be under 20 MB.");
       }
 
       const storageId = randomUUID();
