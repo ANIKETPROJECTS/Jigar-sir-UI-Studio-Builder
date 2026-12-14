@@ -222,7 +222,7 @@ export function Composer() {
 // ------------------------------------------------------------------ panels
 function NotePanel({ onClose }: { onClose: () => void }) {
   const { enquiry: e } = useWs();
-  const [t, setT] = useState('• ');
+  const [t, setT] = useState('');
   const noteRef = useRef<HTMLTextAreaElement>(null);
   const noteBody = t.split('\n').filter((line) => line.trim() !== '•').join('\n').trim();
   useEffect(() => {
@@ -238,15 +238,71 @@ function NotePanel({ onClose }: { onClose: () => void }) {
     toast({ title: 'Internal note added' });
     onClose();
   };
+  const addLine = (marker: string) => {
+    const input = noteRef.current;
+    const cursor = input?.selectionStart ?? t.length;
+    const end = input?.selectionEnd ?? cursor;
+    const before = t.slice(0, cursor);
+    const separator = before.length > 0 && !before.endsWith('\n') ? '\n' : '';
+    const insertion = `${separator}${marker}`;
+    const next = before + insertion + t.slice(end);
+    const nextCursor = before.length + insertion.length;
+    setT(next);
+    requestAnimationFrame(() => {
+      input?.focus();
+      input?.setSelectionRange(nextCursor, nextCursor);
+    });
+  };
   return (
     <PanelShell title="Internal note · visible to your team only" onClose={onClose} footer={<><Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" onClick={save} disabled={!noteBody} data-testid="button-save-note">Add note</Button></>}>
       <div className="space-y-1.5">
-        <p className="text-[11px] text-muted-foreground">Enter continues the bullet list · Shift+Enter adds a plain line · Ctrl/⌘+Enter saves</p>
-        <textarea ref={noteRef} autoFocus rows={4} className={cn(inputCls, 'border-amber-200 bg-amber-50/60 dark:border-amber-900 dark:bg-amber-950/30')} placeholder="Visible to the studio team only" value={t} onChange={(ev) => setT(ev.target.value)} onKeyDown={(ev) => {
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[11px] text-muted-foreground">Write plain headings, or type “- ” at a line start for a bullet.</p>
+          <div className="flex gap-1.5">
+            <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => addLine('• ')} data-testid="button-note-add-bullet">Add bullet</Button>
+            <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => addLine('')} data-testid="button-note-add-plain-line">Add plain line</Button>
+          </div>
+        </div>
+        <textarea ref={noteRef} autoFocus rows={5} className={cn(inputCls, 'border-amber-200 bg-amber-50/60 dark:border-amber-900 dark:bg-amber-950/30')} placeholder="Type a heading, then start a line with -  to add bullet points" value={t} onChange={(ev) => setT(ev.target.value)} onPaste={(ev) => {
+          const pasted = ev.clipboardData.getData('text/plain');
+          if (!pasted.includes('- ')) return;
+          const input = ev.currentTarget;
+          const start = input.selectionStart;
+          const end = input.selectionEnd;
+          const formatted = pasted.replace(/(^|\n)([ \t]*)- /g, '$1$2• ');
+          if (formatted === pasted) return;
+          ev.preventDefault();
+          const next = t.slice(0, start) + formatted + t.slice(end);
+          setT(next);
+          requestAnimationFrame(() => {
+            const nextCursor = start + formatted.length;
+            input.setSelectionRange(nextCursor, nextCursor);
+            input.focus();
+          });
+        }} onKeyDown={(ev) => {
           if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) {
             ev.preventDefault();
             void save();
             return;
+          }
+          if (ev.key === ' ' && !ev.shiftKey && ev.currentTarget.selectionStart === ev.currentTarget.selectionEnd) {
+            const input = ev.currentTarget;
+            const cursor = input.selectionStart;
+            const lineStart = t.lastIndexOf('\n', cursor - 1) + 1;
+            const prefix = t.slice(lineStart, cursor);
+            const match = prefix.match(/^([ \t]*)-$/);
+            if (match) {
+              ev.preventDefault();
+              const markerStart = lineStart + match[1].length;
+              const next = t.slice(0, markerStart) + '• ' + t.slice(cursor);
+              const nextCursor = markerStart + 2;
+              setT(next);
+              requestAnimationFrame(() => {
+                input.setSelectionRange(nextCursor, nextCursor);
+                input.focus();
+              });
+              return;
+            }
           }
           if (ev.key !== 'Enter' || ev.shiftKey) return;
           const input = ev.currentTarget;
@@ -276,6 +332,7 @@ function NotePanel({ onClose }: { onClose: () => void }) {
             input.focus();
           });
         }} data-testid="input-note" />
+        <p className="text-[10px] text-muted-foreground">Enter continues a bullet · Shift+Enter inserts a plain line · Ctrl/⌘+Enter saves</p>
       </div>
     </PanelShell>
   );
