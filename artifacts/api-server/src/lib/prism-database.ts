@@ -30,7 +30,7 @@ export async function assertPrbSchema(pool: ConnectionPool): Promise<void> {
   if (objects.recordset[0]?.schemaReady !== 1) {
     throw new ApiError(
       503,
-      "The PRB_ database migration must be run by a Prism administrator before web access is enabled.",
+      "The PRB_ database migration must be run by a Prism database administrator before web access is enabled.",
     );
   }
   const version = await pool.request().query<{ schemaReady: number }>(`
@@ -41,7 +41,7 @@ export async function assertPrbSchema(pool: ConnectionPool): Promise<void> {
   if (version.recordset[0]?.schemaReady !== 1) {
     throw new ApiError(
       503,
-      "The PRB_ database migration must be run by a Prism administrator before web access is enabled.",
+      "The PRB_ database migration must be run by a Prism database administrator before web access is enabled.",
     );
   }
 }

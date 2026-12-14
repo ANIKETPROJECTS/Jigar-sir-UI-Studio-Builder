@@ -745,7 +745,7 @@ async function saveProject(
           CASE WHEN COL_LENGTH(N'mkt.PRB_QuoteMain', N'CreditAppliedAmt') IS NULL THEN 0 ELSE 1 END AS creditInstalled
       `);
       if (financeSchema.recordset[0]?.deferredInstalled !== 1 || financeSchema.recordset[0]?.creditInstalled !== 1) {
-        throw new ApiError(409, "Quote carry-forward is not enabled yet. Ask your PRISM administrator to review and run migration 010_prb_quote_carryforward_credit.sql.");
+        throw new ApiError(409, "Quote carry-forward is not enabled yet. Ask your PRISM database administrator to review and run migration 010_prb_quote_carryforward_credit.sql.");
       }
     }
     const enquiry = await transaction.request().input("EnquiryId", sql.BigInt, input.fkEnquiryId)
@@ -966,7 +966,7 @@ async function saveProject(
   );
   if (assignmentRestricted && input.fkProjectInChargeUserId !== null &&
       Number(input.fkProjectInChargeUserId) !== Number(currentAssignment)) {
-    throw new ApiError(403, "Only the administrator who assigned this employee can change the assignment.");
+    throw new ApiError(403, "Only the Management user (Admin) who assigned this employee can change the assignment.");
   }
   const requestedAssignment = assignmentRestricted ? currentAssignment : input.fkProjectInChargeUserId;
   const assignmentChanged = Number(requestedAssignment ?? 0) !== Number(currentAssignment ?? 0);
@@ -990,18 +990,18 @@ async function saveProject(
   const existingStudioId = oldProject ? Number(oldProject.fkInChargeUserId ?? 0) : 0;
   if (adminResult.recordset.length === 0 &&
       (!locked || existingStudioId !== input.fkInChargeUserId)) {
-    throw new ApiError(400, "Studio In Charge must be an active administrator.");
+    throw new ApiError(400, "Studio In Charge must be an active Management user (Admin).");
   }
   const assignmentMigrationReady = await projectEmployeeAssignmentsInstalled();
   if (!assignmentMigrationReady && input.fkProjectInChargeUserId !== null) {
     throw new ApiError(503, "Run migration 007 before assigning a project employee.");
   }
   if (user.AdminFlg !== "Y" && assignmentChanged) {
-    throw new ApiError(403, "Only an administrator can change the Project In-charge assignment.");
+    throw new ApiError(403, "Only a Management user (Admin) can change the Project In-charge assignment.");
   }
   if (assignmentChanged && requestedAssignment !== null) {
     if (user.AdminFlg !== "Y") {
-      throw new ApiError(403, "Only an administrator can assign a project employee.");
+      throw new ApiError(403, "Only a Management user (Admin) can assign a project employee.");
     }
     const employeeResult = await transaction.request()
       .input("EmployeeUserId", sql.BigInt, requestedAssignment)
@@ -1632,7 +1632,7 @@ async function saveEnquiry(
     }
     needsProjectEmployeeAssignment = selectedProject.recordset[0].AssignedEmployeeUserId === null;
     if (needsProjectEmployeeAssignment && !isAdmin) {
-      throw new ApiError(403, "Only an administrator can assign a Project In-charge employee.");
+      throw new ApiError(403, "Only a Management user (Admin) can assign a Project In-charge employee.");
     }
   }
   if (input.Stage === "Won" && oldEnquiry?.Stage !== "Won") {
@@ -1997,14 +1997,14 @@ async function saveQuote(
       CASE WHEN COL_LENGTH(N'mkt.PRB_QuoteMain', N'CreditAppliedAmt') IS NULL THEN 0 ELSE 1 END AS creditInstalled
   `);
   if (carryForwardSchema.recordset[0]?.deferredInstalled !== 1 || carryForwardSchema.recordset[0]?.creditInstalled !== 1) {
-    throw new ApiError(409, "Quote carry-forward is not enabled yet. Ask your PRISM administrator to review and run migration 010_prb_quote_carryforward_credit.sql.");
+    throw new ApiError(409, "Quote carry-forward is not enabled yet. Ask your PRISM database administrator to review and run migration 010_prb_quote_carryforward_credit.sql.");
   }
   const gstSchema = await transaction.request().query<{ installed: number }>(`
     SELECT CASE WHEN COL_LENGTH(N'mkt.PRB_QuoteMain', N'GstTreatment') IS NOT NULL
       AND COL_LENGTH(N'mkt.PRB_QuoteMain', N'GstRate') IS NOT NULL THEN 1 ELSE 0 END AS installed
   `);
   if (gstSchema.recordset[0]?.installed !== 1) {
-    throw new ApiError(409, "Quotation GST is not enabled. Ask your administrator to review and run migration 011.");
+    throw new ApiError(409, "Quotation GST is not enabled. Ask your database administrator to review and run migration 011.");
   }
   if (input.DiscountDeferredFlg !== "Y" && input.DiscountDeferredFlg !== "N") {
     throw new ApiError(400, "Choose whether this quote discount applies now or to the next project.");
@@ -2031,7 +2031,7 @@ async function saveQuote(
   `);
   const lineDiscountColumnInstalled = lineDiscountSchema.recordset[0]?.installed === 1;
   if (!lineDiscountColumnInstalled && lineDiscountTotal > 0) {
-    throw new ApiError(409, "Per-service discounts are not enabled yet. Ask your PRISM administrator to run migration 009_prb_quote_line_discounts.sql.");
+    throw new ApiError(409, "Per-service discounts are not enabled yet. Ask your PRISM database administrator to run migration 009_prb_quote_line_discounts.sql.");
   }
   for (const line of input.Lines) {
     await addLookup(transaction, actorId, "AccServiceType", line.AccServiceType);

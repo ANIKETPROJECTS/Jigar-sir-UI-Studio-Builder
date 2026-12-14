@@ -159,7 +159,7 @@ async function assertRecordScope(
   command: PrismCommandInput,
 ): Promise<void> {
   if (command.action === "addLookup") {
-    if (user.AdminFlg !== "Y") throw new ApiError(403, "Only a Prism administrator can add shared lookup values.");
+    if (user.AdminFlg !== "Y") throw new ApiError(403, "Only a Prism Management user (Admin) can add shared lookup values.");
     return;
   }
   if (scope === "all") return;
@@ -209,11 +209,11 @@ async function assertRecordScope(
             WHERE WebUserId=@UserId AND ArchivedFlg='N'
           `) : { recordset: [] as Array<{ OwnerAdminUserId: number }> };
         if (employee.recordset.length > 0) {
-          throw new ApiError(403, "An administrator must create and assign your project before you can manage it.");
+          throw new ApiError(403, "A Management user (Admin) must create and assign your project before you can manage it.");
         }
         if (command.project.fkInChargeUserId !== user.UserId &&
             Number(employee.recordset[0]?.OwnerAdminUserId) !== command.project.fkInChargeUserId) {
-          throw new ApiError(403, "Choose your administrator as Studio In Charge.");
+          throw new ApiError(403, "Choose your Management user (Admin) as Studio In Charge.");
       }
       return;
     }

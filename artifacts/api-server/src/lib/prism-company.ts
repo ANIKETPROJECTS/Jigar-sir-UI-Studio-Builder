@@ -22,7 +22,7 @@ export async function companyIsolationInstalled(): Promise<boolean> {
   const state = result.recordset[0];
   if (state?.marker === 1 && state.objects === 4) return true;
   if (state?.marker !== 0 || state.objects !== 0)
-    throw new ApiError(503, "Company isolation is incomplete. Ask an administrator to repair migration 012.");
+    throw new ApiError(503, "Company isolation is incomplete. Ask a database administrator to repair migration 012.");
   return false;
 }
 

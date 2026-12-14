@@ -34,6 +34,6 @@ export async function preProjectStorageInstalled(
 
 export async function requirePreProjectStorage(connection: ConnectionPool | Transaction): Promise<void> {
   if (!(await preProjectStorageInstalled(connection))) {
-    throw new ApiError(503, "Pre-project storage is not installed. Ask your administrator to install the completed migration.");
+    throw new ApiError(503, "Pre-project storage is not installed. Ask your database administrator to install the completed migration.");
   }
 }

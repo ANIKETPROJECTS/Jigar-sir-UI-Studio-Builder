@@ -300,7 +300,7 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
               {over && (
                 <div className="panel-in flex gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-[12.5px] text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200" data-testid="banner-approval">
                   <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
-                  <div><b>Requires Marketing Head / Admin approval.</b> Discount is above the {DISCOUNT_THRESHOLD_PCT}% threshold. ApprovalStatus will be set to Pending.</div>
+                  <div><b>Requires Marketing Head / Management (Admin) approval.</b> Discount is above the {DISCOUNT_THRESHOLD_PCT}% threshold. ApprovalStatus will be set to Pending.</div>
                 </div>
               )}
             </div>

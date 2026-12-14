@@ -255,8 +255,8 @@ export default function ActivityLog() {
           <div className="mx-auto max-w-xl rounded-2xl border border-[#e0e3ef] bg-card px-7 py-10 text-center shadow-sm">
             <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-rose-50 text-rose-700"><LockKeyhole className="h-5 w-5" /></span>
             <p className="mt-4 text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">Restricted record</p>
-            <h1 className="mt-1 text-xl font-extrabold tracking-tight">Administrator access required</h1>
-            <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-muted-foreground">The PRISM activity log contains a permanent record of sensitive changes and is available to administrators only.</p>
+            <h1 className="mt-1 text-xl font-extrabold tracking-tight">Management access required</h1>
+            <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-muted-foreground">The PRISM activity log contains a permanent record of sensitive changes and is available to Management (Admin) users only.</p>
           </div>
         </div>
       </main>
@@ -271,7 +271,7 @@ export default function ActivityLog() {
             <div className="mb-1.5 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.16em] text-[#747d98]"><span className="h-1.5 w-1.5 rounded-full bg-indigo-500" /> Administration <span className="text-[#c5cad7]">/</span> System record</div>
             <div className="flex items-center gap-3">
               <h1 className="text-[25px] font-extrabold tracking-[-0.04em] text-[#202740] md:text-[29px]">Activity log</h1>
-              <span className="hidden rounded-md border border-[#dfe3f1] bg-white px-2 py-1 text-[10px] font-semibold text-[#67718d] sm:inline-flex">ADMIN ONLY</span>
+              <span className="hidden items-center gap-1 rounded-md border border-[#dfe3f1] bg-white px-2 py-1 text-[10px] font-semibold text-[#67718d] sm:inline-flex"><span>MANAGEMENT ONLY</span><span className="text-[8px] opacity-70">ADMIN</span></span>
             </div>
             <p className="mt-1 text-[13px] text-[#707991]">Changes made through the PRISM web workspace. Earlier entries may have limited details.</p>
           </div>

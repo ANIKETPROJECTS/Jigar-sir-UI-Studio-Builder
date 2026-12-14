@@ -102,7 +102,7 @@ export function QuoteCard({ quote }: { quote: Quote }) {
       {quote.ApprovalStatus === 'Pending' && (
         <div className="flex items-center gap-2 border-t bg-amber-50 px-3 py-2 text-[11.5px] text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
           <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-          <span className="flex-1">Requires Marketing Head / Admin approval</span>
+          <span className="flex-1">Requires Marketing Head / Management (Admin) approval</span>
           {canEditQuote && canApprove(ui.role) ? (
             <>
               <Button size="sm" className="h-6 bg-teal-600 px-2 text-[11px] hover:bg-teal-700" onClick={() => approve('Approved')} data-testid={`button-approve-quote-${quote.QuoteId}`}>Approve</Button>

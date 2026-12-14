@@ -40,7 +40,7 @@ export async function employeeStorageInstalled(): Promise<boolean> {
   `);
   const state = result.recordset[0];
   if (state?.tableReady !== state?.versionReady) {
-    throw new ApiError(503, "Employee storage is incomplete. An administrator must repair migration 006 before continuing.");
+    throw new ApiError(503, "Employee storage is incomplete. A database administrator must repair migration 006 before continuing.");
   }
   return state?.tableReady === 1;
 }
@@ -52,7 +52,7 @@ export async function projectEmployeeAssignmentsInstalled(): Promise<boolean> {
   `);
   const state = result.recordset[0];
   if (state?.tableReady !== state?.versionReady) {
-    throw new ApiError(503, "Project employee assignments are incomplete. An administrator must repair migration 007 before continuing.");
+    throw new ApiError(503, "Project employee assignments are incomplete. A database administrator must repair migration 007 before continuing.");
   }
   return state?.tableReady === 1;
 }

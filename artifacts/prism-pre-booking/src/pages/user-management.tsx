@@ -231,7 +231,7 @@ export default function UserManagement() {
                       <div className="num text-xs text-muted-foreground">{u.loginId}</div>
                       {u.employeeId != null && <div className="text-xs text-muted-foreground">Employee ID: {u.employeeId} · {u.contactNumber}</div>}
                     </td>
-                    <td className="md:px-4 md:py-3"><div className="flex flex-wrap gap-1">{u.admin && <Chip tone="primary">Admin</Chip>}{u.marketing && <Chip tone="teal">{u.employeeId ? 'Employee' : 'Existing user'}</Chip>}{!u.admin && !u.marketing && <Chip>Standard</Chip>}</div></td>
+                    <td className="md:px-4 md:py-3"><div className="flex flex-wrap gap-1">{u.admin && <Chip tone="primary"><span>Management</span><span className="text-[9px] font-medium opacity-75">Admin</span></Chip>}{u.marketing && <Chip tone="teal">{u.employeeId ? 'Employee' : 'Existing user'}</Chip>}{!u.admin && !u.marketing && <Chip>Standard</Chip>}</div></td>
                     <td className="md:px-4 md:py-3">
                       <div className="flex flex-wrap gap-1" aria-label={`Sections: ${u.sections.join(', ') || 'none'}`}>
                         {u.sections.length === 0 ? <span className="text-xs text-muted-foreground">No access</span> : SECTIONS.filter((s) => u.sections.includes(s.key)).map((s) => <span key={s.key} className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium">{s.label}</span>)}
@@ -276,13 +276,13 @@ export default function UserManagement() {
               <fieldset className="space-y-2">
                 <legend className="mb-1 text-sm font-medium">Role and status</legend>
                 {([
-                  ['admin', 'Administrator', 'Defaults to every section and action. Choices stay editable.', draft.admin, setAdmin],
-                  ['marketing', 'Employee', 'A user who can own enquiries. Employee and administrator roles are separate.', draft.marketing, setMarketing],
+                  ['admin', 'Management', 'Defaults to every section and action. Choices stay editable.', draft.admin, setAdmin],
+                  ['marketing', 'Employee', 'A user who can own enquiries. Employee and management roles are separate.', draft.marketing, setMarketing],
                   ['active', 'Active', 'Inactive users cannot sign in.', draft.active, (v: boolean) => set({ active: v })],
                 ] as const).map(([k, label, hint, val, fn]) => (
                   <label key={k} className="flex cursor-pointer items-start gap-3 rounded-lg border p-4 hover-elevate">
                     <input type="checkbox" disabled={!isNew && (k === 'admin' || k === 'marketing')} className="mt-0.5 h-5 w-5 shrink-0 accent-[hsl(var(--primary))]" checked={val} onChange={(e) => fn(e.target.checked)} data-testid={`checkbox-user-${k}`} />
-                    <span><span className="block text-sm font-semibold">{label}</span><span className="block text-xs text-muted-foreground">{hint}</span></span>
+                    <span><span className="block text-sm font-semibold">{label}{k === 'admin' && <span className="ml-1 text-[10px] font-medium text-muted-foreground">Admin</span>}</span><span className="block text-xs text-muted-foreground">{hint}</span></span>
                   </label>
                 ))}
               </fieldset>
@@ -316,9 +316,9 @@ export default function UserManagement() {
                               const adminDelete = draft.admin && a === 'delete' && !protectedDelete;
                               const disabled = protectedDelete || adminDelete;
                               return (
-                                <label key={a} title={protectedDelete ? protectedReason : adminDelete ? 'Administrators have permanent-delete access in this section.' : undefined} className={cn('flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium', disabled ? 'cursor-not-allowed bg-muted/50 text-muted-foreground/70' : 'cursor-pointer', (has || adminDelete) && !protectedDelete ? 'border-primary/40 bg-card text-accent-foreground' : 'bg-card/60 text-muted-foreground')}>
+                                <label key={a} title={protectedDelete ? protectedReason : adminDelete ? 'Management users (Admin) have permanent-delete access in this section.' : undefined} className={cn('flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium', disabled ? 'cursor-not-allowed bg-muted/50 text-muted-foreground/70' : 'cursor-pointer', (has || adminDelete) && !protectedDelete ? 'border-primary/40 bg-card text-accent-foreground' : 'bg-card/60 text-muted-foreground')}>
                                   <input type="checkbox" disabled={disabled} className="h-3.5 w-3.5 accent-[hsl(var(--primary))]" checked={(has || adminDelete) && !protectedDelete} onChange={() => toggleAction(s.key, a)} data-testid={`checkbox-perm-${s.key}-${a}`} />
-                                  {ACTION_LABEL[a]}{(protectedDelete || adminDelete) && <span className="text-[10px]">{adminDelete ? 'Admin' : 'Protected'}</span>}
+                                  {ACTION_LABEL[a]}{(protectedDelete || adminDelete) && <span className="text-[10px]">{adminDelete ? 'Management' : 'Protected'}</span>}
                                 </label>
                               );
                             })}

@@ -250,11 +250,11 @@ export default function ProjectForm() {
                       <FieldLabel>Studio In Charge <span className="ml-1 font-mono text-[10px] font-normal text-muted-foreground">fkInChargeUserId</span></FieldLabel>
                       <NativeSelect value={p.fkInChargeUserId} onChange={(v) => set('fkInChargeUserId', Number(v))} testid="select-incharge">
                         {!studioAdmins.some((admin) => admin.UserId === p.fkInChargeUserId) && (
-                          <option value={p.fkInChargeUserId} disabled>Existing non-admin assignment</option>
+                          <option value={p.fkInChargeUserId} disabled>Existing non-management assignment</option>
                         )}
                         {studioAdmins.map((admin) => <option key={admin.UserId} value={admin.UserId}>{admin.UserName}</option>)}
                       </NativeSelect>
-                      <p className="text-xs text-muted-foreground">Administrators only. Defaults to the current administrator.</p>
+                      <p className="text-xs text-muted-foreground">Management (Admin) only. Defaults to the current management user.</p>
                     </div>
                     <div className="space-y-1.5">
                       <FieldLabel>Linked Enquiry <span className="ml-1 font-mono text-[10px] font-normal text-muted-foreground">fkEnquiryId</span></FieldLabel>
@@ -291,7 +291,7 @@ export default function ProjectForm() {
                         testid="select-project-incharge"
                       >
                         {p.projectEmployeeAssignmentRestricted
-                          ? <option value="__restricted__" disabled>Assigned by another administrator</option>
+                          ? <option value="__restricted__" disabled>Assigned by another Management user</option>
                           : <>
                               <option value="">Unassigned</option>
                               {p.fkProjectInChargeUserId != null && !employeeOptions.some((employee) => employee.UserId === p.fkProjectInChargeUserId) && (
@@ -302,11 +302,11 @@ export default function ProjectForm() {
                       </NativeSelect>
                       <p className="text-xs text-muted-foreground">
                         {p.projectEmployeeAssignmentRestricted
-                          ? 'This employee assignment belongs to another administrator and is hidden.'
+                          ? 'This employee assignment belongs to another Management user and is hidden.'
                           : !db.employeeAssignmentsReady
                             ? 'Run migration 007 before assigning employees to projects.'
                             : authUser?.AdminFlg !== 'Y'
-                              ? 'Only an administrator can assign or change the project employee.'
+                              ? 'Only Management (Admin) can assign or change the project employee.'
                               : 'Assign an employee you created. They can access this project and its client, not the client’s other projects.'}
                       </p>
                     </div>

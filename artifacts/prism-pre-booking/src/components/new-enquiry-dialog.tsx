@@ -177,9 +177,9 @@ export function NewEnquiryDialog() {
               ) : (
                 <div className={inputCls} aria-readonly="true" data-testid="text-enquiry-owner">
                   {selectedProject?.projectEmployeeAssignmentRestricted
-                    ? 'Assigned by another administrator'
+                    ? 'Assigned by another Management user'
                     : selectedProject
-                      ? 'Unassigned — an administrator must assign an employee'
+                      ? 'Unassigned — a Management (Admin) user must assign an employee'
                       : 'Select a project first'}
                 </div>
               )}

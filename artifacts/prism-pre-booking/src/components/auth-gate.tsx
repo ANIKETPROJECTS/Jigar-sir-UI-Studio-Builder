@@ -72,10 +72,10 @@ function SignInPanel() {
   }
 
   return (
-    <CenterPanel title={setup ? "Set up a company administrator" : "Sign in"}>
+    <CenterPanel title={setup ? "Set up a Management account" : "Sign in"}>
       <p className="mb-5 text-sm leading-6 text-muted-foreground">
         {setup
-          ? "Create the PRISM web password for an active administrator account. This does not change the legacy Prism password."
+          ? "Create the PRISM web password for an active Management account (Admin). This does not change the legacy Prism password."
           : "Use your PRISM web account to open the workspace."}
       </p>
       <form className="space-y-4" onSubmit={submit}>
@@ -95,7 +95,7 @@ function SignInPanel() {
         </div>
         {setup && (
           <div className="space-y-2">
-            <Label htmlFor="bootstrap-token">First-admin setup token</Label>
+            <Label htmlFor="bootstrap-token">Initial Management setup token</Label>
             <Input
               id="bootstrap-token"
               type="password"
@@ -145,7 +145,7 @@ function SignInPanel() {
           ) : (
             <LockKeyhole className="h-4 w-4" />
           )}
-          {setup ? "Create administrator account" : "Sign in"}
+          {setup ? "Create Management account" : "Sign in"}
         </Button>
       </form>
     </CenterPanel>
@@ -160,7 +160,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return (
       <CenterPanel title="PRISM database setup required">
         <p className="text-sm leading-6 text-muted-foreground">
-          The web tables or their access permissions are not ready yet. An administrator must run the reviewed PRB_ schema and permission scripts in the Prism database before sign-in can continue.
+          The web tables or their access permissions are not ready yet. A database administrator must run the reviewed PRB_ schema and permission scripts in the Prism database before sign-in can continue.
         </p>
         <p role="alert" className="mt-4 rounded-lg border bg-muted p-3 text-xs leading-5 text-muted-foreground">
           {auth.sessionError}

@@ -108,10 +108,10 @@ router.post("/prism/users", async (request, response) => {
     await assertActionRight(actor, "users", input.id === 0 ? "create" : "edit");
     const employeesReady = await employeeStorageInstalled();
     if (input.id === 0 && !input.admin && !employeesReady) {
-      throw new ApiError(503, "An administrator must run migration 006_prb_employee.sql before creating employees.");
+      throw new ApiError(503, "A database administrator must run migration 006_prb_employee.sql before creating employees.");
     }
     if (input.id === 0 && input.admin === input.marketing) {
-      throw new ApiError(400, "Choose either Administrator or Employee for the new account.");
+      throw new ApiError(400, "Choose either Management (Admin) or Employee for the new account.");
     }
     const installed = await requirePrismPool().request().query<{ ready: number }>(`
       SELECT CASE WHEN OBJECT_ID(N'mkt.PRB_ActionRights', N'U') IS NOT NULL THEN 1 ELSE 0 END AS ready
@@ -124,7 +124,7 @@ router.post("/prism/users", async (request, response) => {
     if (input.id === 0 && !input.password) throw new ApiError(400, "A password is required for a new account.");
     const sections = [...new Set(input.sections)];
     if (sections.some(section => !allowedSections.includes(section))) throw new ApiError(400, "An unknown section was selected.");
-    if (!input.admin && sections.includes("users")) throw new ApiError(400, "Only administrators can manage users.");
+    if (!input.admin && sections.includes("users")) throw new ApiError(400, "Only Management users (Admin) can manage user accounts.");
     if ((sections.includes("enquiries") || sections.includes("quotes")) && !sections.includes("workspace"))
       throw new ApiError(400, "Enquiries and Quotes require Workspace access.");
     const permissions = [...new Set(input.permissions ?? [])];
@@ -162,7 +162,7 @@ router.post("/prism/users", async (request, response) => {
     }
     const oldUser = existing.recordset[0];
     if (oldUser?.AdminFlg === "Y" && input.id !== actor.UserId) {
-      throw new ApiError(403, "Administrators cannot modify another administrator's account.");
+      throw new ApiError(403, "A Management user cannot modify another Management user's account.");
     }
     const employee = input.id !== 0 && employeesReady
       ? (await t.request().input("id", sql.BigInt, input.id).query<{
@@ -177,7 +177,7 @@ router.post("/prism/users", async (request, response) => {
       throw new ApiError(409, "Restore this employee from Archive before editing.");
     }
     if (employee && (input.admin || !input.marketing)) {
-      throw new ApiError(400, "Employee accounts cannot be changed into administrator accounts.");
+      throw new ApiError(400, "Employee accounts cannot be changed into Management accounts (Admin).");
     }
     if (input.id !== 0 && oldUser && !employee &&
         (input.admin !== (oldUser.AdminFlg === "Y") ||
@@ -205,7 +205,7 @@ router.post("/prism/users", async (request, response) => {
       .query("SELECT WebUserId FROM mkt.PRB_WebUser WHERE LoginId = @login AND WebUserId <> @id");
     if (duplicate.recordset.length) throw new ApiError(409, "That login ID is already in use.");
     if (input.id === actor.UserId && (!input.active || !input.admin || !sections.includes("users")))
-      throw new ApiError(400, "You cannot remove your own administrator access.");
+      throw new ApiError(400, "You cannot remove your own Management access (Admin).");
     if (input.id === actor.UserId && installed.recordset[0]?.ready === 1 && !permissions.includes("users:edit"))
       throw new ApiError(400, "You cannot remove your own user-management edit permission.");
     let id = input.id;

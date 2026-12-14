@@ -91,7 +91,7 @@ router.get("/prism/activity", async (request, response): Promise<void> => {
     }
     const user = await loadCurrentWebUser(session.UserId, session.CompanyId);
     if (!user || user.AdminFlg !== "Y") {
-      response.status(403).json({ error: "Administrator access is required to view the activity log." });
+      response.status(403).json({ error: "Management (Admin) access is required to view the activity log." });
       return;
     }
 

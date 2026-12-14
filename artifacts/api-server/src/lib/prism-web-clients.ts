@@ -23,7 +23,7 @@ export async function assertWebClientStorageInstalled(): Promise<void> {
   if (!(await webClientStorageInstalled())) {
     throw new ApiError(
       503,
-      "Independent web-user client storage (schema version 4) is not installed. A Prism administrator must run migration 004_prb_web_clients.sql.",
+      "Independent web-user client storage (schema version 4) is not installed. A Prism database administrator must run migration 004_prb_web_clients.sql.",
     );
   }
 }

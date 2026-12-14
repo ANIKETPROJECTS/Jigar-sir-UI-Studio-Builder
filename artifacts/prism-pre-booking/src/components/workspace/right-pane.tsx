@@ -109,7 +109,7 @@ function DetailsTab() {
             </Link>
             <div className="grid grid-cols-2 gap-x-3 gap-y-2">
               <DetailValue label="Project type" value={project.ProjType} />
-              <DetailValue label="Project In-charge" value={project.projectEmployeeAssignmentRestricted ? 'Assigned by another administrator' : projectEmployee?.UserName ?? 'Unassigned'} />
+              <DetailValue label="Project In-charge" value={project.projectEmployeeAssignmentRestricted ? 'Assigned by another Management user' : projectEmployee?.UserName ?? 'Unassigned'} />
               <DetailValue label="Studio In-charge" value={studioInCharge?.UserName} />
             </div>
             {project.Notes && <div className="rounded-lg border border-dashed p-2 text-[11.5px]"><span className="font-semibold">Project notes: </span>{project.Notes}</div>}

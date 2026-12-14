@@ -100,7 +100,7 @@ router.post("/auth/bootstrap", async (request, response) => {
   setNoStore(response);
   const parsed = BootstrapPrismAdminBody.safeParse(request.body);
   if (!parsed.success) {
-    response.status(400).json({ error: "Provide a valid admin login and password." });
+    response.status(400).json({ error: "Provide a valid Management (Admin) login and password." });
     return;
   }
   const input = parsed.data;
@@ -114,7 +114,7 @@ router.post("/auth/bootstrap", async (request, response) => {
     !bootstrapToken ||
     !constantTimeStringEqual(input.bootstrapToken, bootstrapToken)
   ) {
-    response.status(403).json({ error: "First-admin setup is not enabled." });
+    response.status(403).json({ error: "Initial Management setup is not enabled." });
     return;
   }
 
@@ -141,7 +141,7 @@ router.post("/auth/bootstrap", async (request, response) => {
       SELECT COUNT_BIG(*) AS [LoginCount] FROM [mkt].[PRB_WebLogin] WITH (UPDLOCK, HOLDLOCK)
     `);
     if (Number(existingLogins.recordset[0]?.LoginCount ?? 0) > 0) {
-      throw new ApiError(409, "First-admin setup has already been completed.");
+      throw new ApiError(409, "Initial Management account setup has already been completed.");
     }
 
     const userResult = await transaction
@@ -158,7 +158,7 @@ router.post("/auth/bootstrap", async (request, response) => {
       `);
     const userRow = userResult.recordset[0];
     if (!userRow || Number(userRow.CompanyId) !== companyId) {
-      throw new ApiError(403, "The login must match an active Prism administrator.");
+      throw new ApiError(403, "The login must match an active Prism Management user (Admin).");
     }
 
     const user = { ...toAuthUser(userRow), CompanyId: companyId };
@@ -171,7 +171,7 @@ router.post("/auth/bootstrap", async (request, response) => {
           THEN 1 ELSE 0 END AS conflict
         `);
       if (conflict.recordset[0]?.conflict === 1)
-        throw new ApiError(409, "This administrator already has a web account or the login ID is in use.");
+        throw new ApiError(409, "This Management user (Admin) already has a web account or the login ID is in use.");
     }
     const now = new Date();
     const passwordHash = hashWebPassword(input.password);
