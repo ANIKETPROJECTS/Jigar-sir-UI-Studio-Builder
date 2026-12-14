@@ -5,11 +5,13 @@ import { Chip, SectionCard } from '@/components/common';
 import { QuotePreviewDialog } from '@/components/workspace/dialogs';
 import { fmtDate, fmtINR } from '@/lib/format';
 import { isArchivedRecord, quoteDiscountTotal, quoteTotals, type Enquiry, type Quote } from '@/mock/live-data';
+import { cn } from '@/lib/utils';
 
-export function ProjectQuoteHistory({ enquiryId, enquiry, quotes }: {
+export function ProjectQuoteHistory({ enquiryId, enquiry, quotes, className }: {
   enquiryId: number | null;
   enquiry: Enquiry | undefined;
   quotes: Quote[];
+  className?: string;
 }) {
   const [preview, setPreview] = useState<Quote | null>(null);
   const linkedQuotes = quotes
@@ -17,7 +19,7 @@ export function ProjectQuoteHistory({ enquiryId, enquiry, quotes }: {
     .sort((a, b) => b.QuoteDate.localeCompare(a.QuoteDate) || b.QuoteId - a.QuoteId);
   return (
     <>
-      <SectionCard flat className="clients-page bg-white px-5 text-slate-900" title="Quotes & negotiations" desc="Live records from the linked workspace enquiry">
+      <SectionCard flat className={cn("clients-page bg-white px-5 text-slate-900", className)} title="Quotes & negotiations" desc="Live records from the linked workspace enquiry">
         {!enquiryId ? (
           <p className="text-sm text-muted-foreground">Link an enquiry in Marketing to see its quotes and negotiations here.</p>
         ) : !enquiry ? (

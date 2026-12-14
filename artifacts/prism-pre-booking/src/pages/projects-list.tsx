@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useLocation } from 'wouter';
-import { Clapperboard, Package, Plus, Search } from 'lucide-react';
+import { Clapperboard, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Chip, EmptyState, NativeSelect, inputCls } from '@/components/common';
 import { useDb } from '@/mock/store';
@@ -83,7 +83,7 @@ export default function ProjectsList() {
               <table className="w-full min-w-[900px] text-sm">
                 <thead className="border-b text-[11.5px] font-semibold uppercase tracking-wide text-muted-foreground">
                   <tr>
-                    {['Project Name', 'Project Type', 'Customer Name', 'Status', 'Package', 'Project In-charge', 'Active'].map((h) => (
+                    {['Project Name', 'Project Type', 'Customer Name', 'Status', 'Project In-charge', 'Active'].map((h) => (
                       <th key={h} className="px-3 py-2.5 text-left">{h}</th>
                     ))}
                     <th className="px-3 py-2.5 text-right">Actions</th>
@@ -101,7 +101,6 @@ export default function ProjectsList() {
                       <td className="px-3 py-3">
                         <Chip tone={mktTone(p.MktStatus)}>{p.MktStatus}</Chip>
                       </td>
-                      <td className="px-3 py-3">{p.PackageFlg === 'Y' ? <Chip tone="primary"><Package className="h-3 w-3" /> Package</Chip> : <span className="text-muted-foreground">—</span>}</td>
                       <td className="px-3 py-3">
                         {p.fkProjectInChargeUserId != null
                           ? db.users.find((u) => u.UserId === p.fkProjectInChargeUserId)?.UserName ?? 'Employee unavailable'
