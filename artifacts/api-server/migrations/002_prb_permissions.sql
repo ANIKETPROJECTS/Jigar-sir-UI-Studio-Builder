@@ -76,6 +76,7 @@ GRANT UPDATE ON OBJECT::[mkt].[PRB_IdCounter] TO [prism_app_crud];
 GRANT INSERT ON OBJECT::[mkt].[PRB_AuditLog] TO [prism_app_crud];
 
 GRANT SELECT ON OBJECT::[dbo].[mCustomer] TO [prism_app_crud];
+GRANT SELECT ON OBJECT::[dbo].[mCompany] TO [prism_app_crud];
 GRANT SELECT ON OBJECT::[dbo].[mContact] TO [prism_app_crud];
 GRANT SELECT ON OBJECT::[dbo].[mCustomer_Contact] TO [prism_app_crud];
 GRANT SELECT ON OBJECT::[dbo].[mProject] TO [prism_app_crud];

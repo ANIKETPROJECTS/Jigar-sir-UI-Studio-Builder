@@ -1985,6 +1985,13 @@ async function saveQuote(
   if (carryForwardSchema.recordset[0]?.deferredInstalled !== 1 || carryForwardSchema.recordset[0]?.creditInstalled !== 1) {
     throw new ApiError(409, "Quote carry-forward is not enabled yet. Ask your PRISM administrator to review and run migration 010_prb_quote_carryforward_credit.sql.");
   }
+  const gstSchema = await transaction.request().query<{ installed: number }>(`
+    SELECT CASE WHEN COL_LENGTH(N'mkt.PRB_QuoteMain', N'GstTreatment') IS NOT NULL
+      AND COL_LENGTH(N'mkt.PRB_QuoteMain', N'GstRate') IS NOT NULL THEN 1 ELSE 0 END AS installed
+  `);
+  if (gstSchema.recordset[0]?.installed !== 1) {
+    throw new ApiError(409, "Quotation GST is not enabled. Ask your administrator to review and run migration 011.");
+  }
   if (input.DiscountDeferredFlg !== "Y" && input.DiscountDeferredFlg !== "N") {
     throw new ApiError(400, "Choose whether this quote discount applies now or to the next project.");
   }
@@ -2025,6 +2032,42 @@ async function saveQuote(
     `);
   if (!enquiry.recordset[0]) throw new ApiError(404, "The enquiry no longer exists.");
   const enquiryNo = String(enquiry.recordset[0].EnqNo);
+  let gstTreatment: "INTRA" | "INTER" | "NONE";
+  let gstRate = 18;
+  if (input.QuoteId > 0) {
+    const storedTax = await transaction.request().input("QuoteId", sql.BigInt, input.QuoteId)
+      .query<{ GstTreatment: string; GstRate: number }>(
+        "SELECT GstTreatment, GstRate FROM mkt.PRB_QuoteMain WHERE pkQuoteId = @QuoteId",
+      );
+    const record = storedTax.recordset[0];
+    if (!record || !["INTRA", "INTER", "NONE"].includes(record.GstTreatment)) {
+      throw new ApiError(409, "The saved quote's GST treatment is unavailable.");
+    }
+    gstTreatment = record.GstTreatment as typeof gstTreatment;
+    gstRate = Number(record.GstRate);
+  } else {
+    const company = await transaction.request().query<{ CompGstNo: string | null }>(
+      "SELECT TOP (2) CompGstNo FROM dbo.mCompany ORDER BY pkCompId",
+    );
+    if (company.recordset.length !== 1) {
+      throw new ApiError(409, "Exactly one company record is required to determine quote GST.");
+    }
+    const companyGst = String(company.recordset[0].CompGstNo ?? "").trim().toUpperCase();
+    const clientId = Number(enquiry.recordset[0].CustId);
+    let client = await transaction.request().input("CustId", sql.BigInt, clientId)
+      .query<{ GstNum: string | null }>("SELECT GstNum FROM dbo.mCustomer WHERE pkCustID = @CustId");
+    if (!client.recordset.length) {
+      client = await transaction.request().input("CustId", sql.BigInt, clientId)
+        .query<{ GstNum: string | null }>("SELECT GstNum FROM mkt.PRB_WebClient WHERE WebClientId = @CustId");
+    }
+    if (client.recordset.length !== 1) throw new ApiError(409, "The client's GST details could not be found.");
+    const clientGst = String(client.recordset[0].GstNum ?? "").trim().toUpperCase();
+    if ((companyGst && !/^\d{2}/.test(companyGst)) || (companyGst && clientGst && !/^\d{2}/.test(clientGst))) {
+      throw new ApiError(400, "Company and client GST numbers must start with a valid two-digit state code.");
+    }
+    gstTreatment = !companyGst ? "NONE" : clientGst && clientGst.slice(0, 2) !== companyGst.slice(0, 2) ? "INTER" : "INTRA";
+    gstRate = gstTreatment === "NONE" ? 0 : 18;
+  }
   const availableCreditResult = await transaction.request()
     .input("CustId", sql.BigInt, Number(enquiry.recordset[0].CustId))
     .input("EnquiryId", sql.BigInt, input.fkEnquiryId)
@@ -2043,9 +2086,15 @@ async function saveQuote(
     throw new ApiError(409, "The client credit changed or exceeds this quote amount. Refresh the quote and try again.");
   }
   const taxableAmount = money(Math.max(0, calculatedSubTotal - lineDiscountTotal - appliedQuoteDiscount - creditApplied));
-  const cgstAmount = money(taxableAmount * 0.09);
-  const sgstAmount = cgstAmount;
-  const calculatedTotal = money(taxableAmount + cgstAmount + sgstAmount);
+  const taxAmount = gstTreatment === "INTRA"
+    ? 2 * money(taxableAmount * gstRate / 200)
+    : gstTreatment === "INTER" ? money(taxableAmount * gstRate / 100) : 0;
+  const calculatedTotal = money(taxableAmount + taxAmount);
+  if ((input.GstTreatment !== undefined && input.GstTreatment !== gstTreatment)
+      || (input.GstRate !== undefined && Number(input.GstRate) !== gstRate)
+      || Math.abs(Number(input.TotalAmt) - calculatedTotal) > 0.009) {
+    throw new ApiError(409, "Quote GST details changed. Refresh the quote and try again.");
+  }
 
   const existingResult =
     input.QuoteId > 0
@@ -2226,18 +2275,20 @@ async function saveQuote(
     .input("CreditAppliedAmt", sql.Decimal(18, 2), creditApplied)
     .input("SubTotal", sql.Decimal(18, 2), calculatedSubTotal)
     .input("TotalAmt", sql.Decimal(18, 2), calculatedTotal)
+    .input("GstTreatment", sql.VarChar(16), gstTreatment)
+    .input("GstRate", sql.Decimal(5, 2), gstRate)
     .input("UserId", sql.BigInt, actorId)
     .input("Now", sql.DateTime2(3), now)
     .query(`
       INSERT INTO [mkt].[PRB_QuoteMain]
         ([pkQuoteId], [fkEnquiryId], [QuoteNo], [VersionNo], [QuoteDate], [ValidTill],
          [QuoteStatus], [ApprovalStatus], [ScopeOfWork], [Terms], [DiscountAmt],
-         [DiscountAdjustFlg], [DiscountDeferredFlg], [CreditAppliedAmt], [SubTotal], [TotalAmt], [fkUserIDO], [fkUserID],
+         [DiscountAdjustFlg], [DiscountDeferredFlg], [CreditAppliedAmt], [SubTotal], [TotalAmt], [GstTreatment], [GstRate], [fkUserIDO], [fkUserID],
          [CreateDate], [ModifiedDate])
       VALUES
         (@QuoteId, @EnquiryId, @QuoteNo, @VersionNo, @QuoteDate, @ValidTill,
          @QuoteStatus, @ApprovalStatus, @ScopeOfWork, @Terms, @DiscountAmt,
-         @DiscountAdjustFlg, @DiscountDeferredFlg, @CreditAppliedAmt, @SubTotal, @TotalAmt, @UserId, @UserId, @Now, @Now)
+         @DiscountAdjustFlg, @DiscountDeferredFlg, @CreditAppliedAmt, @SubTotal, @TotalAmt, @GstTreatment, @GstRate, @UserId, @UserId, @Now, @Now)
     `);
   for (const [index, line] of input.Lines.entries()) {
     const lineInsert = transaction

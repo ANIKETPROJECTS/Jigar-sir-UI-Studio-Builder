@@ -548,6 +548,8 @@ components:
             CreditAppliedAmt: { type: number }
             SubTotal: { type: number }
             TotalAmt: { type: number }
+            GstTreatment: { type: string, enum: [INTRA, INTER, NONE] }
+            GstRate: { type: number }
             Lines:
               type: array
               items: { $ref: "#/components/schemas/QuoteDet" }
@@ -578,6 +580,8 @@ components:
         contacts: { type: array, items: { $ref: "#/components/schemas/Contact" } }
         projects: { type: array, items: { $ref: "#/components/schemas/Project" } }
         clientCredits: { type: array, items: { $ref: "#/components/schemas/ClientCreditBalance" } }
+        companyGst: { type: ["string", "null"] }
+        gstConfigurationError: { type: ["string", "null"] }
         enquiries: { type: array, items: { $ref: "#/components/schemas/Enquiry" } }
         interactions: { type: array, items: { $ref: "#/components/schemas/EnquiryInteraction" } }
         quotes: { type: array, items: { $ref: "#/components/schemas/Quote" } }
@@ -797,6 +801,8 @@ components:
         CreditAppliedAmt: { type: number }
         SubTotal: { type: number }
         TotalAmt: { type: number }
+        GstTreatment: { type: string, enum: [INTRA, INTER, NONE] }
+        GstRate: { type: number }
         Lines: { type: array, items: { $ref: "#/components/schemas/QuoteDetInput" } }
     QuoteDetInput:
       type: object

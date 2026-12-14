@@ -10,6 +10,7 @@ import type { QuoteApprovalStatus } from './quoteApprovalStatus';
 import type { QuoteDet } from './quoteDet';
 import type { QuoteDiscountAdjustFlg } from './quoteDiscountAdjustFlg';
 import type { QuoteDiscountDeferredFlg } from './quoteDiscountDeferredFlg';
+import type { QuoteGstTreatment } from './quoteGstTreatment';
 import type { QuoteQuoteStatus } from './quoteQuoteStatus';
 
 export type Quote = Audit & {
@@ -29,5 +30,7 @@ export type Quote = Audit & {
   CreditAppliedAmt: number;
   SubTotal: number;
   TotalAmt: number;
+  GstTreatment?: QuoteGstTreatment;
+  GstRate?: number;
   Lines: QuoteDet[];
 };

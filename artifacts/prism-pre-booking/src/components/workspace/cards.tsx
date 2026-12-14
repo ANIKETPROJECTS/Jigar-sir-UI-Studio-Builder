@@ -59,7 +59,7 @@ export function QuoteCard({ quote }: { quote: Quote }) {
       </div>
       <div className="space-y-1 px-3.5 py-2.5 text-[12.5px]">
         {(() => {
-          const totals = quoteTotals(quote.Lines, quote.DiscountAmt, quote.DiscountDeferredFlg, quote.CreditAppliedAmt);
+          const totals = quoteTotals(quote.Lines, quote.DiscountAmt, quote.DiscountDeferredFlg, quote.CreditAppliedAmt, quote.GstTreatment, quote.GstRate);
           return (
             <>
         {quote.Lines.map((l) => (

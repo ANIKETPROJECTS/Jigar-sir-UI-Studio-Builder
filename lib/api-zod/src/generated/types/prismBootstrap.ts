@@ -27,6 +27,10 @@ export interface PrismBootstrap {
   contacts: Contact[];
   projects: Project[];
   clientCredits: ClientCreditBalance[];
+  /** @nullable */
+  companyGst?: string | null;
+  /** @nullable */
+  gstConfigurationError?: string | null;
   enquiries: Enquiry[];
   interactions: EnquiryInteraction[];
   quotes: Quote[];

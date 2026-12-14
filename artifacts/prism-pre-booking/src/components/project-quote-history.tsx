@@ -31,7 +31,7 @@ export function ProjectQuoteHistory({ enquiryId, enquiry, quotes }: {
             {linkedQuotes.length === 0 ? <p className="text-sm text-muted-foreground">No quotes recorded for this enquiry yet.</p> : (
               <div className="space-y-3">
                 {linkedQuotes.map((quote) => {
-                  const totals = quoteTotals(quote.Lines, quote.DiscountAmt, quote.DiscountDeferredFlg, quote.CreditAppliedAmt);
+                  const totals = quoteTotals(quote.Lines, quote.DiscountAmt, quote.DiscountDeferredFlg, quote.CreditAppliedAmt, quote.GstTreatment, quote.GstRate);
                   return (
                     <div key={quote.QuoteId} className="space-y-3 rounded-xl border p-4" data-testid={`project-quote-${quote.QuoteId}`}>
                       <div className="flex flex-wrap items-center gap-2">
@@ -48,8 +48,9 @@ export function ProjectQuoteHistory({ enquiryId, enquiry, quotes }: {
                       </div>
                       <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
                         <span>Total discount: <strong>{fmtINR(quoteDiscountTotal(quote))}</strong></span>
-                        <span>CGST (9%): <strong>{fmtINR(totals.CgstAmt)}</strong></span>
-                        <span>SGST (9%): <strong>{fmtINR(totals.SgstAmt)}</strong></span>
+                        {(quote.GstTreatment ?? 'INTRA') === 'INTRA' && <><span>CGST ({(quote.GstRate ?? 18) / 2}%): <strong>{fmtINR(totals.CgstAmt)}</strong></span>
+                        <span>SGST ({(quote.GstRate ?? 18) / 2}%): <strong>{fmtINR(totals.SgstAmt)}</strong></span></>}
+                        {quote.GstTreatment === 'INTER' && <span>IGST ({quote.GstRate ?? 18}%): <strong>{fmtINR(totals.IgstAmt)}</strong></span>}
                         <span>Total including GST: <strong>{fmtINR(totals.TotalAmt)}</strong></span>
                       </div>
                     </div>

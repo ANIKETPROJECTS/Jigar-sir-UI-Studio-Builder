@@ -221,6 +221,8 @@ export const GetPrismBootstrapResponse = zod.object({
   "CustId": zod.int(),
   "AvailableAmt": zod.number()
 })),
+  "companyGst": zod.string().nullish(),
+  "gstConfigurationError": zod.string().nullish(),
   "enquiries": zod.array(zod.object({
   "fkUserIDO": zod.int(),
   "fkUserID": zod.int(),
@@ -304,6 +306,8 @@ export const GetPrismBootstrapResponse = zod.object({
   "CreditAppliedAmt": zod.number(),
   "SubTotal": zod.number(),
   "TotalAmt": zod.number(),
+  "GstTreatment": zod.enum(['INTRA', 'INTER', 'NONE']).optional(),
+  "GstRate": zod.number().optional(),
   "Lines": zod.array(zod.object({
   "QuoteDetId": zod.int(),
   "AccServiceType": zod.string(),
@@ -543,6 +547,8 @@ export const ExecutePrismCommandBody = zod.union([zod.object({
   "CreditAppliedAmt": zod.number(),
   "SubTotal": zod.number(),
   "TotalAmt": zod.number(),
+  "GstTreatment": zod.enum(['INTRA', 'INTER', 'NONE']).optional(),
+  "GstRate": zod.number().optional(),
   "Lines": zod.array(zod.object({
   "AccServiceType": zod.string(),
   "EstHrs": zod.int(),
@@ -697,6 +703,8 @@ export const ExecutePrismCommandResponse = zod.object({
   "CustId": zod.int(),
   "AvailableAmt": zod.number()
 })),
+  "companyGst": zod.string().nullish(),
+  "gstConfigurationError": zod.string().nullish(),
   "enquiries": zod.array(zod.object({
   "fkUserIDO": zod.int(),
   "fkUserID": zod.int(),
@@ -780,6 +788,8 @@ export const ExecutePrismCommandResponse = zod.object({
   "CreditAppliedAmt": zod.number(),
   "SubTotal": zod.number(),
   "TotalAmt": zod.number(),
+  "GstTreatment": zod.enum(['INTRA', 'INTER', 'NONE']).optional(),
+  "GstRate": zod.number().optional(),
   "Lines": zod.array(zod.object({
   "QuoteDetId": zod.int(),
   "AccServiceType": zod.string(),

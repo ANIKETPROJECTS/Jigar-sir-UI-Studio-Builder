@@ -243,6 +243,8 @@ export interface Quote extends Audit {
   DiscountAdjustFlg: YN;
   DiscountDeferredFlg: YN;
   CreditAppliedAmt: number;
+  GstTreatment?: "INTRA" | "INTER" | "NONE";
+  GstRate?: number;
   SubTotal: number;
   TotalAmt: number;
   Lines: QuoteDet[];
@@ -260,6 +262,8 @@ export interface ArchiveItem {
 }
 
 export interface Db {
+  companyGst?: string | null;
+  gstConfigurationError?: string | null;
   menus: string[];
   actionPermissions: string[];
   archiveItems: ArchiveItem[];

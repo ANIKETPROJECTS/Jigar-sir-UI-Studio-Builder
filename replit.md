@@ -13,6 +13,7 @@ Marketing workspace for managing PRISM clients, contacts, projects, enquiries, c
 - Employee project assignments require administrator review and execution of `artifacts/api-server/migrations/007_prb_project_employee.sql`. Employee access is restricted to assigned projects and their client records.
 - Per-service quote discounts require administrator review and execution of `artifacts/api-server/migrations/009_prb_quote_line_discounts.sql` on existing installations. New installs include the column in migration 001.
 - Deferred quote discounts and client-credit application require administrator review and execution of `artifacts/api-server/migrations/010_prb_quote_carryforward_credit.sql` on existing installations. New installs include these columns in migration 001.
+- Quotation GST snapshots require administrator review and execution of `artifacts/api-server/migrations/011_prb_quote_gst_snapshot.sql` on existing installations. New installs include these columns in migration 001. The SQL app role also needs read access to `dbo.mCompany` as granted by migration 002 for new installations.
 - The API may read legacy client, contact, project, status, and active-user data. Legacy writes are limited to actions initiated by a signed-in user in the web UI and to the specific legacy records required by those actions.
 - Do not run SQL mutations or DDL against Prism directly as the agent. Never read `dbo.mUser.UserPwd`.
 - The web application uses a separate password stored as a scrypt hash in `mkt.PRB_WebLogin`; it does not use or modify the legacy Prism password.

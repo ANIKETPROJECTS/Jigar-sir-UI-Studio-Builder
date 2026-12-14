@@ -477,6 +477,8 @@ export const service: DataService = {
         CreditAppliedAmt: quote.CreditAppliedAmt,
         SubTotal: quote.SubTotal,
         TotalAmt: quote.TotalAmt,
+        GstTreatment: quote.GstTreatment,
+        GstRate: quote.GstRate,
         Lines: quote.Lines.map(
           ({
             AccServiceType,
@@ -565,6 +567,8 @@ export const quoteTotals = (
   discount: number,
   deferredFlag: YN = "N",
   creditApplied: number = 0,
+  gstTreatment: "INTRA" | "INTER" | "NONE" = "INTRA",
+  gstRate: number = 18,
 ) => {
   const money = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
   const SubTotal = money(lines.reduce((sum, line) => sum + (Number(line.Amount) || 0), 0));
@@ -577,12 +581,22 @@ export const quoteTotals = (
   const TotalDiscountAmt = money(LineDiscountAmt + AppliedQuoteDiscountAmt + CreditAppliedAmt);
   const TotalConcessionAmt = money(TotalDiscountAmt + DeferredDiscountAmt);
   const TaxableAmount = Math.max(0, SubTotal - TotalDiscountAmt);
-  const CgstAmt = money(TaxableAmount * 0.09);
+  const CgstAmt = gstTreatment === "INTRA" ? money(TaxableAmount * gstRate / 200) : 0;
   const SgstAmt = CgstAmt;
-  const TotalAmt = money(TaxableAmount + CgstAmt + SgstAmt);
+  const IgstAmt = gstTreatment === "INTER" ? money(TaxableAmount * gstRate / 100) : 0;
+  const TotalAmt = money(TaxableAmount + CgstAmt + SgstAmt + IgstAmt);
   const pct = SubTotal ? (TotalConcessionAmt / SubTotal) * 100 : 0;
-  return { SubTotal, LineDiscountAmt, DiscountAmt, AppliedQuoteDiscountAmt, DeferredDiscountAmt, CreditAppliedAmt, TotalDiscountAmt, TotalConcessionAmt, TaxableAmount, CgstAmt, SgstAmt, TotalAmt, pct };
+  return { SubTotal, LineDiscountAmt, DiscountAmt, AppliedQuoteDiscountAmt, DeferredDiscountAmt, CreditAppliedAmt, TotalDiscountAmt, TotalConcessionAmt, TaxableAmount, CgstAmt, SgstAmt, IgstAmt, TotalAmt, pct };
 };
+
+export function quoteGstTreatment(companyGst: string | null | undefined, clientGst: string | null | undefined): "INTRA" | "INTER" | "NONE" {
+  const company = companyGst?.trim() ?? "";
+  const client = clientGst?.trim() ?? "";
+  if ((company && !/^\d{2}/.test(company)) || (company && client && !/^\d{2}/.test(client))) {
+    throw new Error("Company and client GST numbers must start with a two-digit state code.");
+  }
+  return !company ? "NONE" : client && company.slice(0, 2) !== client.slice(0, 2) ? "INTER" : "INTRA";
+}
 
 export const quoteDiscountTotal = (quote: Pick<Quote, "Lines" | "DiscountAmt"> & Partial<Pick<Quote, "DiscountDeferredFlg" | "CreditAppliedAmt">>) =>
   quoteTotals(quote.Lines, quote.DiscountAmt, quote.DiscountDeferredFlg ?? "N", quote.CreditAppliedAmt ?? 0).TotalConcessionAmt;

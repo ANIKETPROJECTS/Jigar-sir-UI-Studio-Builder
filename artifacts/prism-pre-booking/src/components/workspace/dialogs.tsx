@@ -35,8 +35,8 @@ export function CompareDialog({ open, onOpenChange, enquiryId, initial }: { open
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const qa = quotes.find((q) => q.QuoteId === a);
   const qb = quotes.find((q) => q.QuoteId === b);
-  const totalsA = quoteTotals(qa?.Lines ?? [], qa?.DiscountAmt ?? 0, qa?.DiscountDeferredFlg ?? 'N', qa?.CreditAppliedAmt ?? 0);
-  const totalsB = quoteTotals(qb?.Lines ?? [], qb?.DiscountAmt ?? 0, qb?.DiscountDeferredFlg ?? 'N', qb?.CreditAppliedAmt ?? 0);
+  const totalsA = quoteTotals(qa?.Lines ?? [], qa?.DiscountAmt ?? 0, qa?.DiscountDeferredFlg ?? 'N', qa?.CreditAppliedAmt ?? 0, qa?.GstTreatment, qa?.GstRate);
+  const totalsB = quoteTotals(qb?.Lines ?? [], qb?.DiscountAmt ?? 0, qb?.DiscountDeferredFlg ?? 'N', qb?.CreditAppliedAmt ?? 0, qb?.GstTreatment, qb?.GstRate);
   const services = [...new Set([...(qa?.Lines ?? []), ...(qb?.Lines ?? [])].map((l) => l.AccServiceType))];
   const hrs = (q: Quote | undefined, s: string) => {
     const l = q?.Lines.find((x) => x.AccServiceType === s);
@@ -105,7 +105,7 @@ export function QuotePreviewDialog({ quote, onClose }: { quote: Quote | null; on
   const e = db.enquiries.find((x) => x.EnquiryId === quote.fkEnquiryId);
   const c = db.customers.find((x) => x.CustId === e?.fkCustId);
   const ct = db.contacts.find((x) => x.ContId === e?.fkContId);
-  const totals = quoteTotals(quote.Lines, quote.DiscountAmt, quote.DiscountDeferredFlg, quote.CreditAppliedAmt);
+  const totals = quoteTotals(quote.Lines, quote.DiscountAmt, quote.DiscountDeferredFlg, quote.CreditAppliedAmt, quote.GstTreatment, quote.GstRate);
   return (
     <Dialog open={!!quote} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[92dvh] max-w-3xl overflow-y-auto bg-muted/60 p-6">
@@ -162,8 +162,9 @@ export function QuotePreviewDialog({ quote, onClose }: { quote: Quote | null; on
             {totals.AppliedQuoteDiscountAmt > 0 && <div className="flex justify-between"><span>Quote discount</span><span className="num">− {fmtINR(totals.AppliedQuoteDiscountAmt)}</span></div>}
             {totals.CreditAppliedAmt > 0 && <div className="flex justify-between"><span>Client credit</span><span className="num">− {fmtINR(totals.CreditAppliedAmt)}</span></div>}
             <div className="flex justify-between border-t pt-1"><span>Taxable amount</span><span className="num">{fmtINR(totals.TaxableAmount)}</span></div>
-            <div className="flex justify-between"><span>CGST (9%)</span><span className="num">{fmtINR(totals.CgstAmt)}</span></div>
-            <div className="flex justify-between"><span>SGST (9%)</span><span className="num">{fmtINR(totals.SgstAmt)}</span></div>
+            {(quote.GstTreatment ?? 'INTRA') === 'INTRA' && <><div className="flex justify-between"><span>CGST ({(quote.GstRate ?? 18) / 2}%)</span><span className="num">{fmtINR(totals.CgstAmt)}</span></div>
+            <div className="flex justify-between"><span>SGST ({(quote.GstRate ?? 18) / 2}%)</span><span className="num">{fmtINR(totals.SgstAmt)}</span></div></>}
+            {quote.GstTreatment === 'INTER' && <div className="flex justify-between"><span>IGST ({quote.GstRate ?? 18}%)</span><span className="num">{fmtINR(totals.IgstAmt)}</span></div>}
             <div className="flex justify-between border-t-2 border-slate-800 pt-1 text-sm font-bold"><span>Total including GST</span><span className="num">{fmtINR(totals.TotalAmt)}</span></div>
           </div>
           {totals.DeferredDiscountAmt > 0 && <p className="ml-auto mt-2 max-w-56 text-right text-[10px] text-amber-700">₹{fmtINR(totals.DeferredDiscountAmt)} reserved for the client’s next project. Not deducted from this quotation.</p>}

@@ -154,12 +154,12 @@ function PinnedStrip() {
           <Popover><PopoverTrigger asChild><button type="button" className="flex items-center gap-1.5 rounded hover:bg-accent" aria-label="View quote versions">
             <span className="num text-xs">{latest.QuoteNo.split('/').pop()}</span>
             <span className="rounded bg-primary/10 px-1 text-[10px] font-bold text-primary">V{latest.VersionNo}</span>
-            <span className="num">{fmtINR(quoteTotals(latest.Lines, latest.DiscountAmt, latest.DiscountDeferredFlg, latest.CreditAppliedAmt).TotalAmt)}</span>
+            <span className="num">{fmtINR(quoteTotals(latest.Lines, latest.DiscountAmt, latest.DiscountDeferredFlg, latest.CreditAppliedAmt, latest.GstTreatment, latest.GstRate).TotalAmt)}</span>
             <Chip className="text-[10px]">{effectiveStatus(latest)}</Chip>
             <span aria-hidden="true">▾</span>
           </button></PopoverTrigger><PopoverContent align="start" className="max-h-72 w-72 overflow-y-auto p-2">
             <div className="px-2 py-1 text-xs font-semibold">Quote versions</div>
-            {quotes.map((quote) => <button key={quote.QuoteId} className="flex w-full items-center justify-between gap-2 rounded px-2 py-2 text-left text-xs hover:bg-accent" onClick={() => ws.openPreview(quote)}><span>{quote.QuoteNo} · V{quote.VersionNo}<br /><span className="text-muted-foreground">{quote.QuoteStatus}</span></span><strong>{fmtINR(quoteTotals(quote.Lines, quote.DiscountAmt, quote.DiscountDeferredFlg, quote.CreditAppliedAmt).TotalAmt)}</strong></button>)}
+            {quotes.map((quote) => <button key={quote.QuoteId} className="flex w-full items-center justify-between gap-2 rounded px-2 py-2 text-left text-xs hover:bg-accent" onClick={() => ws.openPreview(quote)}><span>{quote.QuoteNo} · V{quote.VersionNo}<br /><span className="text-muted-foreground">{quote.QuoteStatus}</span></span><strong>{fmtINR(quoteTotals(quote.Lines, quote.DiscountAmt, quote.DiscountDeferredFlg, quote.CreditAppliedAmt, quote.GstTreatment, quote.GstRate).TotalAmt)}</strong></button>)}
           </PopoverContent></Popover>
         ) : (
           <span className="text-muted-foreground">No quote yet</span>

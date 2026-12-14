@@ -138,7 +138,7 @@ function QuotesTab() {
   const [sel, setSel] = useState<number[]>([]);
   const chart = [...quotes].reverse().map((q) => {
     const hrs = q.Lines.reduce((s, l) => s + l.EstHrs + l.EstMin / 60, 0) || 1;
-    return { v: `V${q.VersionNo}`, rate: Math.round(q.SubTotal / hrs), net: Math.round(quoteTotals(q.Lines, q.DiscountAmt, q.DiscountDeferredFlg, q.CreditAppliedAmt).TotalAmt / hrs) };
+    return { v: `V${q.VersionNo}`, rate: Math.round(q.SubTotal / hrs), net: Math.round(quoteTotals(q.Lines, q.DiscountAmt, q.DiscountDeferredFlg, q.CreditAppliedAmt, q.GstTreatment, q.GstRate).TotalAmt / hrs) };
   });
   if (!quotes.length)
     return <EmptyState icon={<FileText className="h-5 w-5" />} title="No quotes yet" body="Build the first quote from the conversation." action={canPerformAction('quotes', 'create') ? <Button size="sm" onClick={() => ws.openQuote({ mode: 'new' })} data-testid="button-first-quote">+ New Quote</Button> : undefined} />;
@@ -155,7 +155,7 @@ function QuotesTab() {
             <button className="min-w-0 flex-1 text-left" onClick={() => ws.openPreview(q)}>
               <div className="flex items-center gap-1.5">
                 <span className="rounded bg-primary px-1 text-[10px] font-bold text-primary-foreground">V{q.VersionNo}</span>
-                <span className="num text-[13px] font-bold">{fmtINR(quoteTotals(q.Lines, q.DiscountAmt, q.DiscountDeferredFlg, q.CreditAppliedAmt).TotalAmt)}</span>
+                <span className="num text-[13px] font-bold">{fmtINR(quoteTotals(q.Lines, q.DiscountAmt, q.DiscountDeferredFlg, q.CreditAppliedAmt, q.GstTreatment, q.GstRate).TotalAmt)}</span>
                 <Chip className="ml-auto text-[10px]">{effectiveStatus(q)}</Chip>
               </div>
               <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">

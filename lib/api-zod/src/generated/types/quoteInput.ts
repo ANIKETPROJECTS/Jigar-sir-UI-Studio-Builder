@@ -9,6 +9,7 @@ import type { QuoteDetInput } from './quoteDetInput';
 import type { QuoteInputApprovalStatus } from './quoteInputApprovalStatus';
 import type { QuoteInputDiscountAdjustFlg } from './quoteInputDiscountAdjustFlg';
 import type { QuoteInputDiscountDeferredFlg } from './quoteInputDiscountDeferredFlg';
+import type { QuoteInputGstTreatment } from './quoteInputGstTreatment';
 import type { QuoteInputQuoteStatus } from './quoteInputQuoteStatus';
 
 export interface QuoteInput {
@@ -28,5 +29,7 @@ export interface QuoteInput {
   CreditAppliedAmt: number;
   SubTotal: number;
   TotalAmt: number;
+  GstTreatment?: QuoteInputGstTreatment;
+  GstRate?: number;
   Lines: QuoteDetInput[];
 }

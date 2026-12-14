@@ -109,6 +109,20 @@ export async function getPrismMenuScope(
 export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap> {
   const pool = requirePrismPool();
   await assertPrbSchema(pool);
+  let companyGst: string | null = null;
+  let gstConfigurationError: string | null = null;
+  try {
+    const companyRows = await pool.request().query<SqlRow>(
+      "SELECT TOP (2) [CompGstNo] FROM [dbo].[mCompany] ORDER BY [pkCompId]",
+    );
+    if (companyRows.recordset.length !== 1) {
+      gstConfigurationError = "Exactly one company record is required to determine quote GST.";
+    } else {
+      companyGst = stringValue(companyRows.recordset[0], "CompGstNo");
+    }
+  } catch {
+    gstConfigurationError = "Company GST details could not be read. Check database access to dbo.mCompany.";
+  }
 
   const userManagementInstalled = await webUserManagementInstalled();
   const menus = new Map<string, MenuScope | null>();
@@ -558,6 +572,13 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
         CASE WHEN COL_LENGTH(N'mkt.PRB_QuoteMain', N'DiscountDeferredFlg') IS NULL THEN 0 ELSE 1 END AS deferredInstalled,
         CASE WHEN COL_LENGTH(N'mkt.PRB_QuoteMain', N'CreditAppliedAmt') IS NULL THEN 0 ELSE 1 END AS creditInstalled
     `);
+    const quoteGstSchema = await pool.request().query<{ installed: number }>(`
+      SELECT CASE WHEN COL_LENGTH(N'mkt.PRB_QuoteMain', N'GstTreatment') IS NOT NULL
+        AND COL_LENGTH(N'mkt.PRB_QuoteMain', N'GstRate') IS NOT NULL THEN 1 ELSE 0 END AS installed
+    `);
+    const quoteGstSelect = quoteGstSchema.recordset[0]?.installed === 1
+      ? "[GstTreatment], [GstRate]"
+      : "CAST('INTRA' AS varchar(16)) AS [GstTreatment], CAST(18 AS decimal(5,2)) AS [GstRate]";
     const quoteFinanceSelect = [
       quoteCarryForwardSchema.recordset[0]?.deferredInstalled === 1
         ? "[DiscountDeferredFlg]"
@@ -606,6 +627,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
                [QuoteDate], [ValidTill], [QuoteStatus], [ApprovalStatus],
                [ScopeOfWork], [Terms], [DiscountAmt], [DiscountAdjustFlg],
                ${quoteFinanceSelect},
+               ${quoteGstSelect},
                [SubTotal], [TotalAmt], [fkUserIDO], [fkUserID],
                [CreateDate], [ModifiedDate]
         FROM [mkt].[PRB_QuoteMain]
@@ -759,6 +781,8 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
         DiscountAdjustFlg: ynValue(row, "DiscountAdjustFlg"),
         DiscountDeferredFlg: ynValue(row, "DiscountDeferredFlg"),
         CreditAppliedAmt: numberValue(row, "CreditAppliedAmt"),
+        GstTreatment: stringValue(row, "GstTreatment") as NonNullable<Quote["GstTreatment"]>,
+        GstRate: numberValue(row, "GstRate", 18),
         SubTotal: numberValue(row, "SubTotal"),
         TotalAmt: numberValue(row, "TotalAmt"),
         Lines: linesByQuote.get(quoteId) ?? [],
@@ -830,6 +854,8 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
     contacts,
     projects,
     clientCredits,
+    companyGst,
+    gstConfigurationError,
     enquiries,
     interactions,
     quotes,

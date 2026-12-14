@@ -137,6 +137,8 @@ BEGIN TRY
       [DiscountAdjustFlg] varchar(2) NOT NULL CONSTRAINT [DF_PRB_QuoteMain_DiscountAdjustFlg] DEFAULT ('N'),
       [DiscountDeferredFlg] varchar(2) NOT NULL CONSTRAINT [DF_PRB_QuoteMain_DiscountDeferredFlg] DEFAULT ('N'),
       [CreditAppliedAmt] decimal(18,2) NOT NULL CONSTRAINT [DF_PRB_QuoteMain_CreditAppliedAmt] DEFAULT (0),
+      [GstTreatment] varchar(16) NOT NULL CONSTRAINT [DF_PRB_QuoteMain_GstTreatment] DEFAULT ('INTRA'),
+      [GstRate] decimal(5,2) NOT NULL CONSTRAINT [DF_PRB_QuoteMain_GstRate] DEFAULT (18),
       [SubTotal] decimal(18,2) NOT NULL CONSTRAINT [DF_PRB_QuoteMain_SubTotal] DEFAULT (0),
       [TotalAmt] decimal(18,2) NOT NULL CONSTRAINT [DF_PRB_QuoteMain_TotalAmt] DEFAULT (0),
       [fkUserIDO] bigint NOT NULL,

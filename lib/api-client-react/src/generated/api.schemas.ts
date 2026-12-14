@@ -547,6 +547,15 @@ export const QuoteDiscountDeferredFlg = {
   N: 'N',
 } as const;
 
+export type QuoteGstTreatment = typeof QuoteGstTreatment[keyof typeof QuoteGstTreatment];
+
+
+export const QuoteGstTreatment = {
+  INTRA: 'INTRA',
+  INTER: 'INTER',
+  NONE: 'NONE',
+} as const;
+
 export type Quote = Audit & {
   QuoteId: number;
   fkEnquiryId: number;
@@ -564,6 +573,8 @@ export type Quote = Audit & {
   CreditAppliedAmt: number;
   SubTotal: number;
   TotalAmt: number;
+  GstTreatment?: QuoteGstTreatment;
+  GstRate?: number;
   Lines: QuoteDet[];
 };
 
@@ -616,6 +627,10 @@ export interface PrismBootstrap {
   contacts: Contact[];
   projects: Project[];
   clientCredits: ClientCreditBalance[];
+  /** @nullable */
+  companyGst?: string | null;
+  /** @nullable */
+  gstConfigurationError?: string | null;
   enquiries: Enquiry[];
   interactions: EnquiryInteraction[];
   quotes: Quote[];
@@ -1140,6 +1155,15 @@ export const QuoteInputDiscountDeferredFlg = {
   N: 'N',
 } as const;
 
+export type QuoteInputGstTreatment = typeof QuoteInputGstTreatment[keyof typeof QuoteInputGstTreatment];
+
+
+export const QuoteInputGstTreatment = {
+  INTRA: 'INTRA',
+  INTER: 'INTER',
+  NONE: 'NONE',
+} as const;
+
 export type QuoteDetInputAmountManualFlg = typeof QuoteDetInputAmountManualFlg[keyof typeof QuoteDetInputAmountManualFlg];
 
 
@@ -1175,6 +1199,8 @@ export interface QuoteInput {
   CreditAppliedAmt: number;
   SubTotal: number;
   TotalAmt: number;
+  GstTreatment?: QuoteInputGstTreatment;
+  GstRate?: number;
   Lines: QuoteDetInput[];
 }
 

@@ -52,7 +52,7 @@ export function templateCtx(e: Enquiry, q?: Quote | null) {
     ClientName: db.c?.CustName ?? '',
     ContactPerson: db.ct?.ContPerson ?? db.c?.ContactPerson ?? '',
     QuoteNo: q ? `${q.QuoteNo} V${q.VersionNo}` : '',
-    Total: q ? fmtINR(quoteTotals(q.Lines, q.DiscountAmt, q.DiscountDeferredFlg, q.CreditAppliedAmt).TotalAmt) : '',
+    Total: q ? fmtINR(quoteTotals(q.Lines, q.DiscountAmt, q.DiscountDeferredFlg, q.CreditAppliedAmt, q.GstTreatment, q.GstRate).TotalAmt) : '',
     ValidTill: q ? fmtDate(q.ValidTill) : '',
     UserName: service.getUsers().find((user) => user.UserId === CURRENT_USER_ID)?.UserName ?? '',
   };

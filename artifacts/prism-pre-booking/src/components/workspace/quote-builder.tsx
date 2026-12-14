@@ -4,7 +4,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Button } from '@/components/ui/button';
 import { Chip, EditableList, YNToggle, inputCls } from '@/components/common';
 import { useDb } from '@/mock/store';
-import { availableProjectCredit, canPerformAction, DISCOUNT_THRESHOLD_PCT, TEMPLATES, calcLineAmount, quoteDiscountTotal, quoteTotals, service, type Channel, type Enquiry, type Quote, type QuoteDet } from '@/mock/live-data';
+import { availableProjectCredit, canPerformAction, DISCOUNT_THRESHOLD_PCT, TEMPLATES, calcLineAmount, quoteDiscountTotal, quoteGstTreatment, quoteTotals, service, type Channel, type Enquiry, type Quote, type QuoteDet } from '@/mock/live-data';
 import { fmtINR, fromLocalInput, toLocalInput } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
@@ -51,11 +51,23 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
   const [msg, setMsg] = useState('');
   const [subject, setSubject] = useState('');
   const clientCreditAvailable = availableProjectCredit(db.clientCredits, enquiry.fkCustId);
+  let gstError = db.gstConfigurationError ?? null;
+  let currentTreatment: "INTRA" | "INTER" | "NONE" = "INTRA";
+  try {
+    if (db.companyGst == null && !gstError) throw new Error("Company GST details are unavailable.");
+    const client = db.customers.find((customer) => customer.CustId === enquiry.fkCustId);
+    if (!client) throw new Error("Client GST details are unavailable.");
+    currentTreatment = quoteGstTreatment(db.companyGst, client.GstNum);
+  } catch (error) {
+    gstError = error instanceof Error ? error.message : "GST details are unavailable.";
+  }
 
   useEffect(() => {
     if (!mode) return;
     const d = buildDraft(mode, enquiry, service.getQuotes(enquiry.EnquiryId));
     if (mode.mode !== 'edit') {
+      d.q.GstTreatment = currentTreatment;
+      d.q.GstRate = currentTreatment === 'NONE' ? 0 : 18;
       d.q.CreditAppliedAmt = clientCreditAvailable;
       if (mode.mode === 'revise' && d.q.DiscountAdjustFlg === 'Y') d.q.DiscountDeferredFlg = 'Y';
     }
@@ -64,7 +76,7 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
     setSendOpen(mode.mode === 'edit' && d.q.QuoteStatus !== 'Draft');
   }, [mode, clientCreditAvailable]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const totals = useMemo(() => quoteTotals(q?.Lines ?? [], q?.DiscountAmt ?? 0, q?.DiscountDeferredFlg ?? 'N', q?.CreditAppliedAmt ?? 0), [q]);
+  const totals = useMemo(() => quoteTotals(q?.Lines ?? [], q?.DiscountAmt ?? 0, q?.DiscountDeferredFlg ?? 'N', q?.CreditAppliedAmt ?? 0, q?.GstTreatment, q?.GstRate), [q]);
   const over = totals.pct > DISCOUNT_THRESHOLD_PCT;
 
   useEffect(() => {
@@ -76,6 +88,7 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
   }, [sendOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!q || !mode || !canSave) return null;
+  const gstBlocked = Boolean(gstError && !q.QuoteId);
   const setL = (i: number, patch: Partial<QuoteDet>) =>
     setQ((x) => {
       if (!x) return x;
@@ -110,6 +123,10 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
     && totals.SubTotal > 0;
 
   const persist = async (): Promise<Quote | null> => {
+    if (gstError && !q.QuoteId) {
+      toast({ title: 'Cannot calculate GST', description: gstError, variant: 'destructive' });
+      return null;
+    }
     if (!valid) {
       toast({ title: 'Add at least one line with an amount', variant: 'destructive' });
       return null;
@@ -186,7 +203,7 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
             <div className="rounded-xl border border-primary/20 bg-accent/30 p-3 text-xs" data-testid="previous-quote-details">
               <div className="flex flex-wrap justify-between gap-2 font-semibold">
                 <span>Previous quote: {prev.QuoteNo} V{prev.VersionNo}</span>
-                <span>Previous total including GST: {fmtINR(quoteTotals(prev.Lines, prev.DiscountAmt, prev.DiscountDeferredFlg, prev.CreditAppliedAmt).TotalAmt)}</span>
+                <span>Previous total including GST: {fmtINR(quoteTotals(prev.Lines, prev.DiscountAmt, prev.DiscountDeferredFlg, prev.CreditAppliedAmt, prev.GstTreatment, prev.GstRate).TotalAmt)}</span>
               </div>
               <div className="mt-2 space-y-1">
                 {prev.Lines.map((line, index) => (
@@ -274,9 +291,11 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
                 {totals.DeferredDiscountAmt > 0 && <div className="flex justify-between text-amber-700 dark:text-amber-300"><span>Reserved for next project</span><span className="num">{fmtINR(totals.DeferredDiscountAmt)}</span></div>}
                 <div className="flex justify-between text-xs"><span className="text-muted-foreground">Total discount offered</span><span className="num">{totals.pct.toFixed(1)}%</span></div>
                 <div className="flex justify-between border-t pt-1"><span className="text-muted-foreground">Taxable amount</span><span className="num">{fmtINR(totals.TaxableAmount)}</span></div>
-                <div className="flex justify-between"><span className="text-muted-foreground">CGST (9%)</span><span className="num">{fmtINR(totals.CgstAmt)}</span></div>
-                <div className="flex justify-between"><span className="text-muted-foreground">SGST (9%)</span><span className="num">{fmtINR(totals.SgstAmt)}</span></div>
-                <div className="flex items-baseline justify-between border-t pt-1.5"><span className="font-bold">Total including GST</span><span className="num text-xl font-bold" data-testid="text-quote-total">{fmtINR(totals.TotalAmt)}</span></div>
+                {gstBlocked && <div className="text-xs text-destructive">{gstError}</div>}
+                {!gstBlocked && (q.GstTreatment ?? 'INTRA') === 'INTRA' && <><div className="flex justify-between"><span className="text-muted-foreground">CGST ({(q.GstRate ?? 18) / 2}%)</span><span className="num">{fmtINR(totals.CgstAmt)}</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">SGST ({(q.GstRate ?? 18) / 2}%)</span><span className="num">{fmtINR(totals.SgstAmt)}</span></div></>}
+                {!gstBlocked && q.GstTreatment === 'INTER' && <div className="flex justify-between"><span className="text-muted-foreground">IGST ({q.GstRate ?? 18}%)</span><span className="num">{fmtINR(totals.IgstAmt)}</span></div>}
+                <div className="flex items-baseline justify-between border-t pt-1.5"><span className="font-bold">Total including GST</span><span className="num text-xl font-bold" data-testid="text-quote-total">{gstBlocked ? 'Unavailable' : fmtINR(totals.TotalAmt)}</span></div>
               </div>
               {over && (
                 <div className="panel-in flex gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-[12.5px] text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200" data-testid="banner-approval">
@@ -310,7 +329,7 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
           <span className="text-xs text-muted-foreground">Ctrl+Enter saves draft · Esc closes</span>
           <div className="ml-auto flex flex-wrap gap-2">
             <Button variant="ghost" onClick={onClose}>Cancel</Button>
-            <Button variant="outline" className="gap-1.5" onClick={() => onPreview({ ...q, SubTotal: totals.SubTotal, TotalAmt: totals.TotalAmt })} data-testid="button-preview-pdf"><Eye className="h-4 w-4" /> Preview PDF</Button>
+            <Button variant="outline" className="gap-1.5" disabled={gstBlocked} onClick={() => onPreview({ ...q, SubTotal: totals.SubTotal, TotalAmt: totals.TotalAmt })} data-testid="button-preview-pdf"><Eye className="h-4 w-4" /> Preview PDF</Button>
             <Button variant="outline" className="gap-1.5" onClick={saveDraft} data-testid="button-save-draft"><Save className="h-4 w-4" /> Save Draft</Button>
             {canSend && sendOpen ? (
               <Button className="gap-1.5" onClick={send} data-testid="button-confirm-send"><SendHorizontal className="h-4 w-4" /> Log as sent via {ch}</Button>
