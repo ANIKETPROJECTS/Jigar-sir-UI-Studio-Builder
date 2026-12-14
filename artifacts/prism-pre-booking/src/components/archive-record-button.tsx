@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/use-toast";
 import { archiveRecord, canPerformAction } from "@/mock/live-data";
 import { useDb } from "@/mock/store";
+import deleteIcon from "@/assets/client-actions/delete.png";
 
 type EntityType = "client" | "contact" | "project" | "enquiry" | "quote";
 
@@ -14,12 +15,14 @@ export function ArchiveRecordButton({
   section,
   label,
   compact = false,
+  clientIcon = false,
 }: {
   entityType: EntityType;
   entityId: number;
   section: string;
   label: string;
   compact?: boolean;
+  clientIcon?: boolean;
 }) {
   const db = useDb();
   const [open, setOpen] = useState(false);
@@ -58,7 +61,7 @@ export function ArchiveRecordButton({
           setOpen(true);
         }}
       >
-        <Archive className="h-4 w-4" />
+        {clientIcon ? <img src={deleteIcon} alt="" className="h-4 w-4 dark:invert" /> : <Archive className="h-4 w-4" />}
         {!compact && <span>Delete</span>}
       </Button>
       <AlertDialog open={open} onOpenChange={(nextOpen) => !busy && setOpen(nextOpen)}>

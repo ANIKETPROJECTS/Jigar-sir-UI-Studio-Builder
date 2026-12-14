@@ -147,7 +147,6 @@ export default function ClientForm() {
               <ArrowLeft className="h-4 w-4" />
             </button>
             <div className="min-w-0 flex-1">
-              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Customer Master · mCustomer</div>
               <h1 className="truncate text-2xl font-extrabold tracking-tight">{isNew ? 'New Client' : f.CustName || 'Untitled client'}</h1>
             </div>
             {!isNew && (

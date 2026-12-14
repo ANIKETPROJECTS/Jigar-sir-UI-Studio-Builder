@@ -100,9 +100,6 @@ export function AppShell({ children }: { children: ReactNode }) {
             );
           })}
         </nav>
-        <div className="mt-auto hidden px-2 text-[10.5px] leading-snug text-muted-foreground xl:block">
-          PRISM pre-booking workspace. Records are stored in the PRISM database.
-        </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">

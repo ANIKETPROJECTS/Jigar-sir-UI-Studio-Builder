@@ -28,7 +28,7 @@ interface TextFieldProps {
   autoFocus?: boolean;
   dbName?: string;
 }
-export function TextField({ label, value, onChange, max, required, error, hint, placeholder, textarea, rows = 3, type = 'text', testid, list, className, disabled, autoFocus, dbName }: TextFieldProps) {
+export function TextField({ label, value, onChange, max, required, error, placeholder, textarea, rows = 3, type = 'text', testid, list, className, disabled, autoFocus }: TextFieldProps) {
   const id = useId();
   const len = String(value ?? '').length;
   return (
@@ -37,7 +37,6 @@ export function TextField({ label, value, onChange, max, required, error, hint, 
         <label htmlFor={id} className="text-[13px] font-semibold text-foreground/85">
           {label}
           {required && <span className="ml-0.5 text-destructive">*</span>}
-          {dbName && <span className="ml-1.5 font-mono text-[10px] font-normal text-muted-foreground/70">{dbName}</span>}
         </label>
         {max ? (
           <span className={cn('num text-[10.5px] tabular-nums', len > max ? 'text-destructive' : len > max * 0.85 ? 'text-amber-600' : 'text-muted-foreground/70')}>
@@ -55,8 +54,6 @@ export function TextField({ label, value, onChange, max, required, error, hint, 
           <AlertCircle className="h-3 w-3" />
           {error}
         </p>
-      ) : hint ? (
-        <p className="text-xs text-muted-foreground">{hint}</p>
       ) : null}
     </div>
   );
@@ -71,12 +68,11 @@ export function FieldLabel({ children, required }: { children: ReactNode; requir
   );
 }
 
-export function YNToggle({ label, value, onChange, testid, hint }: { label: string; value: YN; onChange: (v: YN) => void; testid?: string; hint?: string }) {
+export function YNToggle({ label, value, onChange, testid }: { label: string; value: YN; onChange: (v: YN) => void; testid?: string; hint?: string }) {
   return (
     <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border bg-card px-3 py-2.5">
       <span>
         <span className="block text-[13px] font-semibold">{label}</span>
-        {hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
       </span>
       <Switch data-testid={testid} checked={value === 'Y'} onCheckedChange={(c) => onChange(c ? 'Y' : 'N')} />
     </label>
@@ -160,13 +156,12 @@ export function EmptyState({ icon, title, body, action }: { icon: ReactNode; tit
   );
 }
 
-export function SectionCard({ title, desc, children, actions, className }: { title: ReactNode; desc?: string; children: ReactNode; actions?: ReactNode; className?: string }) {
+export function SectionCard({ title, children, actions, className }: { title: ReactNode; desc?: string; children: ReactNode; actions?: ReactNode; className?: string }) {
   return (
     <section className={cn('rounded-2xl border bg-card shadow-sm', className)}>
       <header className="flex items-center justify-between gap-3 border-b px-5 py-3.5">
         <div>
           <h2 className="text-[15px] font-bold">{title}</h2>
-          {desc && <p className="text-xs text-muted-foreground">{desc}</p>}
         </div>
         {actions}
       </header>

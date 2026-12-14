@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Link, useLocation } from 'wouter';
-import { ArrowDown, ArrowUp, Building2, Pencil, Plus, Search } from 'lucide-react';
+import { useLocation } from 'wouter';
+import { ArrowDown, ArrowUp, Building2, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Chip, EmptyState, inputCls } from '@/components/common';
 import { useDb } from '@/mock/store';
@@ -8,6 +8,9 @@ import type { Customer } from '@/mock/live-data';
 import { cn } from '@/lib/utils';
 import { ArchiveRecordButton } from '@/components/archive-record-button';
 import { canPerformAction, isArchivedRecord } from '@/mock/live-data';
+import { ClientDetailsDialog } from '@/components/client-details-dialog';
+import viewIcon from '@/assets/client-actions/view.png';
+import editIcon from '@/assets/client-actions/edit.png';
 
 type SortKey = 'CustName' | 'CustAlias' | 'ContactPerson' | 'Mobile' | 'CustMail' | 'GstNum' | 'open';
 const OPEN_STAGES = ['New', 'Contacted', 'Quote Sent', 'Negotiation', 'On Hold'];
@@ -16,6 +19,7 @@ export default function ClientsList() {
   const db = useDb();
   const [, navigate] = useLocation();
   const [q, setQ] = useState('');
+  const [viewClientId, setViewClientId] = useState<number | null>(null);
   const [filter, setFilter] = useState<'Active' | 'Inactive' | 'All'>('Active');
   const [sort, setSort] = useState<{ k: SortKey; dir: 1 | -1 }>({ k: 'CustName', dir: 1 });
   const openCount = (id: number) => db.enquiries.filter((e) => e.fkCustId === id && !isArchivedRecord('enquiry', e.EnquiryId) && OPEN_STAGES.includes(e.Stage)).length;
@@ -50,7 +54,6 @@ export default function ClientsList() {
       <div className="mx-auto max-w-7xl px-4 py-6 md:px-8">
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <div className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Customer Master</div>
             <h1 className="text-2xl font-extrabold tracking-tight">Clients</h1>
           </div>
           {canCreate && <Button onClick={() => navigate('/clients/new')} data-testid="button-new-client" className="gap-1.5">
@@ -92,9 +95,9 @@ export default function ClientsList() {
                 </thead>
                 <tbody>
                   {rows.map((c) => (
-                    <tr key={c.CustId} onClick={() => canEdit && navigate(`/clients/${c.CustId}`)} className={cn('border-b transition-colors last:border-0 hover:bg-accent/50', canEdit && 'cursor-pointer')} data-testid={`row-client-${c.CustId}`}>
+                    <tr key={c.CustId} onClick={() => setViewClientId(c.CustId)} className="cursor-pointer border-b transition-colors last:border-0 hover:bg-accent/50" data-testid={`row-client-${c.CustId}`}>
                       <td className="px-3 py-3 font-semibold">
-                        {canEdit ? <Link href={`/clients/${c.CustId}`} className="hover:text-primary" onClick={(e) => e.stopPropagation()}>{c.CustName}</Link> : c.CustName}
+                        <button type="button" className="text-left hover:text-primary" onClick={(e) => { e.stopPropagation(); setViewClientId(c.CustId); }}>{c.CustName}</button>
                       </td>
                       <td className="px-3 py-3 text-muted-foreground">{c.CustAlias}</td>
                       <td className="px-3 py-3">{c.ContactPerson || '—'}</td>
@@ -107,8 +110,9 @@ export default function ClientsList() {
                       <td className="px-3 py-3">{c.Active === 'Y' ? <Chip tone="teal">Active</Chip> : <Chip>Inactive</Chip>}</td>
                       <td className="px-3 py-2 text-right" onClick={(event) => event.stopPropagation()}>
                         <div className="inline-flex items-center gap-1">
-                          {canEdit && <Button type="button" variant="ghost" size="icon" aria-label={`Edit ${c.CustName}`} onClick={() => navigate(`/clients/${c.CustId}`)}><Pencil className="h-4 w-4" /></Button>}
-                          <ArchiveRecordButton entityType="client" entityId={c.CustId} section="clients" label={c.CustName} />
+                          <Button type="button" variant="ghost" size="icon" aria-label={`View ${c.CustName}`} title="View" onClick={() => setViewClientId(c.CustId)}><img src={viewIcon} alt="" className="h-4 w-4 dark:invert" /></Button>
+                          {canEdit && <Button type="button" variant="ghost" size="icon" aria-label={`Edit ${c.CustName}`} title="Edit" onClick={() => navigate(`/clients/${c.CustId}`)}><img src={editIcon} alt="" className="h-4 w-4 dark:invert" /></Button>}
+                          <ArchiveRecordButton entityType="client" entityId={c.CustId} section="clients" label={c.CustName} compact clientIcon />
                         </div>
                       </td>
                     </tr>
@@ -118,6 +122,7 @@ export default function ClientsList() {
             </div>
           )}
         </div>
+        <ClientDetailsDialog client={db.customers.find((client) => client.CustId === viewClientId) ?? null} onClose={() => setViewClientId(null)} />
       </div>
     </div>
   );

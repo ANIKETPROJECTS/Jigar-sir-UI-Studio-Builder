@@ -133,11 +133,10 @@ function ActivityRow({ entry, expanded, onToggle }: { entry: PrismActivityEntry;
         </td>
         <td className="px-3 py-3 align-top"><ActionPill action={entry.Action} /></td>
         <td className="px-3 py-3 align-top">
-          <span className="inline-flex rounded bg-muted/80 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{entry.EntityType || entry.TableName}</span>
+          <span className="inline-flex rounded bg-muted/80 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{entry.EntityType || 'Record'}</span>
         </td>
         <td className="px-3 py-3 align-top">
           <div className="mt-1 max-w-[220px] truncate text-[12px] font-semibold text-foreground" title={entry.RecordLabel}>{entry.RecordLabel || 'Untitled record'}</div>
-          <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">{entry.TableName} · {entry.RecordId}</div>
         </td>
         <td className="max-w-[360px] px-3 py-3 align-top text-[12px] leading-5 text-[#47516a]">{entry.Summary || 'Record changed'}</td>
       </tr>
@@ -147,7 +146,6 @@ function ActivityRow({ entry, expanded, onToggle }: { entry: PrismActivityEntry;
             <div className="ml-7 rounded-lg border border-[#dfe3f0] bg-white p-3.5">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="text-[10px] font-bold uppercase tracking-[0.13em] text-muted-foreground">Changed fields <span className="ml-2 font-mono font-medium tracking-normal">event {entry.LogId}</span></div>
-                <span className="font-mono text-[10px] text-muted-foreground">{entry.TableName} / {entry.RecordId}</span>
               </div>
               {changes.length > 0 ? (
                 <div className="max-h-[480px] overflow-auto rounded-md border border-[#e4e7ef]">
@@ -162,7 +160,7 @@ function ActivityRow({ entry, expanded, onToggle }: { entry: PrismActivityEntry;
                     <tbody>
                       {changes.map((change) => (
                         <tr key={change.field} className="border-b border-[#edf0f5] last:border-0">
-                          <td className="px-3 py-2 align-top font-mono text-[10px] font-semibold text-[#5b6480]">{change.field}</td>
+                          <td className="px-3 py-2 align-top font-mono text-[10px] font-semibold text-[#5b6480]">{change.field.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ')}</td>
                           <td className="max-w-[330px] whitespace-pre-wrap break-words px-3 py-2 align-top font-mono text-[10px] leading-4 text-[#6d5960]">{displayAuditValue(change.before, change.before === undefined && entry.OldValue === null)}</td>
                           <td className="max-w-[330px] whitespace-pre-wrap break-words px-3 py-2 align-top font-mono text-[10px] leading-4 text-[#38665d]">{change.after === undefined && entry.NewValue === null && entry.Action === 'DELETE' ? 'Deleted with record' : displayAuditValue(change.after, change.after === undefined && entry.NewValue === null)}</td>
                         </tr>

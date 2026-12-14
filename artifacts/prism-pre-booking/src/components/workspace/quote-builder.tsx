@@ -314,7 +314,7 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
         </div>
 
         <div className="flex flex-wrap items-center gap-2 border-t bg-card px-6 py-3">
-          <span className="text-xs text-muted-foreground">Ctrl+Enter saves draft · Esc closes</span>
+          <span />
           <div className="ml-auto flex flex-wrap gap-2">
             <Button variant="ghost" onClick={onClose}>Cancel</Button>
             <Button variant="outline" className="gap-1.5" disabled={gstBlocked} onClick={() => onPreview({ ...q, SubTotal: totals.SubTotal, TotalAmt: totals.TotalAmt })} data-testid="button-preview-pdf"><Eye className="h-4 w-4" /> Preview PDF</Button>

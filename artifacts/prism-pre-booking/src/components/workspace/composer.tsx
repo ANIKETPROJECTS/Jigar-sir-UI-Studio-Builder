@@ -213,7 +213,6 @@ export function Composer() {
             </Button>
           </div>
         </div>
-        <div className="mt-1 hidden px-1 text-[10.5px] text-muted-foreground md:block">Enter to log · Shift+Enter new line · / for commands · paste images to attach</div>
         </div>}
     </div>
   );
@@ -257,7 +256,6 @@ function NotePanel({ onClose }: { onClose: () => void }) {
     <PanelShell title="Internal note · visible to your team only" onClose={onClose} footer={<><Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" onClick={save} disabled={!noteBody} data-testid="button-save-note">Add note</Button></>}>
       <div className="space-y-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-[11px] text-muted-foreground">Write plain headings, or type “- ” at a line start for a bullet.</p>
           <div className="flex gap-1.5">
             <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => addLine('• ')} data-testid="button-note-add-bullet">Add bullet</Button>
             <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => addLine('')} data-testid="button-note-add-plain-line">Add plain line</Button>
@@ -332,7 +330,6 @@ function NotePanel({ onClose }: { onClose: () => void }) {
             input.focus();
           });
         }} data-testid="input-note" />
-        <p className="text-[10px] text-muted-foreground">Enter continues a bullet · Shift+Enter inserts a plain line · Ctrl/⌘+Enter saves</p>
       </div>
     </PanelShell>
   );

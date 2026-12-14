@@ -269,7 +269,6 @@ export default function UserManagement() {
                 </label>
                 {((isNew && draft.marketing) || draft.employeeId) && <label className="block text-sm sm:col-span-2"><span className="mb-1 block font-medium">Employee contact number <span className="text-destructive">*</span></span>
                   <input type="tel" className={inputCls} value={draft.contactNumber} maxLength={30} required onChange={(e) => set({ contactNumber: e.target.value })} data-testid="input-employee-contact" />
-                  <span className="mt-1 block text-xs text-muted-foreground">{draft.employeeId ? `Employee ID: ${draft.employeeId}` : 'An employee ID is assigned automatically when saved.'}</span>
                 </label>}
               </div>
 
@@ -279,18 +278,16 @@ export default function UserManagement() {
                   ['admin', 'Management', 'Defaults to every section and action. Choices stay editable.', draft.admin, setAdmin],
                   ['marketing', 'Employee', 'A user who can own enquiries. Employee and management roles are separate.', draft.marketing, setMarketing],
                   ['active', 'Active', 'Inactive users cannot sign in.', draft.active, (v: boolean) => set({ active: v })],
-                ] as const).map(([k, label, hint, val, fn]) => (
+                ] as const).map(([k, label, , val, fn]) => (
                   <label key={k} className="flex cursor-pointer items-start gap-3 rounded-lg border p-4 hover-elevate">
                     <input type="checkbox" disabled={!isNew && (k === 'admin' || k === 'marketing')} className="mt-0.5 h-5 w-5 shrink-0 accent-[hsl(var(--primary))]" checked={val} onChange={(e) => fn(e.target.checked)} data-testid={`checkbox-user-${k}`} />
-                    <span><span className="block text-sm font-semibold">{label}{k === 'admin' && <span className="ml-1 text-[10px] font-medium text-muted-foreground">Admin</span>}</span><span className="block text-xs text-muted-foreground">{hint}</span></span>
+                    <span className="block text-sm font-semibold">{label}{k === 'admin' && <span className="ml-1 text-[10px] font-medium text-muted-foreground">Admin</span>}</span>
                   </label>
                 ))}
               </fieldset>
 
               <fieldset>
                 <legend className="mb-1 flex items-center gap-1.5 text-sm font-medium"><ShieldCheck className="h-4 w-4 text-primary" aria-hidden /> Section permissions</legend>
-                <p className="mb-2 text-xs text-muted-foreground">Enabling a section grants view. Choose what else this person can do inside it. Workspace history is retained; user accounts are deactivated rather than deleted.</p>
-                <p className="mb-2 text-xs text-muted-foreground">Related access is added automatically: Contacts needs Clients; Projects and Workspace need Clients and Contacts; Enquiries and Quotes also need Workspace.</p>
                 {draft.legacy && (
                   <div role="note" className="mb-2 flex gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200" data-testid="notice-permissions-premigration">
                     <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />

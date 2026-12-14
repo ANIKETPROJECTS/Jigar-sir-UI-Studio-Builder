@@ -1,9 +1,17 @@
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap');
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @plugin "@tailwindcss/typography";
 
 @custom-variant dark (&:is(.dark *));
+
+/* Keep previously compact labels readable with the larger application type. */
+[class~="text-[9px]"], [class~="text-[10px]"], [class~="text-[10.5px]"],
+[class~="text-[11px]"], [class~="text-[11.5px]"], [class~="text-[12px]"],
+[class~="text-[12.5px]"], [class~="text-[13px]"] {
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
 
 @theme inline {
   --color-background: hsl(var(--background));
@@ -141,9 +149,9 @@
   --chart-4: 2 70% 52%; /*replace with H S L */
   --chart-5: 262 40% 55%; /*replace with H S L */
 
-  --app-font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
-  --app-font-serif: Georgia, serif;
-  --app-font-mono: 'JetBrains Mono', Menlo, monospace;
+  --app-font-sans: 'Poppins', system-ui, sans-serif;
+  --app-font-serif: 'Poppins', system-ui, sans-serif;
+  --app-font-mono: 'Poppins', system-ui, sans-serif;
   --radius: 0.7rem; /* 8px */
   --shadow-2xs: 0px 2px 0px 0px hsl(228 30% 20% / 0.05); /*replace with H S L */
   --shadow-xs: 0px 2px 0px 0px hsl(228 30% 20% / 0.05); /*replace with H S L */
@@ -312,6 +320,7 @@
 }
 
 @layer base {
+  html { font-size: 17px; }
   * {
     @apply border-border;
   }

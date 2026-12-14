@@ -82,7 +82,7 @@ export default function ProjectForm() {
     fkCustId: !p.fkCustId ? 'Customer is required' : '',
     ProjName: !p.ProjName.trim() ? 'Project Name is required' : p.ProjName.length > 30 ? 'Max 30 characters' : '',
     ProjAlias: !p.ProjAlias.trim() ? 'Short Name is required' : p.ProjAlias.length > 15 ? 'Max 15 characters' : '',
-    ProjType: !p.ProjType ? 'Required' : p.ProjType.length > 10 ? 'DB limit is 10 characters' : '',
+    ProjType: !p.ProjType ? 'Required' : p.ProjType.length > 10 ? 'Maximum 10 characters' : '',
     Notes: p.Notes.length > 500 ? 'Max 500' : '',
   };
   const hasErr = Object.values(errs).some(Boolean);
@@ -139,7 +139,6 @@ export default function ProjectForm() {
               <ArrowLeft className="h-4 w-4" />
             </button>
             <div className="min-w-0 flex-1">
-              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Project Master · mProject + mkt.ProjectMkt</div>
               <h1 className="truncate text-2xl font-extrabold tracking-tight">{isNew ? 'New Project' : p.ProjName}</h1>
             </div>
             <Chip tone={p.fkProjStatusId ? 'primary' : 'muted'}>Desktop status: {mktToDesktop(p.MktStatus) ?? 'none'}</Chip>
@@ -172,17 +171,16 @@ export default function ProjectForm() {
               <SectionCard title="Basic" desc="Existing desktop fields (mProject)">
                 <div className="grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2">
                   <div className="space-y-1.5">
-                    <FieldLabel required>Customer <span className="ml-1 font-mono text-[10px] font-normal text-muted-foreground">fkCustId</span></FieldLabel>
+                    <FieldLabel required>Customer</FieldLabel>
                     <CustomerPicker value={p.fkCustId} onChange={(cid) => { const def = service.getContacts(cid).find((c) => c.DefaultFlg === 'Y'); setP((x) => ({ ...x, fkCustId: cid, fkContId: def?.ContId ?? -1 })); }} onAddNew={() => setQuick(true)} canAddNew={canPerformAction('clients', 'create')} error={tried && !!errs.fkCustId} testid="select-project-customer" />
                     {tried && errs.fkCustId && <p className="text-xs text-destructive">{errs.fkCustId}</p>}
                   </div>
                   <div className="space-y-1.5">
-                    <FieldLabel>Contact Person <span className="ml-1 font-mono text-[10px] font-normal text-muted-foreground">fkContId</span></FieldLabel>
+                    <FieldLabel>Contact Person</FieldLabel>
                     <NativeSelect value={p.fkContId} onChange={(v) => set('fkContId', Number(v))} testid="select-project-contact">
                       <option value={-1}>— None —</option>
                       {contacts.map((c) => <option key={c.ContId} value={c.ContId}>{c.ContPerson} ({c.ContType})</option>)}
                     </NativeSelect>
-                    {!p.fkCustId && <p className="text-xs text-muted-foreground">Select a customer to see contacts</p>}
                   </div>
                   <TextField label="Project Name" dbName="ProjName" required max={30} value={p.ProjName} onChange={(v) => set('ProjName', v)} error={tried ? errs.ProjName : p.ProjName.length > 30 ? errs.ProjName : ''} testid="input-projname" />
                   <TextField label="Short Name" dbName="ProjAlias" required max={15} value={p.ProjAlias} onChange={(v) => set('ProjAlias', v)} error={tried ? errs.ProjAlias : ''} testid="input-projalias" />
@@ -191,7 +189,7 @@ export default function ProjectForm() {
                   <TextField className="md:col-span-2" textarea label="Notes" dbName="Notes" max={500} value={p.Notes} onChange={(v) => set('Notes', v)} error={errs.Notes} testid="input-projnotes" />
                   <YNToggle label="Active" value={p.Active} onChange={(v) => set('Active', v)} testid="switch-projactive" />
                   <div className="flex items-center justify-between rounded-lg border bg-muted/40 px-3 py-2.5">
-                    <span className="text-[13px] font-semibold">Existing system status <span className="font-mono text-[10px] font-normal text-muted-foreground">fkProjStatusId</span></span>
+                    <span className="text-[13px] font-semibold">Existing system status</span>
                     <span className="flex items-center gap-1.5"><Lock className="h-3 w-3 text-muted-foreground" /><Chip tone="primary">{mktToDesktop(p.MktStatus) ?? 'No desktop row'}</Chip></span>
                   </div>
                 </div>
@@ -211,7 +209,7 @@ export default function ProjectForm() {
               >
                 <div className="space-y-5">
                   <div className="space-y-2">
-                    <FieldLabel>Marketing Status <span className="ml-1 font-mono text-[10px] font-normal text-muted-foreground">MktStatus</span></FieldLabel>
+                    <FieldLabel>Marketing Status</FieldLabel>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {MKT_STATUSES.map((s, i) => (
                         <div key={s} className="flex items-center gap-1.5">
@@ -247,17 +245,16 @@ export default function ProjectForm() {
                   <fieldset disabled={locked} title={locked ? lockReason : undefined} className={cn('space-y-5', locked && 'opacity-75')} onClickCapture={() => { if (locked) toast({ title: 'Fields locked', description: lockReason }); }}>
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     <div className="space-y-1.5">
-                      <FieldLabel>Studio In Charge <span className="ml-1 font-mono text-[10px] font-normal text-muted-foreground">fkInChargeUserId</span></FieldLabel>
+                      <FieldLabel>Studio In Charge</FieldLabel>
                       <NativeSelect value={p.fkInChargeUserId} onChange={(v) => set('fkInChargeUserId', Number(v))} testid="select-incharge">
                         {!studioAdmins.some((admin) => admin.UserId === p.fkInChargeUserId) && (
                           <option value={p.fkInChargeUserId} disabled>Existing non-management assignment</option>
                         )}
                         {studioAdmins.map((admin) => <option key={admin.UserId} value={admin.UserId}>{admin.UserName}</option>)}
                       </NativeSelect>
-                      <p className="text-xs text-muted-foreground">Management (Admin) only. Defaults to the current management user.</p>
                     </div>
                     <div className="space-y-1.5">
-                      <FieldLabel>Linked Enquiry <span className="ml-1 font-mono text-[10px] font-normal text-muted-foreground">fkEnquiryId</span></FieldLabel>
+                      <FieldLabel>Linked Enquiry</FieldLabel>
                       {p.fkEnquiryId != null ? (
                         <div className={cn(inputCls, 'flex items-center gap-2 bg-muted/40')}>
                           {enquiry ? (
@@ -276,14 +273,13 @@ export default function ProjectForm() {
                               <option key={item.EnquiryId} value={item.EnquiryId}>{item.EnqNo} — {item.Requirement}</option>
                             )}
                           </NativeSelect>
-                          <p className="text-xs text-muted-foreground">Link the customer’s enquiry to carry this pre-project into conversion.</p>
                         </>
                       ) : <div className={cn(inputCls, 'flex items-center gap-2 bg-muted/40')}>
                         <span className="text-muted-foreground">Not linked</span>
                       </div>}
                     </div>
                     <div className="space-y-1.5 md:col-span-2">
-                      <FieldLabel>Project In-charge <span className="ml-1 font-mono text-[10px] font-normal text-muted-foreground">employee assignment</span></FieldLabel>
+                      <FieldLabel>Project In-charge</FieldLabel>
                       <NativeSelect
                         value={p.projectEmployeeAssignmentRestricted ? '__restricted__' : p.fkProjectInChargeUserId ?? ''}
                         disabled={!db.employeeAssignmentsReady || authUser?.AdminFlg !== 'Y' || p.projectEmployeeAssignmentRestricted}
@@ -367,7 +363,6 @@ export default function ProjectForm() {
 
             {tab === 'Credits & Links' && (
               <SectionCard title="Credits & Links" desc="For social media posts">
-                <p className="mb-3 text-xs font-medium text-primary">Editable at every project status, with project edit permission.</p>
                 <TextField textarea rows={4} label="Credits" dbName="Credits" value={p.Credits} onChange={(v) => set('Credits', v)} testid="input-credits" placeholder="e.g. Sound design & final mix at PRISM Studios, Mumbai" />
                 <div className="mt-5 mb-2 flex items-center justify-between">
                   <FieldLabel>Social Links</FieldLabel>
