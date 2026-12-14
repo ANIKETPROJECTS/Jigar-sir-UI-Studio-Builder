@@ -14,6 +14,8 @@ import { fileTypeOf, fillTemplate, moveStage, runDbAction, stageIdx, sys, templa
 type Panel = null | 'note' | 'call' | 'message' | 'negotiation' | 'attach' | 'followup';
 const M2C: Direction = 'Marketing → Client';
 const C2M: Direction = 'Client → Marketing';
+const CALL_TOPICS: InteractionType[] = ['Pitch', 'Client Feedback', 'Negotiation', 'Follow-up'];
+const CALL_OUTCOMES = ['Interested', 'Needs time', 'Agreed', 'Declined', 'Not reachable', 'Call back later'];
 const SLASH = [
   { cmd: '/quote', label: 'New quote', panel: 'quote' as const },
   { cmd: '/negotiate', label: 'Log negotiation', panel: 'negotiation' as const },
@@ -283,10 +285,25 @@ function CallPanel({ onClose }: { onClose: () => void }) {
   const { enquiry: e } = useWs();
   const [ch, setCh] = useState<Channel>('Call');
   const [dir, setDir] = useState<Direction>(M2C);
+  const [topic, setTopic] = useState<InteractionType | ''>('');
+  const [outcome, setOutcome] = useState('');
+  const [duration, setDuration] = useState('');
   const [summary, setSummary] = useState('');
   const save = async () => {
     if (!summary.trim()) return;
-    const saved = await runDbAction(() => service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'call', Direction: dir, Channel: ch, InteractionType: dir === M2C ? 'Follow-up' : 'Client Feedback', Body: summary.trim(), Subject: '', DeliveryStatus: null, fkQuoteId: null }), 'Call could not be logged');
+    const saved = await runDbAction(() => service.addInteraction({
+      fkEnquiryId: e.EnquiryId,
+      Kind: 'call',
+      Direction: dir,
+      Channel: ch,
+      InteractionType: topic || null,
+      Body: summary.trim(),
+      ...(duration !== '' ? { CallDurationMin: Number(duration) } : {}),
+      ...(outcome ? { CallOutcome: outcome } : {}),
+      Subject: '',
+      DeliveryStatus: null,
+      fkQuoteId: null,
+    }), 'Call could not be logged');
     if (!saved) return;
     if (e.Stage === 'New') moveStage(e, 'Contacted');
     toast({ title: `${ch} logged` });
@@ -300,6 +317,26 @@ function CallPanel({ onClose }: { onClose: () => void }) {
             {(['Call', 'Meeting'] as Channel[]).map((value) => <button type="button" key={value} onClick={() => setCh(value)} className={cn('rounded-md px-2.5 py-1', ch === value ? 'bg-card shadow-sm' : 'text-muted-foreground')}>{value}</button>)}
           </div>
           <DirToggle dir={dir} setDir={setDir} compact />
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3">
+          <div>
+            <span className={lbl}>Topic (optional)</span>
+            <NativeSelect value={topic} onChange={(value) => setTopic(value as InteractionType | '')} testid="select-call-topic">
+              <option value="">Choose a topic</option>
+              {CALL_TOPICS.map((value) => <option key={value}>{value}</option>)}
+            </NativeSelect>
+          </div>
+          <div>
+            <span className={lbl}>Result (optional)</span>
+            <NativeSelect value={outcome} onChange={setOutcome} testid="select-call-outcome">
+              <option value="">Choose a result</option>
+              {CALL_OUTCOMES.map((value) => <option key={value}>{value}</option>)}
+            </NativeSelect>
+          </div>
+          <div>
+            <span className={lbl}>Duration in minutes (optional)</span>
+            <input type="number" min="0" step="1" className={cn(inputCls, 'num')} value={duration} onChange={(ev) => setDuration(ev.target.value)} placeholder="e.g. 15" data-testid="input-call-duration" />
+          </div>
         </div>
         <div>
           <span className={lbl}>{ch} summary</span>
