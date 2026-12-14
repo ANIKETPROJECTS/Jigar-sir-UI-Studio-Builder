@@ -231,14 +231,19 @@ router.post("/prism/users", async (request, response) => {
         .query("INSERT INTO mkt.PRB_CompanyMembership (fkCompanyId, fkWebUserId) VALUES (@companyId, @id)");
     }
     if (isEmployee) {
+      const employeeCompanyColumn = await t.request().query<{ installed: number }>(`
+        SELECT CASE WHEN COL_LENGTH(N'mkt.Employee', N'fkCompId') IS NULL THEN 0 ELSE 1 END AS installed
+      `);
+      const hasEmployeeCompany = employeeCompanyColumn.recordset[0]?.installed === 1;
       await t.request()
         .input("id", sql.BigInt, id)
         .input("name", sql.NVarChar(200), name)
         .input("contact", sql.NVarChar(30), contactNumber)
         .input("owner", sql.BigInt, actor.UserId)
+        .input("companyId", sql.BigInt, actor.CompanyId)
         .query(input.id === 0 ? `
-          INSERT INTO mkt.Employee (WebUserId, EmployeeName, ContactNumber, OwnerAdminUserId, CreatedAt, ModifiedAt)
-          VALUES (@id, @name, @contact, @owner, SYSUTCDATETIME(), SYSUTCDATETIME())
+          INSERT INTO mkt.Employee (WebUserId, EmployeeName, ContactNumber, OwnerAdminUserId, ${hasEmployeeCompany ? "fkCompId," : ""} CreatedAt, ModifiedAt)
+          VALUES (@id, @name, @contact, @owner, ${hasEmployeeCompany ? "@companyId," : ""} SYSUTCDATETIME(), SYSUTCDATETIME())
         ` : `
           UPDATE mkt.Employee SET EmployeeName = @name, ContactNumber = @contact, ModifiedAt = SYSUTCDATETIME()
           WHERE WebUserId = @id AND OwnerAdminUserId = @owner

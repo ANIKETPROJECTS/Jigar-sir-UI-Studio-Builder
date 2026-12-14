@@ -42,6 +42,7 @@ Web pre-projects must remain separate from `dbo.mProject` until a won project is
 
 Company accounts and business records must be isolated. Administrators and other users may sign in only to a company they are assigned to; each company's user management and business records must be separate.
 Web login IDs must remain globally unique across companies.
+All existing employees belong to the current company. Do not offer company administrator setup on the sign-in page when accounts already exist.
 
 **Why:** The user requested company selection at sign-in and explicitly chose separate business records for each company.
 

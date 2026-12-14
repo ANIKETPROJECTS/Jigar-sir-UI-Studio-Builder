@@ -50,8 +50,7 @@ function SignInPanel() {
   const [bootstrapToken, setBootstrapToken] = useState("");
   const [companyId, setCompanyId] = useState("");
   const [error, setError] = useState("");
-  const [setupMode, setSetupMode] = useState(false);
-  const setup = auth.setupRequired || setupMode;
+  const setup = auth.setupRequired;
   const companies = auth.session?.companies ?? [];
 
   useEffect(() => {
@@ -148,11 +147,6 @@ function SignInPanel() {
           )}
           {setup ? "Create administrator account" : "Sign in"}
         </Button>
-        {!auth.setupRequired && (
-          <Button className="w-full" type="button" variant="ghost" onClick={() => { setSetupMode(!setupMode); setError(""); }}>
-            {setupMode ? "Back to sign in" : "Set up a company administrator"}
-          </Button>
-        )}
       </form>
     </CenterPanel>
   );
