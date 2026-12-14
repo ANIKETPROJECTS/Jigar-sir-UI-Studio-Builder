@@ -1,6 +1,8 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Info, KeyRound, Pencil, Plus, RefreshCw, Search, ShieldCheck, UsersRound, X } from 'lucide-react';
+import { AlertTriangle, Info, KeyRound, Plus, RefreshCw, Search, ShieldCheck, UsersRound, X } from 'lucide-react';
+import editIcon from '@/assets/client-actions/edit.png';
+import deleteIcon from '@/assets/client-actions/delete.png';
 import {
   getListPrismUsersQueryKey,
   useListPrismUsers,
@@ -180,7 +182,6 @@ export default function UserManagement() {
       <div className="mx-auto max-w-7xl px-4 py-6 md:px-8">
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <div className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Administration</div>
             <h1 className="text-2xl font-extrabold tracking-tight">Users</h1>
             <p className="mt-1 text-sm text-muted-foreground">Manage web sign-ins and employees you created. Existing users remain unchanged.</p>
           </div>
@@ -221,11 +222,11 @@ export default function UserManagement() {
             <table className="w-full text-sm">
               <caption className="sr-only">Web users and section access</caption>
               <thead className="hidden border-b text-left text-xs uppercase tracking-wider text-muted-foreground md:table-header-group">
-                <tr><th className="px-4 py-2.5 font-semibold">User</th><th className="px-4 py-2.5 font-semibold">Role</th><th className="px-4 py-2.5 font-semibold">Sections</th><th className="px-4 py-2.5 font-semibold">Status</th><th className="px-4 py-2.5"><span className="sr-only">Actions</span></th></tr>
+                <tr><th className="px-4 py-2.5 font-semibold">User</th><th className="px-4 py-2.5 font-semibold">Role</th><th className="px-4 py-2.5 font-semibold">Sections</th><th className="px-4 py-2.5 font-semibold">Status</th><th className="px-4 py-2.5 text-right font-semibold">Actions</th></tr>
               </thead>
               <tbody className="divide-y">
                 {rows.map((u) => (
-                  <tr key={u.id} className="entry-in flex flex-col gap-2 p-4 md:table-row md:p-0" data-testid={`row-user-${u.id}`}>
+                  <tr key={u.id} className="entry-in flex flex-col gap-2 p-4 transition-colors hover:bg-accent/50 md:table-row md:p-0" data-testid={`row-user-${u.id}`}>
                     <td className="md:px-4 md:py-3">
                       <div className="font-semibold" data-testid={`text-user-name-${u.id}`}>{u.name}</div>
                       <div className="num text-xs text-muted-foreground">{u.loginId}</div>
@@ -239,10 +240,10 @@ export default function UserManagement() {
                     </td>
                     <td className="md:px-4 md:py-3">{u.active ? <Chip tone="teal">Active</Chip> : <Chip tone="red">Inactive</Chip>}</td>
                     <td className="md:px-4 md:py-3 md:text-right">
-                      {(!u.admin || u.id === currentUser?.UserId) && <button onClick={() => open(u)} aria-label={`Edit ${u.name}`} className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium hover-elevate" data-testid={`button-edit-user-${u.id}`}>
-                        <Pencil className="h-3.5 w-3.5" aria-hidden /> Edit
+                      {(!u.admin || u.id === currentUser?.UserId) && <button onClick={() => open(u)} aria-label={`Edit ${u.name}`} title="Edit" className="inline-flex h-9 w-9 items-center justify-center rounded-lg hover:bg-accent" data-testid={`button-edit-user-${u.id}`}>
+                        <img src={editIcon} className="h-4 w-4" alt="" />
                       </button>}
-                      {u.employeeId != null && <button type="button" disabled={archive.isPending} onClick={() => archiveEmployee(u)} aria-label={`Delete ${u.name}`} className="ml-2 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium text-destructive hover-elevate disabled:opacity-60" data-testid={`button-delete-employee-${u.id}`}>Delete</button>}
+                      {u.employeeId != null && <button type="button" disabled={archive.isPending} onClick={() => archiveEmployee(u)} aria-label={`Delete ${u.name}`} title="Delete" className="inline-flex h-9 w-9 items-center justify-center rounded-lg hover:bg-destructive/10 disabled:opacity-60" data-testid={`button-delete-employee-${u.id}`}><img src={deleteIcon} className="h-4 w-4" alt="" /></button>}
                     </td>
                   </tr>
                 ))}

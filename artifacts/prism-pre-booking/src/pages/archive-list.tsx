@@ -71,7 +71,6 @@ export default function ArchiveList() {
     <div className="clients-page h-full overflow-y-auto bg-white text-slate-900">
       <div className="mx-auto max-w-7xl px-4 py-6 md:px-8">
         <div className="mb-5">
-          <div className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Record recovery</div>
           <h1 className="text-2xl font-extrabold tracking-tight">Archive</h1>
           <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
             Archived records leave the active lists but remain recoverable. Restore records to their original section. Permanent deletion is blocked when linked records or conversation history must be preserved.
@@ -80,11 +79,11 @@ export default function ArchiveList() {
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <div className="relative w-full max-w-sm">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-            <input className={cn(inputCls, "pl-9")} placeholder="Search archived records…" value={query} onChange={(event) => setQuery(event.target.value)} data-testid="input-search-archive" />
+            <input aria-label="Search archived records" className={cn(inputCls, "pl-9")} placeholder="Search archived records…" value={query} onChange={(event) => setQuery(event.target.value)} data-testid="input-search-archive" />
           </div>
           <span className="text-xs text-muted-foreground">{items.length + archivedEmployees.length} archived record{items.length + archivedEmployees.length === 1 ? "" : "s"}</span>
         </div>
-        {archivedEmployees.length > 0 && <section className="mt-6 rounded-2xl border bg-card p-4">
+        {archivedEmployees.length > 0 && <section className="mb-6 mt-6 border-b pb-2">
           <h2 className="text-base font-semibold">Archived employees</h2>
           <p className="mt-1 text-xs text-muted-foreground">Only employees you created are shown. Restoring returns their previous sign-in status; permanent deletion is unavailable to protect account history.</p>
           <div className="mt-3 divide-y">
@@ -120,7 +119,7 @@ export default function ArchiveList() {
                     const canRestore = canPerformAction(item.Section, "edit");
                     const canPurge = canPerformAction(item.Section, "delete");
                     return (
-                      <tr key={key} data-testid={`row-archive-${key}`}>
+                      <tr key={key} className="transition-colors hover:bg-accent/50" data-testid={`row-archive-${key}`}>
                         <td className="px-4 py-3">
                           <div className="font-semibold">{item.Label}</div>
                           <div className="mt-0.5 text-xs text-muted-foreground">{TYPE_LABEL[item.EntityType]} · ID {item.EntityId}</div>

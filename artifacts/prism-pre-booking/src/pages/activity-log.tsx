@@ -263,12 +263,11 @@ export default function ActivityLog() {
 
   return (
     <main className="clients-page h-full overflow-y-auto bg-white text-slate-900">
-      <div className="mx-auto max-w-[1440px] px-4 py-5 md:px-7 md:py-7">
+      <div className="mx-auto max-w-7xl px-4 py-6 md:px-8">
         <header className="mb-5 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <div className="mb-1.5 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.16em] text-[#747d98]"><span className="h-1.5 w-1.5 rounded-full bg-indigo-500" /> Administration <span className="text-[#c5cad7]">/</span> System record</div>
             <div className="flex items-center gap-3">
-              <h1 className="text-[25px] font-extrabold tracking-[-0.04em] text-[#202740] md:text-[29px]">Activity log</h1>
+              <h1 className="text-2xl font-extrabold tracking-tight">Activity Log</h1>
               <span className="hidden items-center gap-1 rounded-md border border-[#dfe3f1] bg-white px-2 py-1 text-[10px] font-semibold text-[#67718d] sm:inline-flex"><span>MANAGEMENT ONLY</span><span className="text-[8px] opacity-70">ADMIN</span></span>
             </div>
             <p className="mt-1 text-[13px] text-[#707991]">Changes made through the PRISM web workspace. Earlier entries may have limited details.</p>
@@ -280,10 +279,10 @@ export default function ActivityLog() {
         </header>
 
         <section>
-          <div className="flex flex-wrap items-center gap-2 border-b border-[#e9ebf2] p-3 md:px-4">
+          <div className="flex flex-wrap items-center gap-3 border-b border-[#e9ebf2] pb-4">
             <div className="relative min-w-[220px] flex-1 md:max-w-[390px]">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8a92a7]" />
-              <input aria-label="Search activity" className="h-9 w-full rounded-lg border border-[#dfe3ed] bg-[#fbfbfd] pl-9 pr-9 text-[12px] outline-none transition focus:border-[#737cc1] focus:ring-2 focus:ring-[#4d58ac]/10" placeholder="Search records, users, or changes…" value={searchDraft} onChange={(e) => setSearchDraft(e.target.value)} data-testid="input-search-activity" />
+              <input aria-label="Search activity" className="h-9 w-full rounded-lg border border-[#dfe3ed] bg-white pl-9 pr-9 text-[12px] outline-none transition focus:border-[#737cc1] focus:ring-2 focus:ring-[#4d58ac]/10" placeholder="Search records, users, or changes…" value={searchDraft} onChange={(e) => setSearchDraft(e.target.value)} data-testid="input-search-activity" />
               {searchDraft && <button type="button" aria-label="Clear search" onClick={() => setSearchDraft('')} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:bg-muted" data-testid="clear-activity-search"><X className="h-3.5 w-3.5" /></button>}
             </div>
             <button type="button" onClick={() => setFiltersOpen((v) => !v)} aria-expanded={filtersOpen} className={cn('inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-[11px] font-semibold transition-colors', filtersOpen || activeFilters ? 'border-[#c8cbed] bg-[#f4f5fc] text-[#48539f]' : 'border-[#dfe3ed] bg-white text-[#59637a] hover:bg-[#f8f9fc]')} data-testid="toggle-activity-filters">
@@ -353,7 +352,7 @@ export default function ActivityLog() {
                   <tbody>{entries.map((entry) => <ActivityRow key={entry.LogId} entry={entry} expanded={expandedId === entry.LogId} onToggle={() => setExpandedId((id) => id === entry.LogId ? null : entry.LogId)} />)}</tbody>
                 </table>
               </div>
-              <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[#e9ebf2] bg-[#fcfcfe] px-4 py-3">
+              <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[#e9ebf2] bg-white px-3 py-3">
                 <div className="flex items-center gap-3 text-[11px] text-[#778096]">
                       <span>Showing <strong className="font-mono font-semibold text-[#39435b]">{totalCount === 0 ? '0–0' : `${((page - 1) * pageSize + 1).toLocaleString()}–${Math.min(page * pageSize, totalCount).toLocaleString()}`}</strong> of <strong className="font-mono font-semibold text-[#39435b]">{totalCount.toLocaleString()}</strong></span>
                   <label className="hidden items-center gap-1.5 sm:inline-flex">Rows
