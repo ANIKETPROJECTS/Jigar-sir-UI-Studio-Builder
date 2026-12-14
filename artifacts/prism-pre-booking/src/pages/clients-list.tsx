@@ -92,7 +92,7 @@ export default function ClientsList() {
                     <Th k="ContactPerson">Contact Person</Th>
                     <Th k="Mobile">Mobile</Th>
                     <Th k="CustMail">Email</Th>
-                    <Th k="open">Open enquiries</Th>
+                    <Th k="open">Enquiries</Th>
                     <th className="px-3 py-2.5 text-left">Status</th>
                     <th className="px-3 py-2.5 text-right">Actions</th>
                   </tr>

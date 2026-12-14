@@ -6,6 +6,7 @@ import { DuplicateBanner, findDuplicates } from '@/components/duplicate-banner';
 import { useDb } from '@/mock/store';
 import { service, type Customer } from '@/mock/live-data';
 import { toast } from '@/hooks/use-toast';
+import { gstError, phoneError } from '@/lib/client-validation';
 
 export function QuickClientDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (b: boolean) => void; onCreated: (c: Customer) => void }) {
   const db = useDb();
@@ -16,10 +17,13 @@ export function QuickClientDialog({ open, onOpenChange, onCreated }: { open: boo
   const errs = {
     CustName: !f.CustName.trim() ? 'Customer Name is required' : f.CustName.length > 50 ? 'Max 50 characters' : '',
     CustAlias: !f.CustAlias.trim() ? 'Short Name is required' : f.CustAlias.length > 15 ? 'Max 15 characters' : '',
+    GstNum: gstError(f.GstNum),
+    ContactPerson: f.ContactPerson.length > 30 ? 'Maximum 30 characters' : '',
+    Mobile: phoneError(f.Mobile, 20),
   };
   const save = async () => {
     setTried(true);
-    if (errs.CustName || errs.CustAlias) return;
+    if (Object.values(errs).some(Boolean)) return;
     try {
       const c = await service.saveClient(
       { CustId: 0, CustName: f.CustName.trim(), CustAlias: f.CustAlias.trim(), ContactPerson: f.ContactPerson, Mobile: f.Mobile, GstNum: f.GstNum, PanNum: '', CustAddress: '', CustMail: '', CustTele: '', Notes: '', Active: 'Y', fkUserIDO: 1, fkUserID: 1, CreateDate: '', ModifiedDate: '' },
@@ -53,9 +57,9 @@ export function QuickClientDialog({ open, onOpenChange, onCreated }: { open: boo
           <div className="grid grid-cols-2 gap-3">
             <TextField className="col-span-2" label="Customer Name" required max={50} value={f.CustName} onChange={(v) => setF({ ...f, CustName: v })} error={tried ? errs.CustName : ''} testid="input-quick-custname" autoFocus />
             <TextField label="Short Name" required max={15} value={f.CustAlias} onChange={(v) => setF({ ...f, CustAlias: v })} error={tried ? errs.CustAlias : ''} testid="input-quick-custalias" />
-            <TextField label="GST Number" max={20} value={f.GstNum} onChange={(v) => setF({ ...f, GstNum: v.toUpperCase() })} testid="input-quick-gst" />
-            <TextField label="Contact Person" max={30} value={f.ContactPerson} onChange={(v) => setF({ ...f, ContactPerson: v })} testid="input-quick-contact" />
-            <TextField label="Mobile No" max={20} value={f.Mobile} onChange={(v) => setF({ ...f, Mobile: v })} testid="input-quick-mobile" />
+            <TextField label="GST Number" max={20} value={f.GstNum} onChange={(v) => setF({ ...f, GstNum: v.toUpperCase() })} error={tried ? errs.GstNum : ''} testid="input-quick-gst" />
+            <TextField label="Contact Person" max={30} value={f.ContactPerson} onChange={(v) => setF({ ...f, ContactPerson: v })} error={tried ? errs.ContactPerson : ''} testid="input-quick-contact" />
+            <TextField label="Mobile No" max={20} value={f.Mobile} onChange={(v) => setF({ ...f, Mobile: v })} error={tried ? errs.Mobile : ''} testid="input-quick-mobile" />
           </div>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>

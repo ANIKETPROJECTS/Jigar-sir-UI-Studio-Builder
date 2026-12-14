@@ -11,6 +11,7 @@ import { canPerformAction, isArchivedRecord, service, type Contact, type Custome
 import { fmtINR } from '@/lib/format';
 import { toast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
+import { emailError, gstError, panError, phoneError } from '@/lib/client-validation';
 
 const blank: Customer = { CustId: 0, CustName: '', CustAlias: '', PanNum: '', GstNum: '', CustAddress: '', CustMail: '', ContactPerson: '', Mobile: '', CustTele: '', Notes: '', Active: 'Y', fkUserIDO: 1, fkUserID: 1, CreateDate: '', ModifiedDate: '' };
 
@@ -73,17 +74,17 @@ export default function ClientForm() {
   const errs: Partial<Record<keyof Customer, string>> = {
     CustName: !f.CustName.trim() ? 'Customer Name is required' : f.CustName.length > 50 ? 'Max 50 characters' : '',
     CustAlias: !f.CustAlias.trim() ? 'Short Name is required' : f.CustAlias.length > 15 ? 'Max 15 characters' : '',
-    PanNum: f.PanNum && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(f.PanNum) ? 'Expected format AAAAA9999A' : f.PanNum.length > 20 ? 'Max 20' : '',
-    GstNum: f.GstNum.length > 20 ? 'Max 20 characters' : '',
+    PanNum: panError(f.PanNum),
+    GstNum: gstError(f.GstNum),
     CustAddress: f.CustAddress.length > 250 ? 'Max 250' : '',
-    CustMail: f.CustMail.length > 35 ? 'Max 35' : f.CustMail && !/^\S+@\S+\.\S+$/.test(f.CustMail) ? 'Enter a valid email' : '',
+    CustMail: emailError(f.CustMail),
     ContactPerson: f.ContactPerson.length > 30 ? 'Max 30' : '',
-    Mobile: f.Mobile.length > 20 ? 'Max 20' : '',
-    CustTele: f.CustTele.length > 30 ? 'Max 30' : '',
+    Mobile: phoneError(f.Mobile, 20),
+    CustTele: phoneError(f.CustTele, 30),
     Notes: f.Notes.length > 500 ? 'Max 500' : '',
   };
   const hasErr = Object.values(errs).some(Boolean);
-  const E = (k: keyof Customer) => (tried || (k !== 'CustName' && k !== 'CustAlias') ? errs[k] : '');
+  const E = (k: keyof Customer) => tried ? errs[k] : '';
 
   const save = async () => {
     setTried(true);
@@ -130,10 +131,10 @@ export default function ClientForm() {
     );
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="client-form-page flex h-full flex-col bg-white text-slate-900">
       <div className="flex-1 overflow-y-auto">
         <form
-          className="mx-auto max-w-6xl space-y-5 px-4 py-6 md:px-8"
+          className="mx-auto w-full max-w-7xl space-y-7 px-5 py-7 md:px-10"
           onSubmit={(e) => {
             e.preventDefault();
             save();
@@ -158,24 +159,25 @@ export default function ClientForm() {
 
           <DuplicateBanner matches={dups} onContinue={() => setIgnoreDup(true)} />
 
-          <SectionCard title="Client details" desc="Same form for add and edit. Enter saves, Esc cancels.">
-            <div className="grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2">
+          <SectionCard flat title="Client details">
+            <div className="grid grid-cols-1 gap-x-8 gap-y-5 md:grid-cols-2 xl:grid-cols-3">
               <TextField label="Customer Name" dbName="CustName" required max={50} value={f.CustName} onChange={(v) => set('CustName', v)} error={E('CustName')} testid="input-custname" autoFocus={isNew} />
               <TextField label="Short Name" dbName="CustAlias" required max={15} value={f.CustAlias} onChange={(v) => set('CustAlias', v)} error={E('CustAlias')} testid="input-custalias" />
               <TextField label="PAN Number" dbName="PanNum" max={20} value={f.PanNum} onChange={(v) => set('PanNum', v.toUpperCase())} error={E('PanNum')} hint="Format AAAAA9999A" testid="input-pannum" />
               <TextField label="GST Number" dbName="GstNum" max={20} value={f.GstNum} onChange={(v) => set('GstNum', v.toUpperCase())} error={E('GstNum')} hint={f.GstNum && f.GstNum.length !== 15 ? `GSTIN is 15 characters (${f.GstNum.length} entered)` : '15-character GSTIN, e.g. 27ASERF2334REDC'} testid="input-gstnum" />
-              <TextField className="md:row-span-2" textarea rows={4} label="Address" dbName="CustAddress" max={250} value={f.CustAddress} onChange={(v) => set('CustAddress', v)} error={E('CustAddress')} testid="input-custaddress" />
+              <TextField textarea rows={4} label="Address" dbName="CustAddress" max={250} value={f.CustAddress} onChange={(v) => set('CustAddress', v)} error={E('CustAddress')} testid="input-custaddress" />
               <TextField label="Email" dbName="CustMail" max={35} value={f.CustMail} onChange={(v) => set('CustMail', v)} error={E('CustMail')} testid="input-custmail" />
               <TextField label="Contact Person" dbName="ContactPerson" max={30} value={f.ContactPerson} onChange={(v) => set('ContactPerson', v)} error={E('ContactPerson')} hint="Primary person shown in lists" testid="input-contactperson" />
               <TextField label="Mobile No" dbName="Mobile" max={20} value={f.Mobile} onChange={(v) => set('Mobile', v)} error={E('Mobile')} testid="input-mobile" />
               <TextField label="Telephone Number" dbName="CustTele" max={30} value={f.CustTele} onChange={(v) => set('CustTele', v)} error={E('CustTele')} testid="input-custtele" />
-              <TextField className="md:col-span-2" textarea label="Notes" dbName="Notes" max={500} value={f.Notes} onChange={(v) => set('Notes', v)} error={E('Notes')} testid="input-notes" />
+              <TextField className="md:col-span-2 xl:col-span-3" textarea label="Notes" dbName="Notes" max={500} value={f.Notes} onChange={(v) => set('Notes', v)} error={E('Notes')} testid="input-notes" />
               <YNToggle label="Active" value={f.Active} onChange={(v) => set('Active', v)} testid="switch-active" hint="Inactive clients are hidden from pickers" />
             </div>
             <AuditFooter rec={f} className="mt-5 border-t pt-3" />
           </SectionCard>
 
           <SectionCard
+            flat
             title="Contacts"
             desc="mContact via mCustomer_Contact – many contacts per client, one default"
             actions={
@@ -188,7 +190,7 @@ export default function ClientForm() {
             {contacts.length === 0 ? (
               <EmptyState icon={<Users className="h-5 w-5" />} title="No contacts yet" body="Add the manager, accounts and post-production people you deal with." action={canCreateContact ? <Button type="button" onClick={() => setSheet({ open: true, c: null, idx: -1 })}>+ Add Contact</Button> : undefined} />
             ) : (
-              <div className="-mx-5 -my-5 overflow-x-auto">
+              <div className="overflow-x-auto">
                 <table className="w-full min-w-[820px] text-sm">
                   <thead className="border-b bg-muted/40 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                     <tr>
@@ -236,6 +238,7 @@ export default function ClientForm() {
 
           {!isNew && (
             <SectionCard
+              flat
               title="Projects & Enquiries of this client"
               desc="Read-only"
               actions={
@@ -273,7 +276,7 @@ export default function ClientForm() {
         </form>
       </div>
 
-      <div className="sticky bottom-0 flex items-center justify-between gap-3 border-t bg-card/95 px-4 py-3 backdrop-blur md:px-8">
+      <div className="sticky bottom-0 flex items-center justify-between gap-3 border-t bg-white px-4 py-3 md:px-8">
         <span className={cn('text-xs', dirty ? 'font-semibold text-amber-600' : 'text-muted-foreground')}>{dirty ? 'Unsaved changes' : 'All changes saved'}</span>
         <div className="flex gap-2">
           <Button type="button" variant="ghost" onClick={cancel} data-testid="button-cancel">

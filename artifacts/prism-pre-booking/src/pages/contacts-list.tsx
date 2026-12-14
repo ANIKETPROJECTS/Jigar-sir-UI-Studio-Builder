@@ -113,7 +113,7 @@ export default function ContactsList() {
                 <colgroup><col className="w-[19%]" /><col className="w-[16%]" /><col className="w-[13%]" /><col className="w-[20%]" /><col className="w-[10%]" /><col className="w-[10%]" /><col className="w-[12%]" /></colgroup>
                 <thead className="border-b bg-muted/40 text-[11.5px] font-semibold uppercase tracking-wide text-muted-foreground">
                   <tr>
-                    {['Customer Name', 'Contact Person', 'Mobile', 'Email', 'Open enquiries', 'Status'].map((heading) => (
+                    {['Customer Name', 'Contact Person', 'Mobile', 'Email', 'Enquiries', 'Status'].map((heading) => (
                       <th key={heading} className="px-3 py-2.5 text-left">{heading}</th>
                     ))}
                     <th className="px-3 py-2.5 text-right">Actions</th>

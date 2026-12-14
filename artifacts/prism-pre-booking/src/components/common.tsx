@@ -45,9 +45,9 @@ export function TextField({ label, value, onChange, max, required, error, placeh
         ) : null}
       </div>
       {textarea ? (
-        <textarea id={id} data-testid={testid} rows={rows} className={cn(inputCls, 'resize-y leading-relaxed', error && 'border-destructive')} value={value} placeholder={placeholder} disabled={disabled} onChange={(e) => onChange(e.target.value)} />
+        <textarea id={id} data-testid={testid} rows={rows} aria-invalid={!!error} aria-required={required} className={cn(inputCls, 'resize-y leading-relaxed', error && 'border-destructive')} value={value} placeholder={placeholder} disabled={disabled} onChange={(e) => onChange(e.target.value)} />
       ) : (
-        <input id={id} data-testid={testid} type={type} list={list} autoFocus={autoFocus} className={cn(inputCls, error && 'border-destructive focus:ring-destructive/15')} value={value} placeholder={placeholder} disabled={disabled} onChange={(e) => onChange(e.target.value)} />
+        <input id={id} data-testid={testid} type={type} list={list} autoFocus={autoFocus} aria-invalid={!!error} aria-required={required} className={cn(inputCls, error && 'border-destructive focus:ring-destructive/15')} value={value} placeholder={placeholder} disabled={disabled} onChange={(e) => onChange(e.target.value)} />
       )}
       {error ? (
         <p className="flex items-center gap-1 text-xs text-destructive">
@@ -156,16 +156,16 @@ export function EmptyState({ icon, title, body, action }: { icon: ReactNode; tit
   );
 }
 
-export function SectionCard({ title, children, actions, className }: { title: ReactNode; desc?: string; children: ReactNode; actions?: ReactNode; className?: string }) {
+export function SectionCard({ title, children, actions, className, flat = false }: { title: ReactNode; desc?: string; children: ReactNode; actions?: ReactNode; className?: string; flat?: boolean }) {
   return (
-    <section className={cn('rounded-2xl border bg-card shadow-sm', className)}>
-      <header className="flex items-center justify-between gap-3 border-b px-5 py-3.5">
+    <section className={cn(flat ? 'border-t' : 'rounded-2xl border bg-card shadow-sm', className)}>
+      <header className={cn('flex items-center justify-between gap-3 py-3.5', !flat && 'border-b px-5')}>
         <div>
           <h2 className="text-[15px] font-bold">{title}</h2>
         </div>
         {actions}
       </header>
-      <div className="p-5">{children}</div>
+      <div className={flat ? 'py-3' : 'p-5'}>{children}</div>
     </section>
   );
 }

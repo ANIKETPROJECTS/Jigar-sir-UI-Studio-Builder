@@ -13,6 +13,12 @@
   line-height: 1.5;
 }
 
+.client-form-page input, .client-form-page textarea, .client-form-page select {
+  background-color: #fff;
+  color: #0f172a;
+  border-color: #cbd5e1;
+}
+
 @theme inline {
   --color-background: hsl(var(--background));
   --color-foreground: hsl(var(--foreground));
