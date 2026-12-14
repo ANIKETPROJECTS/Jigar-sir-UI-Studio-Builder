@@ -39,3 +39,9 @@ Web pre-projects must remain separate from `dbo.mProject` until a won project is
 
 **Why:** The user clarified that the web application manages pre-project conversations and the legacy project table is for confirmed projects.
 **How to apply:** Preserve related data and employee access during conversion. For existing records, the user chose to move web Discussion projects without desktop activity; leave projects with desktop activity for review.
+
+Company accounts and business records must be isolated. Administrators and other users may sign in only to a company they are assigned to; each company's user management and business records must be separate.
+
+**Why:** The user requested company selection at sign-in and explicitly chose separate business records for each company.
+
+**How to apply:** Enforce company membership and record isolation on the server, including direct API access, and preserve existing users and records during any migration. Do not treat a company dropdown alone as isolation.
