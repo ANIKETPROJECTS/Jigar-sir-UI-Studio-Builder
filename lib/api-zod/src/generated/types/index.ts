@@ -21,6 +21,7 @@ export * from './audit';
 export * from './authBootstrapInput';
 export * from './authLoginInput';
 export * from './authSession';
+export * from './authSessionCompaniesItem';
 export * from './authUser';
 export * from './authUserAdminFlg';
 export * from './authUserRole';

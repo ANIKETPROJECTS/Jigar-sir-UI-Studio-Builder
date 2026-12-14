@@ -14,4 +14,5 @@ export interface AuthUser {
   UserLoginId: string;
   Role: AuthUserRole;
   AdminFlg: AuthUserAdminFlg;
+  CompanyId?: number;
 }

@@ -8,6 +8,7 @@ import { loadCurrentWebUser, webUserManagementInstalled } from "../lib/prism-web
 import { logger } from "../lib/logger";
 import { assertActionRight } from "../lib/prism-action-rights";
 import { assertEmployeeOwner, employeeStorageInstalled } from "../lib/prism-employees";
+import { companyIsolationInstalled } from "../lib/prism-company";
 
 const router: IRouter = Router();
 const allowedSections = ["workspace", "enquiries", "quotes", "clients", "contacts", "projects", "users"];
@@ -16,7 +17,7 @@ async function authorize(request: Parameters<typeof getSessionUser>[0]) {
   const session = getSessionUser(request);
   if (!session) throw new ApiError(401, "Sign in to manage users.");
   if (!(await webUserManagementInstalled())) throw new ApiError(503, "User management database setup has not been installed.");
-  const user = await loadCurrentWebUser(session.UserId);
+  const user = await loadCurrentWebUser(session.UserId, session.CompanyId);
   if (!user || user.AdminFlg !== "Y" || !(await getPrismMenuScope(user, "users"))) throw new ApiError(403, "You do not have permission to manage users.");
   return user;
 }
@@ -27,13 +28,14 @@ function fail(response: Response, error: unknown) {
   response.status(500).json({ error: "The user management request failed." });
 }
 
-async function listUsers(actorId: number): Promise<ManagedWebUser[]> {
+async function listUsers(actorId: number, companyId: number): Promise<ManagedWebUser[]> {
   const pool = requirePrismPool();
+  const companiesReady = await companyIsolationInstalled();
   const employeesReady = await employeeStorageInstalled();
   const installed = await pool.request().query<{ ready: number }>(`
     SELECT CASE WHEN OBJECT_ID(N'mkt.PRB_ActionRights', N'U') IS NOT NULL THEN 1 ELSE 0 END AS ready
   `);
-  const result = await pool.request().input("actorId", sql.BigInt, actorId).query<{
+  const result = await pool.request().input("actorId", sql.BigInt, actorId).input("companyId", sql.BigInt, companyId).query<{
     WebUserId: number; LoginId: string; DisplayName: string; AdminFlg: string;
     MarketingFlg: string; ActiveFlg: string; MenuCode: string | null;
     EmployeeId: number | null; ContactNumber: string | null; ArchivedFlg: string | null;
@@ -44,7 +46,8 @@ async function listUsers(actorId: number): Promise<ManagedWebUser[]> {
     LEFT JOIN mkt.Employee AS employee ON employee.WebUserId = u.WebUserId
     LEFT JOIN mkt.PRB_UserRights AS r ON r.fkRightsUserId = u.WebUserId
       AND r.ClientCode = N'DEFAULT' AND r.AllowFlg = 'Y'
-    WHERE employee.EmployeeId IS NULL OR employee.OwnerAdminUserId = @actorId
+    WHERE (employee.EmployeeId IS NULL OR employee.OwnerAdminUserId = @actorId)
+      ${companiesReady ? "AND EXISTS (SELECT 1 FROM mkt.PRB_CompanyMembership AS membership WHERE membership.fkWebUserId=u.WebUserId AND membership.fkCompanyId=@companyId)" : ""}
     ORDER BY u.DisplayName, u.WebUserId, r.MenuCode
   ` : `
     SELECT u.WebUserId, u.LoginId, u.DisplayName, u.AdminFlg, u.MarketingFlg, u.ActiveFlg, r.MenuCode,
@@ -52,6 +55,7 @@ async function listUsers(actorId: number): Promise<ManagedWebUser[]> {
     FROM mkt.PRB_WebUser AS u
     LEFT JOIN mkt.PRB_UserRights AS r ON r.fkRightsUserId = u.WebUserId
       AND r.ClientCode = N'DEFAULT' AND r.AllowFlg = 'Y'
+    ${companiesReady ? "WHERE EXISTS (SELECT 1 FROM mkt.PRB_CompanyMembership AS membership WHERE membership.fkWebUserId=u.WebUserId AND membership.fkCompanyId=@companyId)" : ""}
     ORDER BY u.DisplayName, u.WebUserId, r.MenuCode
   `);
   const users = new Map<number, ManagedWebUser>();
@@ -88,7 +92,7 @@ async function listUsers(actorId: number): Promise<ManagedWebUser[]> {
 
 router.get("/prism/users", async (request, response) => {
   setNoStore(response);
-  try { const actor = await authorize(request); response.json(await listUsers(actor.UserId)); }
+  try { const actor = await authorize(request); response.json(await listUsers(actor.UserId, actor.CompanyId!)); }
   catch (error) { fail(response, error); }
 });
 
@@ -97,6 +101,7 @@ router.post("/prism/users", async (request, response) => {
   let tx: sql.Transaction | null = null;
   try {
     const actor = await authorize(request);
+    const companiesReady = await companyIsolationInstalled();
     const parsed = SavePrismUserBody.safeParse(request.body);
     if (!parsed.success) throw new ApiError(400, "Invalid user details.");
     const input = parsed.data;
@@ -149,6 +154,12 @@ router.post("/prism/users", async (request, response) => {
       "SELECT WebUserId, LoginId, DisplayName, AdminFlg, MarketingFlg, ActiveFlg FROM mkt.PRB_WebUser WITH (UPDLOCK, HOLDLOCK) WHERE WebUserId = @id",
     );
     if (input.id !== 0 && !existing.recordset[0]) throw new ApiError(404, "The user no longer exists.");
+    if (input.id !== 0 && companiesReady) {
+      const membership = await t.request().input("id", sql.BigInt, input.id)
+        .input("companyId", sql.BigInt, actor.CompanyId)
+        .query("SELECT 1 FROM mkt.PRB_CompanyMembership WHERE fkWebUserId=@id AND fkCompanyId=@companyId");
+      if (!membership.recordset.length) throw new ApiError(404, "The user no longer exists.");
+    }
     const oldUser = existing.recordset[0];
     if (oldUser?.AdminFlg === "Y" && input.id !== actor.UserId) {
       throw new ApiError(403, "Administrators cannot modify another administrator's account.");
@@ -215,6 +226,10 @@ router.post("/prism/users", async (request, response) => {
       UPDATE mkt.PRB_WebUser SET LoginId=@login, DisplayName=@name, AdminFlg=@admin,
         MarketingFlg=@marketing, ActiveFlg=@active, ModifiedAt=SYSUTCDATETIME() WHERE WebUserId=@id
     `);
+    if (input.id === 0 && companiesReady) {
+      await t.request().input("id", sql.BigInt, id).input("companyId", sql.BigInt, actor.CompanyId)
+        .query("INSERT INTO mkt.PRB_CompanyMembership (fkCompanyId, fkWebUserId) VALUES (@companyId, @id)");
+    }
     if (isEmployee) {
       await t.request()
         .input("id", sql.BigInt, id)
@@ -303,7 +318,7 @@ router.post("/prism/users", async (request, response) => {
       }),
     });
     await t.commit(); tx = null;
-    const saved = (await listUsers(actor.UserId)).find(user => user.id === id);
+    const saved = (await listUsers(actor.UserId, actor.CompanyId!)).find(user => user.id === id);
     if (!saved) throw new ApiError(500, "Saved user could not be loaded.");
     response.json(saved);
   } catch (error) { if (tx) await tx.rollback().catch(() => undefined); fail(response, error); }
@@ -356,7 +371,7 @@ router.post("/prism/employees/archive", async (request, response) => {
       newValue: JSON.stringify({ archived: operation === "archive", active: active === "Y" }),
     });
     await tx.commit(); tx = null;
-    const saved = (await listUsers(actor.UserId)).find((user) => user.id === id);
+    const saved = (await listUsers(actor.UserId, actor.CompanyId!)).find((user) => user.id === id);
     if (!saved) throw new ApiError(500, "Employee could not be loaded.");
     response.json(saved);
   } catch (error) {

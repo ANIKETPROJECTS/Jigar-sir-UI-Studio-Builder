@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { LoaderCircle, LockKeyhole, RefreshCw, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -48,17 +48,24 @@ function SignInPanel() {
   const [userLoginId, setUserLoginId] = useState("");
   const [password, setPassword] = useState("");
   const [bootstrapToken, setBootstrapToken] = useState("");
+  const [companyId, setCompanyId] = useState("");
   const [error, setError] = useState("");
-  const setup = auth.setupRequired;
+  const [setupMode, setSetupMode] = useState(false);
+  const setup = auth.setupRequired || setupMode;
+  const companies = auth.session?.companies ?? [];
+
+  useEffect(() => {
+    if (companies.length === 1) setCompanyId(String(companies[0]!.id));
+  }, [companies.length, companies[0]?.id]);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
     try {
       if (setup) {
-        await auth.bootstrap({ UserLoginId: userLoginId, password, bootstrapToken });
+        await auth.bootstrap({ UserLoginId: userLoginId, password, bootstrapToken, CompanyId: Number(companyId) });
       } else {
-        await auth.login({ UserLoginId: userLoginId, password });
+        await auth.login({ UserLoginId: userLoginId, password, CompanyId: Number(companyId) });
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Sign-in failed.");
@@ -66,13 +73,27 @@ function SignInPanel() {
   }
 
   return (
-    <CenterPanel title={setup ? "Set up the first administrator" : "Sign in"}>
+    <CenterPanel title={setup ? "Set up a company administrator" : "Sign in"}>
       <p className="mb-5 text-sm leading-6 text-muted-foreground">
         {setup
           ? "Create the PRISM web password for an active administrator account. This does not change the legacy Prism password."
           : "Use your PRISM web account to open the workspace."}
       </p>
       <form className="space-y-4" onSubmit={submit}>
+        <div className="space-y-2">
+          <Label htmlFor="prism-company">Company</Label>
+          <select
+            id="prism-company"
+            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+            value={companyId}
+            onChange={(event) => setCompanyId(event.target.value)}
+            required
+          >
+            <option value="">Select a company</option>
+            {companies.map(company => <option key={company.id} value={company.id}>{company.name}</option>)}
+          </select>
+          {companies.length === 0 && <p className="text-xs text-muted-foreground">No companies are available.</p>}
+        </div>
         {setup && (
           <div className="space-y-2">
             <Label htmlFor="bootstrap-token">First-admin setup token</Label>
@@ -127,6 +148,11 @@ function SignInPanel() {
           )}
           {setup ? "Create administrator account" : "Sign in"}
         </Button>
+        {!auth.setupRequired && (
+          <Button className="w-full" type="button" variant="ghost" onClick={() => { setSetupMode(!setupMode); setError(""); }}>
+            {setupMode ? "Back to sign in" : "Set up a company administrator"}
+          </Button>
+        )}
       </form>
     </CenterPanel>
   );

@@ -22,6 +22,7 @@ import { applyArchiveOperation } from "./prism-archive";
 import { assertProjectLock } from "./prism-project-lock";
 import { canManageProjectEmployeeAssignment, projectEmployeeAssignmentsInstalled } from "./prism-employees";
 import { preProjectStorageInstalled, requirePreProjectStorage, validateProjectPersistence } from "./prism-preprojects";
+import { assertCompanyMember, assertCompanyRecord, companyIsolationInstalled, registerCompanyChildren, registerCompanyRecord } from "./prism-company";
 
 type SqlRow = Record<string, unknown>;
 
@@ -451,6 +452,13 @@ async function saveClient(
   }
 
   const isNew = input.CustId <= 0;
+  const legacyClientColumns = await transaction.request().query<{ hasTelephone: number }>(`
+    SELECT CASE WHEN COL_LENGTH(N'dbo.mCustomer', N'CustTele') IS NULL THEN 0 ELSE 1 END AS hasTelephone
+  `);
+  const hasTelephone = legacyClientColumns.recordset[0]?.hasTelephone === 1;
+  if (!hasTelephone && input.CustTele.trim()) {
+    throw new ApiError(409, "This Prism database does not have a client telephone field. Leave it blank or add the number to a contact.");
+  }
   const customerId = isNew
     ? await nextLegacyId(transaction, "MCUSTOMER!PKCUSTID")
     : input.CustId;
@@ -459,7 +467,7 @@ async function saveClient(
     .input("CustId", sql.BigInt, customerId)
     .query<SqlRow>(`
       SELECT [CustName], [CustAlias], [PanNum], [GstNum],
-             [CustAddress], [CustTele], [CustMail], [ContactPerson], [Mobile],
+             [CustAddress], ${hasTelephone ? "[CustTele]" : "CAST(N'' AS varchar(30)) AS [CustTele]"}, [CustMail], [ContactPerson], [Mobile],
              [Notes], [Active]
       FROM [dbo].[mCustomer] WITH (UPDLOCK, HOLDLOCK)
       WHERE [pkCustID] = @CustId
@@ -493,18 +501,18 @@ async function saveClient(
     await customerRequest.query(`
       INSERT INTO [dbo].[mCustomer]
         ([pkCustID], [CustName], [CustAlias], [PanNum], [GstNum], [CustAddress],
-         [CustTele], [CustMail], [ContactPerson], [Mobile], [Notes], [Active],
+         ${hasTelephone ? "[CustTele]," : ""} [CustMail], [ContactPerson], [Mobile], [Notes], [Active],
          [fkUserIDO], [fkUserID], [CreateDate], [ModifiedDate])
       VALUES
         (@CustId, @CustName, @CustAlias, @PanNum, @GstNum, @CustAddress,
-         @CustTele, @CustMail, @ContactPerson, @Mobile, @Notes, @Active,
+         ${hasTelephone ? "@CustTele," : ""} @CustMail, @ContactPerson, @Mobile, @Notes, @Active,
          @UserId, @UserId, @Now, @Now)
     `);
   } else {
     await customerRequest.query(`
       UPDATE [dbo].[mCustomer]
       SET [CustName] = @CustName, [CustAlias] = @CustAlias, [PanNum] = @PanNum,
-          [GstNum] = @GstNum, [CustAddress] = @CustAddress, [CustTele] = @CustTele,
+          [GstNum] = @GstNum, [CustAddress] = @CustAddress, ${hasTelephone ? "[CustTele] = @CustTele," : ""}
           [CustMail] = @CustMail, [ContactPerson] = @ContactPerson, [Mobile] = @Mobile,
           [Notes] = @Notes, [Active] = @Active, [fkUserID] = @UserId, [ModifiedDate] = @Now
       WHERE [pkCustID] = @CustId
@@ -774,9 +782,11 @@ async function saveProject(
 
       let creditRemaining = projectDiscountGiven;
       if (creditRemaining > 0) {
+        const companiesReady = await companyIsolationInstalled();
         const creditRows = await transaction.request()
           .input("CustId", sql.BigInt, input.fkCustId)
           .input("EnquiryId", sql.BigInt, input.fkEnquiryId)
+          .input("CompanyId", sql.BigInt, user.CompanyId)
           .query<{ ProjId: number; EnquiryId: number | null; ToAdjust: number | string; Adjusted: number | string }>(`
             SELECT pm.fkProjId AS ProjId, pm.fkEnquiryId AS EnquiryId,
                    pm.DiscountToAdjust AS ToAdjust, pm.DiscountAdjusted AS Adjusted
@@ -785,6 +795,7 @@ async function saveProject(
             WHERE legacy.fkCustId=@CustId
               AND (pm.fkEnquiryId IS NULL OR pm.fkEnquiryId<>@EnquiryId)
               AND pm.DiscountToAdjust>pm.DiscountAdjusted
+              ${companiesReady ? "AND EXISTS (SELECT 1 FROM mkt.PRB_CompanyRecord AS owned WHERE owned.fkCompanyId=@CompanyId AND owned.EntityType=N'project' AND owned.EntityId=pm.fkProjId)" : ""}
             ORDER BY pm.fkProjId
           `);
         const totalAvailable = creditRows.recordset.reduce((sum, source) =>
@@ -1422,6 +1433,7 @@ async function saveEnquiry(
   actorId: number,
   input: EnquiryInput,
   isAdmin: boolean,
+  companyId: number,
 ): Promise<number> {
   const webClientId = input.fkCustId < 0;
   if (webClientId) await assertWebClientStorageInstalled();
@@ -1636,6 +1648,7 @@ async function saveEnquiry(
   const request = transaction
     .request()
     .input("EnquiryId", sql.BigInt, enquiryId)
+    .input("CompanyId", sql.BigInt, companyId)
     .input("CustId", sql.BigInt, input.fkCustId)
     .input(
       "ContId",
@@ -1666,13 +1679,13 @@ async function saveEnquiry(
   if (isNew) {
     await request.query(`
       INSERT INTO [mkt].[PRB_Enquiry]
-        ([pkEnquiryId], [fkCustId], [fkContId], [EnqNo], [EnqDate], [Source],
+        ([pkEnquiryId], [fkCompId], [fkCustId], [fkContId], [EnqNo], [EnqDate], [Source],
          [Requirement], [ExpectedValue], [ExpectedStartDate], [Stage], [PrevStage],
          [OutcomeFlg], [fkOwnerUserId], [NextFollowUpDate], [FollowUpNote], [LostReason], [LostNotes],
          [HoldResumeDate], [HoldNote], [fkProjId], [UnreadFlg], [LastActivityDate],
          [fkUserIDO], [fkUserID], [CreateDate], [ModifiedDate])
       VALUES
-        (@EnquiryId, @CustId, @ContId, @EnqNo, @EnqDate, @Source, @Requirement,
+        (@EnquiryId, @CompanyId, @CustId, @ContId, @EnqNo, @EnqDate, @Source, @Requirement,
          @ExpectedValue, @ExpectedStartDate, @Stage, @PrevStage, @OutcomeFlg, @OwnerUserId,
          @NextFollowUpDate, @FollowUpNote, @LostReason, @LostNotes, @HoldResumeDate,
          @HoldNote, @ProjectId, @UnreadFlg, @Now, @UserId, @UserId, @Now, @Now)
@@ -1975,6 +1988,7 @@ async function saveQuote(
   transaction: Transaction,
   actorId: number,
   input: QuoteInput,
+  companyId: number,
 ): Promise<number> {
   const money = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
   const carryForwardSchema = await transaction.request().query<{ deferredInstalled: number; creditInstalled: number }>(`
@@ -2046,11 +2060,11 @@ async function saveQuote(
     gstTreatment = record.GstTreatment as typeof gstTreatment;
     gstRate = Number(record.GstRate);
   } else {
-    const company = await transaction.request().query<{ CompGstNo: string | null }>(
-      "SELECT TOP (2) CompGstNo FROM dbo.mCompany ORDER BY pkCompId",
+    const company = await transaction.request().input("companyId", sql.BigInt, companyId).query<{ CompGstNo: string | null }>(
+      "SELECT CompGstNo FROM dbo.mCompany WHERE pkCompId=@companyId",
     );
     if (company.recordset.length !== 1) {
-      throw new ApiError(409, "Exactly one company record is required to determine quote GST.");
+      throw new ApiError(409, "The selected company's GST details could not be found.");
     }
     const companyGst = String(company.recordset[0].CompGstNo ?? "").trim().toUpperCase();
     const clientId = Number(enquiry.recordset[0].CustId);
@@ -2068,9 +2082,11 @@ async function saveQuote(
     gstTreatment = !companyGst ? "NONE" : clientGst && clientGst.slice(0, 2) !== companyGst.slice(0, 2) ? "INTER" : "INTRA";
     gstRate = gstTreatment === "NONE" ? 0 : 18;
   }
+  const companiesReady = await companyIsolationInstalled();
   const availableCreditResult = await transaction.request()
     .input("CustId", sql.BigInt, Number(enquiry.recordset[0].CustId))
     .input("EnquiryId", sql.BigInt, input.fkEnquiryId)
+    .input("CompanyId", sql.BigInt, companyId)
     .query<{ Available: number | string | null }>(`
       SELECT COALESCE(SUM(CASE WHEN pm.DiscountToAdjust > pm.DiscountAdjusted
         THEN pm.DiscountToAdjust - pm.DiscountAdjusted ELSE 0 END), 0) AS Available
@@ -2078,6 +2094,7 @@ async function saveQuote(
       INNER JOIN dbo.mProject AS legacy ON legacy.pkProjId = pm.fkProjId
       WHERE legacy.fkCustId = @CustId
         AND (pm.fkEnquiryId IS NULL OR pm.fkEnquiryId <> @EnquiryId)
+        ${companiesReady ? "AND EXISTS (SELECT 1 FROM mkt.PRB_CompanyRecord AS owned WHERE owned.fkCompanyId=@CompanyId AND owned.EntityType=N'project' AND owned.EntityId=pm.fkProjId)" : ""}
     `);
   const availableCredit = money(Number(availableCreditResult.recordset[0]?.Available ?? 0));
   const creditApplied = Number(input.CreditAppliedAmt);
@@ -2378,6 +2395,20 @@ async function addLookup(
 ): Promise<number> {
   const name = value.trim();
   if (!name) throw new ApiError(400, "Enter a lookup value.");
+  const companiesReady = await companyIsolationInstalled();
+  if (companiesReady) {
+    await transaction.request().input("actorId", sql.BigInt, actorId)
+      .input("Purpose", sql.NVarChar(80), lookupType).input("Code", sql.NVarChar(80), name)
+      .query(`
+        INSERT INTO mkt.PRB_CompanyLookup (fkCompanyId, Purpose, Code)
+        SELECT membership.fkCompanyId, @Purpose, @Code
+        FROM mkt.PRB_CompanyMembership AS membership
+        WHERE membership.fkWebUserId=@actorId AND NOT EXISTS (
+          SELECT 1 FROM mkt.PRB_CompanyLookup AS existing WITH (UPDLOCK, HOLDLOCK)
+          WHERE existing.fkCompanyId=membership.fkCompanyId AND existing.Purpose=@Purpose AND existing.Code=@Code
+        )
+      `);
+  }
   const result = await transaction
     .request()
     .input("Purpose", sql.NVarChar(80), lookupType)
@@ -2475,11 +2506,70 @@ async function assertInteractionNotArchived(
   if (interaction.QuoteId !== null) await assertNotArchived(transaction, "quote", interaction.QuoteId);
 }
 
+export async function assertCompanyCommand(
+  transaction: Transaction,
+  user: AuthUser,
+  command: PrismCommandInput,
+): Promise<void> {
+      const companyId = user.CompanyId!;
+      const record = (type: Parameters<typeof assertCompanyRecord>[2], id: number | null | undefined) =>
+        assertCompanyRecord(transaction, companyId, type, id);
+      const member = (id: number | null | undefined) => assertCompanyMember(transaction, companyId, id);
+      switch (command.action) {
+        case "saveClient":
+          if (command.client.CustId !== 0) await record("client", command.client.CustId);
+          for (const contact of command.client.contacts) {
+            const isWeb = user.UserId < 0 || command.client.CustId < 0;
+            const isNew = isWeb ? contact.ContId === 0 || contact.ContId === -1 || contact.ContId <= WEB_CONTACT_TEMP_ID_CUTOFF : contact.ContId <= 0;
+            if (!isNew) await record("contact", contact.ContId);
+          }
+          break;
+        case "saveProject":
+          if (command.project.ProjId > 0) await record("project", command.project.ProjId);
+          await record("client", command.project.fkCustId);
+          await record("contact", command.project.fkContId);
+          await record("enquiry", command.project.fkEnquiryId);
+          await record("quote", command.project.conversionQuoteId);
+          for (const role of command.project.Roles) await record("contact", role.fkContId);
+          await member(command.project.fkInChargeUserId);
+          await member(command.project.fkProjectInChargeUserId);
+          break;
+        case "saveEnquiry":
+          if (command.enquiry.EnquiryId > 0) await record("enquiry", command.enquiry.EnquiryId);
+          await record("client", command.enquiry.fkCustId);
+          await record("contact", command.enquiry.fkContId);
+          await record("project", command.enquiry.fkProjId);
+          await member(command.enquiry.fkOwnerUserId);
+          break;
+        case "appendInteraction":
+          await record("enquiry", command.interaction.fkEnquiryId);
+          await record("quote", command.interaction.fkQuoteId);
+          await record("interaction", command.interaction.fkCorrectsId);
+          break;
+        case "saveQuote":
+          if (command.quote.QuoteId > 0) await record("quote", command.quote.QuoteId);
+          await record("enquiry", command.quote.fkEnquiryId);
+          break;
+        case "updateQuoteStatus": await record("quote", command.QuoteId); break;
+        case "updateDeliveryStatus":
+        case "updateNegotiationApproval": await record("interaction", command.InteractionId); break;
+        case "archiveRecord":
+          await record(command.EntityType, command.EntityId);
+          if (command.ParentId) await record("client", command.ParentId);
+          break;
+        case "addLookup": break;
+      }
+}
+
 export async function executePrismCommand(
   user: AuthUser,
   command: PrismCommandInput,
 ): Promise<number> {
+  const companyIsolation = await companyIsolationInstalled();
   return runTransaction(async (transaction) => {
+    const companyId = user.CompanyId!;
+    if (companyIsolation) await assertCompanyCommand(transaction, user, command);
+    const affectedId = await (async () => {
     switch (command.action) {
       case "saveClient":
         if (command.client.CustId !== 0) await assertNotArchived(transaction, "client", command.client.CustId);
@@ -2499,6 +2589,7 @@ export async function executePrismCommand(
           user.UserId,
           command.enquiry,
           user.AdminFlg === "Y",
+          user.CompanyId!,
         );
       case "appendInteraction":
         await assertNotArchived(transaction, "enquiry", command.interaction.fkEnquiryId);
@@ -2507,7 +2598,7 @@ export async function executePrismCommand(
       case "saveQuote":
         if (command.quote.QuoteId > 0) await assertNotArchived(transaction, "quote", command.quote.QuoteId);
         await assertNotArchived(transaction, "enquiry", command.quote.fkEnquiryId);
-        return saveQuote(transaction, user.UserId, command.quote);
+        return saveQuote(transaction, user.UserId, command.quote, user.CompanyId!);
       case "updateQuoteStatus": {
         await assertNotArchived(transaction, "quote", command.QuoteId);
         const result = await transaction
@@ -2587,5 +2678,23 @@ export async function executePrismCommand(
           command as ArchiveCommand,
         );
     }
+    })();
+    if (companyIsolation) {
+      if (command.action === "archiveRecord" && command.Operation === "purge") {
+        await transaction.request().input("companyId", sql.BigInt, companyId)
+          .input("type", sql.NVarChar(24), command.EntityType).input("id", sql.BigInt, command.EntityId)
+          .query("DELETE FROM mkt.PRB_CompanyRecord WHERE fkCompanyId=@companyId AND EntityType=@type AND EntityId=@id");
+      }
+      if (command.action === "saveClient" && command.client.CustId === 0)
+        await registerCompanyRecord(transaction, companyId, "client", affectedId);
+      if (command.action === "saveProject" && command.project.ProjId <= 0)
+        await registerCompanyRecord(transaction, companyId, "project", affectedId);
+      if (command.action === "saveEnquiry" && command.enquiry.EnquiryId <= 0)
+        await registerCompanyRecord(transaction, companyId, "enquiry", affectedId);
+      if (command.action === "saveQuote" && command.quote.QuoteId <= 0)
+        await registerCompanyRecord(transaction, companyId, "quote", affectedId);
+      await registerCompanyChildren(transaction, companyId);
+    }
+    return affectedId;
   });
 }

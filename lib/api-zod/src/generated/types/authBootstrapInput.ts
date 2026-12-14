@@ -22,4 +22,6 @@ export interface AuthBootstrapInput {
      * @maxLength 512
      */
   bootstrapToken: string;
+  /** @minimum 1 */
+  CompanyId?: number;
 }

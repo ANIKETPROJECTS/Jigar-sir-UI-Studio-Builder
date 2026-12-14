@@ -5,10 +5,12 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { AuthSessionCompaniesItem } from './authSessionCompaniesItem';
 import type { AuthUser } from './authUser';
 
 export interface AuthSession {
   authenticated: boolean;
   user: AuthUser | null;
   setupRequired: boolean;
+  companies?: AuthSessionCompaniesItem[];
 }

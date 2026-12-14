@@ -13,8 +13,9 @@ import {
   getPrismMenuScope,
   loadPrismSnapshot,
 } from "../lib/prism-repository";
-import { executePrismCommand } from "../lib/prism-mutations";
+import { assertCompanyCommand, executePrismCommand } from "../lib/prism-mutations";
 import { loadCurrentWebUser } from "../lib/prism-web-users";
+import { companyIsolationInstalled } from "../lib/prism-company";
 import { webClientStorageInstalled } from "../lib/prism-web-clients";
 import { employeeStorageInstalled, projectEmployeeAssignmentsInstalled } from "../lib/prism-employees";
 import { preProjectStorageInstalled } from "../lib/prism-preprojects";
@@ -135,7 +136,7 @@ async function requireUser(
 ): Promise<AuthUser | null> {
   const sessionUser = getSessionUser(request);
   if (!sessionUser) return null;
-  const user = await loadCurrentWebUser(sessionUser.UserId);
+  const user = await loadCurrentWebUser(sessionUser.UserId, sessionUser.CompanyId);
   if (!user) {
     clearSessionCookie(response);
     return null;
@@ -384,9 +385,11 @@ router.get(
         throw new ApiError(403, "Your Prism account cannot access Workspace documents.");
       }
 
+      const companiesReady = await companyIsolationInstalled();
       const result = await requirePrismPool()
         .request()
         .input("InteractionId", sql.BigInt, interactionId)
+        .input("companyId", sql.BigInt, user.CompanyId)
         .query<{
           CreatedBy: number;
           AttachmentsJson: string | null;
@@ -396,6 +399,7 @@ router.get(
           INNER JOIN [mkt].[PRB_Enquiry] AS enquiry
             ON enquiry.[pkEnquiryId] = interaction.[fkEnquiryId]
           WHERE interaction.[pkInteractionId] = @InteractionId
+            ${companiesReady ? "AND EXISTS (SELECT 1 FROM mkt.PRB_CompanyRecord AS owned WHERE owned.fkCompanyId=@companyId AND owned.EntityType=N'interaction' AND owned.EntityId=interaction.pkInteractionId)" : ""}
         `);
       const row = result.recordset[0];
       if (!row) {
@@ -472,6 +476,15 @@ router.post("/prism/commands", async (request, response) => {
     if (!user) {
       response.status(401).json({ error: "Sign in to save PRISM changes." });
       return;
+    }
+    if (await companyIsolationInstalled()) {
+      const preflight = new sql.Transaction(requirePrismPool());
+      await preflight.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+      try {
+        await assertCompanyCommand(preflight, user, command);
+      } finally {
+        await preflight.rollback();
+      }
     }
     if (user.UserId < 0 && command.action === "saveProject" && command.project.MktStatus !== "Discussion") {
       throw new ApiError(403, "Independent web users cannot create legacy Prism projects.");

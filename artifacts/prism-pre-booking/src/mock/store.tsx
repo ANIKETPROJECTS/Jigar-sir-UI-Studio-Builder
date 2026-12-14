@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -83,8 +84,17 @@ export function PrismDataProvider({ children }: { children: ReactNode }) {
     query: { retry: false, staleTime: 30_000 },
   });
   const authenticated = sessionQuery.data?.authenticated === true;
+  const scope = `${sessionQuery.data?.user?.UserId ?? 0}:${sessionQuery.data?.user?.CompanyId ?? 0}`;
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
+  const [installedScope, setInstalledScope] = useState("0:0");
+  const snapshotKey = useMemo(
+    () => [...getGetPrismBootstrapQueryKey(), sessionQuery.data?.user?.UserId ?? 0, sessionQuery.data?.user?.CompanyId ?? 0],
+    [sessionQuery.data?.user?.UserId, sessionQuery.data?.user?.CompanyId],
+  );
   const snapshotQuery = useGetPrismBootstrap({
     query: {
+      queryKey: snapshotKey,
       enabled: authenticated,
       retry: false,
       staleTime: 5_000,
@@ -96,10 +106,11 @@ export function PrismDataProvider({ children }: { children: ReactNode }) {
   const commandMutation = useExecutePrismCommand();
 
   useEffect(() => {
-    if (snapshotQuery.data) {
+    if (authenticated && snapshotQuery.data) {
       installPrismSnapshot(snapshotQuery.data);
+      setInstalledScope(scope);
     }
-  }, [snapshotQuery.data]);
+  }, [snapshotQuery.data, authenticated, scope]);
 
   useEffect(() => {
     setCurrentUserId(sessionQuery.data?.user?.UserId ?? 0);
@@ -107,12 +118,15 @@ export function PrismDataProvider({ children }: { children: ReactNode }) {
 
   const runCommand = useCallback(
     async (command: PrismCommandInput) => {
+      const commandScope = scopeRef.current;
       const result = await commandMutation.mutateAsync({ data: command });
-      installPrismSnapshot(result.snapshot);
-      queryClient.setQueryData(getGetPrismBootstrapQueryKey(), result.snapshot);
+      if (scopeRef.current === commandScope) {
+        installPrismSnapshot(result.snapshot);
+        queryClient.setQueryData(snapshotKey, result.snapshot);
+      }
       return result;
     },
-    [commandMutation.mutateAsync, queryClient],
+    [commandMutation.mutateAsync, queryClient, snapshotKey],
   );
 
   useEffect(() => {
@@ -123,6 +137,10 @@ export function PrismDataProvider({ children }: { children: ReactNode }) {
   const login = useCallback(
     async (input: AuthLoginInput) => {
       const session = await loginMutation.mutateAsync({ data: input });
+      await queryClient.cancelQueries({ queryKey: getGetPrismBootstrapQueryKey() });
+      queryClient.removeQueries({ queryKey: getGetPrismBootstrapQueryKey() });
+      installPrismSnapshot(emptySnapshot());
+      scopeRef.current = `${session.user?.UserId ?? 0}:${session.user?.CompanyId ?? 0}`;
       queryClient.setQueryData(getGetAuthSessionQueryKey(), session);
       await queryClient.invalidateQueries({
         queryKey: getGetPrismBootstrapQueryKey(),
@@ -134,6 +152,10 @@ export function PrismDataProvider({ children }: { children: ReactNode }) {
   const bootstrap = useCallback(
     async (input: AuthBootstrapInput) => {
       const session = await bootstrapMutation.mutateAsync({ data: input });
+      await queryClient.cancelQueries({ queryKey: getGetPrismBootstrapQueryKey() });
+      queryClient.removeQueries({ queryKey: getGetPrismBootstrapQueryKey() });
+      installPrismSnapshot(emptySnapshot());
+      scopeRef.current = `${session.user?.UserId ?? 0}:${session.user?.CompanyId ?? 0}`;
       queryClient.setQueryData(getGetAuthSessionQueryKey(), session);
       await queryClient.invalidateQueries({
         queryKey: getGetPrismBootstrapQueryKey(),
@@ -144,9 +166,14 @@ export function PrismDataProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await logoutMutation.mutateAsync();
+    scopeRef.current = "0:0";
+    queryClient.setQueryData<AuthSession>(getGetAuthSessionQueryKey(), previous =>
+      previous ? { ...previous, authenticated: false, user: null } : previous,
+    );
     setCurrentUserId(0);
     installPrismSnapshot(emptySnapshot());
-    queryClient.setQueryData(getGetPrismBootstrapQueryKey(), undefined);
+    await queryClient.cancelQueries({ queryKey: getGetPrismBootstrapQueryKey() });
+    queryClient.removeQueries({ queryKey: getGetPrismBootstrapQueryKey() });
     await queryClient.invalidateQueries({
       queryKey: getGetAuthSessionQueryKey(),
     });
@@ -166,7 +193,7 @@ export function PrismDataProvider({ children }: { children: ReactNode }) {
       authenticated,
       setupRequired: sessionQuery.data?.setupRequired ?? false,
       sessionLoading: sessionQuery.isLoading,
-      dataLoading: authenticated && snapshotQuery.isLoading,
+      dataLoading: authenticated && !snapshotQuery.isError && (snapshotQuery.isLoading || installedScope !== scope),
       sessionError: sessionQuery.isError
         ? errorMessage(sessionQuery.error)
         : null,
@@ -186,6 +213,8 @@ export function PrismDataProvider({ children }: { children: ReactNode }) {
       sessionQuery.isError,
       sessionQuery.error,
       authenticated,
+      installedScope,
+      scope,
       snapshotQuery.isLoading,
       snapshotQuery.isError,
       snapshotQuery.error,

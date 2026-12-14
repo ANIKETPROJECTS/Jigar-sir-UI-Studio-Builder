@@ -697,12 +697,19 @@ export interface AuthUser {
   UserLoginId: string;
   Role: AuthUserRole;
   AdminFlg: AuthUserAdminFlg;
+  CompanyId?: number;
 }
+
+export type AuthSessionCompaniesItem = {
+  id: number;
+  name: string;
+};
 
 export interface AuthSession {
   authenticated: boolean;
   user: AuthUser | null;
   setupRequired: boolean;
+  companies?: AuthSessionCompaniesItem[];
 }
 
 export interface AuthLoginInput {
@@ -716,6 +723,8 @@ export interface AuthLoginInput {
      * @maxLength 256
      */
   password: string;
+  /** @minimum 1 */
+  CompanyId?: number;
 }
 
 export interface AuthBootstrapInput {
@@ -734,6 +743,8 @@ export interface AuthBootstrapInput {
      * @maxLength 512
      */
   bootstrapToken: string;
+  /** @minimum 1 */
+  CompanyId?: number;
 }
 
 export type ClientInputActive = typeof ClientInputActive[keyof typeof ClientInputActive];

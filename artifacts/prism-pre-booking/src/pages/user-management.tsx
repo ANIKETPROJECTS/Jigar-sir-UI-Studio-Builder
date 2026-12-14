@@ -57,7 +57,9 @@ export default function UserManagement() {
   const qc = useQueryClient();
   const { user: currentUser } = useAuth();
   const { toast } = useToast();
-  const { data, isLoading, isError, error, refetch, isFetching } = useListPrismUsers();
+  const { data, isLoading, isError, error, refetch, isFetching } = useListPrismUsers({
+    query: { queryKey: [...getListPrismUsersQueryKey(), currentUser?.UserId, currentUser?.CompanyId] },
+  });
   const save = useSavePrismUser();
   const archive = useArchivePrismEmployee();
   const [query, setQuery] = useState('');

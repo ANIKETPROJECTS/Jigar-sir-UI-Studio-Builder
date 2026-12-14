@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useGetPrismActivity, getGetPrismActivityQueryKey, useListPrismUsers } from '@workspace/api-client-react';
+import { useGetPrismActivity, getGetPrismActivityQueryKey, getListPrismUsersQueryKey, useListPrismUsers } from '@workspace/api-client-react';
 import type { GetPrismActivityParams, PrismActivityEntry } from '@workspace/api-client-react';
 import {
   Activity, AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronLeft,
@@ -7,6 +7,7 @@ import {
   X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useAuth } from '@/mock/store';
 
 const entityOptions = [
   ['clients', 'Clients'], ['contacts', 'Contacts'], ['projects', 'Projects'],
@@ -183,6 +184,7 @@ function ActivityRow({ entry, expanded, onToggle }: { entry: PrismActivityEntry;
 }
 
 export default function ActivityLog() {
+  const { user } = useAuth();
   const [searchDraft, setSearchDraft] = useState('');
   const [search, setSearch] = useState('');
   const [action, setAction] = useState('');
@@ -215,9 +217,16 @@ export default function ActivityLog() {
     pageSize,
   }), [search, action, entityType, userId, from, to, sortBy, sortOrder, page, pageSize]);
 
-  const queryKey = getGetPrismActivityQueryKey(params);
-  const { data, isLoading, isFetching, isError, error, refetch } = useGetPrismActivity(params, { query: { queryKey, placeholderData: (previousData) => previousData } });
-  const usersQuery = useListPrismUsers();
+  const queryKey = [...getGetPrismActivityQueryKey(params), user?.UserId, user?.CompanyId];
+  const { data, isLoading, isFetching, isError, error, refetch } = useGetPrismActivity(params, { query: {
+    queryKey,
+    placeholderData: (previousData, previousQuery) => {
+      const oldKey = previousQuery?.queryKey;
+      return oldKey && oldKey[oldKey.length - 2] === user?.UserId && oldKey[oldKey.length - 1] === user?.CompanyId
+        ? previousData : undefined;
+    },
+  } });
+  const usersQuery = useListPrismUsers({ query: { queryKey: [...getListPrismUsersQueryKey(), user?.UserId, user?.CompanyId] } });
   const entries = data?.entries ?? [];
   const totalCount = data?.totalCount ?? 0;
   const totalPages = Math.max(data?.totalPages ?? 0, 1);

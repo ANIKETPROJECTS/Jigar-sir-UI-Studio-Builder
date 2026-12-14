@@ -17,4 +17,6 @@ export interface AuthLoginInput {
      * @maxLength 256
      */
   password: string;
+  /** @minimum 1 */
+  CompanyId?: number;
 }

@@ -16,6 +16,8 @@ import { assertPrbSchema, requirePrismPool } from "./prism-database";
 import { webUserManagementInstalled } from "./prism-web-users";
 import { webClientStorageInstalled } from "./prism-web-clients";
 import { listArchiveItems, listArchivedKeys } from "./prism-archive";
+import { companyIsolationInstalled } from "./prism-company";
+import { filterCompanySnapshot } from "./prism-company-policy";
 
 type SqlRow = Record<string, unknown>;
 
@@ -112,11 +114,11 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
   let companyGst: string | null = null;
   let gstConfigurationError: string | null = null;
   try {
-    const companyRows = await pool.request().query<SqlRow>(
-      "SELECT TOP (2) [CompGstNo] FROM [dbo].[mCompany] ORDER BY [pkCompId]",
+    const companyRows = await pool.request().input("companyId", sql.BigInt, user.CompanyId).query<SqlRow>(
+      "SELECT [CompGstNo] FROM [dbo].[mCompany] WHERE [pkCompId]=@companyId",
     );
     if (companyRows.recordset.length !== 1) {
-      gstConfigurationError = "Exactly one company record is required to determine quote GST.";
+      gstConfigurationError = "The selected company's GST details could not be found.";
     } else {
       companyGst = stringValue(companyRows.recordset[0], "CompGstNo");
     }
@@ -180,6 +182,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
   const employeesReady = userManagementInstalled && await employeeStorageInstalled();
   const projectAssignmentsReady = employeesReady && await projectEmployeeAssignmentsInstalled();
   const preProjectsReady = await preProjectStorageInstalled(pool);
+  const companiesReady = await companyIsolationInstalled();
   const [userRows, lookupRows, counterRows] = await Promise.all([
     pool.request().input("CurrentUserId", sql.BigInt, user.UserId).query<SqlRow>(userManagementInstalled ? `
       SELECT webUser.WebUserId AS UserId, webUser.DisplayName AS UserName, webUser.AdminFlg,
@@ -197,11 +200,12 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
       WHERE [Active] = 'Y' AND ([AdminFlg] <> 'Y' OR [pkUserId] = @CurrentUserId)
       ORDER BY [UserName], [pkUserId]
     `),
-    pool.request().query<SqlRow>(`
-      SELECT [Purpose], [Name], [Code], [SortOrder]
-      FROM [mkt].[PRB_Lookup]
-      WHERE [ClientCode] = N'DEFAULT' AND [Active] = 'Y'
-      ORDER BY [Purpose], [SortOrder], [Name]
+    pool.request().input("companyId", sql.BigInt, user.CompanyId).query<SqlRow>(`
+      SELECT lookup.[Purpose], lookup.[Name], lookup.[Code], lookup.[SortOrder]
+      FROM [mkt].[PRB_Lookup] AS lookup
+      WHERE lookup.[ClientCode] = N'DEFAULT' AND lookup.[Active] = 'Y'
+        ${companiesReady ? "AND EXISTS (SELECT 1 FROM mkt.PRB_CompanyLookup AS owned WHERE owned.fkCompanyId=@companyId AND owned.Purpose=lookup.Purpose AND owned.Code=lookup.Code)" : ""}
+      ORDER BY lookup.[Purpose], lookup.[SortOrder], lookup.[Name]
     `),
     pool
       .request()
@@ -288,10 +292,15 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
   let quotes: Quote[] = [];
 
   if (clientScope) {
+    const legacyClientColumns = await pool.request().query<{ hasTelephone: number }>(`
+      SELECT CASE WHEN COL_LENGTH(N'dbo.mCustomer', N'CustTele') IS NULL THEN 0 ELSE 1 END AS hasTelephone
+    `);
+    const legacyTelephone = legacyClientColumns.recordset[0]?.hasTelephone === 1
+      ? "[CustTele]" : "CAST(N'' AS varchar(30)) AS [CustTele]";
     const [customerRows, contactRows, webStorageInstalled] = await Promise.all([
       pool.request().query<SqlRow>(`
         SELECT [pkCustID] AS [CustId], [CustName], [CustAlias], [PanNum], [GstNum],
-               [CustAddress], [CustMail], [ContactPerson], [Mobile], [CustTele],
+               [CustAddress], [CustMail], [ContactPerson], [Mobile], ${legacyTelephone},
                [Notes], [Active], [fkUserIDO], [fkUserID], [CreateDate], [ModifiedDate]
         FROM [dbo].[mCustomer]
         ORDER BY [CustName], [pkCustID]
@@ -818,12 +827,13 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
 
   let clientCredits: { CustId: number; AvailableAmt: number }[] = [];
   if (workspaceScope) {
-    const creditRows = await pool.request().query<SqlRow>(`
+    const creditRows = await pool.request().input("companyId", sql.BigInt, user.CompanyId).query<SqlRow>(`
       SELECT legacy.fkCustId AS CustId,
              SUM(pm.DiscountToAdjust - pm.DiscountAdjusted) AS AvailableAmt
       FROM mkt.PRB_ProjectMkt AS pm
       INNER JOIN dbo.mProject AS legacy ON legacy.pkProjId=pm.fkProjId
       WHERE pm.DiscountToAdjust > pm.DiscountAdjusted
+        ${companiesReady ? "AND EXISTS (SELECT 1 FROM mkt.PRB_CompanyRecord AS owned WHERE owned.fkCompanyId=@companyId AND owned.EntityType=N'project' AND owned.EntityId=pm.fkProjId)" : ""}
       GROUP BY legacy.fkCustId
     `);
     const visibleClientIds = new Set([
@@ -842,7 +852,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
       );
   }
 
-  return {
+  const snapshot: PrismBootstrap = {
     menus: [...menus.entries()]
       .filter(([, scope]) => scope !== null)
       .map(([menu]) => menu),
@@ -864,4 +874,17 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
     employeeAssignmentsReady: projectAssignmentsReady,
     preProjectStorageReady: preProjectsReady,
   };
+  if (companiesReady) {
+    const [records, memberships] = await Promise.all([
+      pool.request().input("companyId", sql.BigInt, user.CompanyId).query<{ EntityType: string; EntityId: number }>(
+        "SELECT EntityType, EntityId FROM mkt.PRB_CompanyRecord WHERE fkCompanyId=@companyId",
+      ),
+      pool.request().input("companyId", sql.BigInt, user.CompanyId).query<{ UserId: number }>(
+        "SELECT fkWebUserId AS UserId FROM mkt.PRB_CompanyMembership WHERE fkCompanyId=@companyId",
+      ),
+    ]);
+    return filterCompanySnapshot(snapshot, records.recordset, memberships.recordset.map(row => row.UserId));
+  }
+
+  return snapshot;
 }

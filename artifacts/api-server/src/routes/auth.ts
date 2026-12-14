@@ -23,6 +23,7 @@ import {
 } from "../lib/prism-database";
 import { logger } from "../lib/logger";
 import { loadCurrentWebUser, webUserManagementInstalled } from "../lib/prism-web-users";
+import { companyIsolationInstalled, listCompanies, resolveCompany } from "../lib/prism-company";
 
 const router: IRouter = Router();
 const minimumPasswordLength = 12;
@@ -55,11 +56,12 @@ function sendAuthError(response: Response, error: unknown): void {
   response.status(500).json({ error: "The sign-in request could not be completed." });
 }
 
-function authSession(user: AuthUser | null, setupRequired: boolean) {
+function authSession(user: AuthUser | null, setupRequired: boolean, companies: Array<{ id: number; name: string }> = []) {
   return GetAuthSessionResponse.parse({
     authenticated: Boolean(user),
     user,
     setupRequired,
+    companies,
   });
 }
 
@@ -69,6 +71,7 @@ router.get("/auth/session", async (request, response) => {
   try {
     const pool = requirePrismPool();
     await assertPrbSchema(pool);
+    const companies = await listCompanies();
     const setupResult = await pool
       .request()
       .query<{ LoginCount: number }>(`
@@ -77,17 +80,17 @@ router.get("/auth/session", async (request, response) => {
       `);
     const setupRequired = Number(setupResult.recordset[0]?.LoginCount ?? 0) === 0;
     if (!sessionUser) {
-      response.json(authSession(null, setupRequired));
+      response.json(authSession(null, setupRequired, companies));
       return;
     }
 
-    const user = await loadCurrentWebUser(sessionUser.UserId);
+    const user = await loadCurrentWebUser(sessionUser.UserId, sessionUser.CompanyId);
     if (!user) {
       clearSessionCookie(response);
-      response.json(authSession(null, setupRequired));
+      response.json(authSession(null, setupRequired, companies));
       return;
     }
-    response.json(authSession(user, setupRequired));
+    response.json(authSession(user, setupRequired, companies));
   } catch (error) {
     sendAuthError(response, error);
   }
@@ -119,12 +122,23 @@ router.post("/auth/bootstrap", async (request, response) => {
   try {
     const pool = requirePrismPool();
     await assertPrbSchema(pool);
+    const companies = await listCompanies();
+    const companyId = input.CompanyId ?? (companies.length === 1 ? companies[0]?.id : undefined);
+    if (!companyId || !companies.some(company => company.id === companyId)) {
+      throw new ApiError(400, "Select a company.");
+    }
     transaction = new sql.Transaction(pool);
     await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
 
-    const existingLogins = await transaction.request().query<{ LoginCount: number }>(`
-      SELECT COUNT_BIG(*) AS [LoginCount]
-      FROM [mkt].[PRB_WebLogin] WITH (UPDLOCK, HOLDLOCK)
+    const companiesReady = await companyIsolationInstalled();
+    const existingLogins = await transaction.request().input("companyId", sql.BigInt, companyId).query<{ LoginCount: number }>(companiesReady ? `
+      SELECT COUNT_BIG(*) AS LoginCount
+      FROM mkt.PRB_CompanyMembership AS membership WITH (UPDLOCK, HOLDLOCK)
+      INNER JOIN mkt.PRB_WebUser AS webUser ON webUser.WebUserId=membership.fkWebUserId
+      INNER JOIN mkt.PRB_WebLogin AS login ON login.fkLoginUserId=webUser.WebUserId
+      WHERE membership.fkCompanyId=@companyId AND webUser.AdminFlg='Y' AND webUser.ActiveFlg='Y'
+    ` : `
+      SELECT COUNT_BIG(*) AS [LoginCount] FROM [mkt].[PRB_WebLogin] WITH (UPDLOCK, HOLDLOCK)
     `);
     if (Number(existingLogins.recordset[0]?.LoginCount ?? 0) > 0) {
       throw new ApiError(409, "First-admin setup has already been completed.");
@@ -133,19 +147,32 @@ router.post("/auth/bootstrap", async (request, response) => {
     const userResult = await transaction
       .request()
       .input("UserLoginId", sql.VarChar(20), input.UserLoginId.trim())
-      .query<{ UserId: number; UserName: string; UserLoginId: string; AdminFlg: string }>(`
-        SELECT [pkUserId] AS [UserId], [UserName], [UserLoginId], [AdminFlg]
+      .input("CompanyId", sql.BigInt, companyId)
+      .query<{ UserId: number; UserName: string; UserLoginId: string; AdminFlg: string; CompanyId: number }>(`
+        SELECT [pkUserId] AS [UserId], [UserName], [UserLoginId], [AdminFlg], [fkCompId] AS [CompanyId]
         FROM [dbo].[mUser]
         WHERE [UserLoginId] = @UserLoginId
+          AND [fkCompId] = @CompanyId
           AND [AdminFlg] = 'Y'
           AND [Active] = 'Y'
       `);
     const userRow = userResult.recordset[0];
-    if (!userRow) {
+    if (!userRow || Number(userRow.CompanyId) !== companyId) {
       throw new ApiError(403, "The login must match an active Prism administrator.");
     }
 
-    const user = toAuthUser(userRow);
+    const user = { ...toAuthUser(userRow), CompanyId: companyId };
+    if (companiesReady) {
+      const conflict = await transaction.request().input("id", sql.BigInt, user.UserId)
+        .input("login", sql.NVarChar(80), user.UserLoginId).query<{ conflict: number }>(`
+          SELECT CASE WHEN EXISTS (SELECT 1 FROM mkt.PRB_WebLogin WHERE fkLoginUserId=@id)
+            OR EXISTS (SELECT 1 FROM mkt.PRB_WebUser WHERE LoginId=@login OR WebUserId=@id)
+            OR EXISTS (SELECT 1 FROM mkt.PRB_CompanyMembership WHERE fkWebUserId=@id)
+          THEN 1 ELSE 0 END AS conflict
+        `);
+      if (conflict.recordset[0]?.conflict === 1)
+        throw new ApiError(409, "This administrator already has a web account or the login ID is in use.");
+    }
     const now = new Date();
     const passwordHash = hashWebPassword(input.password);
     await transaction
@@ -160,6 +187,31 @@ router.post("/auth/bootstrap", async (request, response) => {
         VALUES
           (@UserId, @PwdHash, 'N', 0, @UserId, @UserId, @Now, @Now)
       `);
+    if (companiesReady) {
+      await transaction.request()
+        .input("id", sql.BigInt, user.UserId)
+        .input("companyId", sql.BigInt, companyId)
+        .input("login", sql.NVarChar(80), user.UserLoginId)
+        .input("name", sql.NVarChar(200), user.UserName)
+        .query(`
+          IF NOT EXISTS (SELECT 1 FROM mkt.PRB_WebUser WHERE WebUserId=@id)
+            INSERT INTO mkt.PRB_WebUser (WebUserId, LoginId, DisplayName, AdminFlg, MarketingFlg, ActiveFlg, CreatedAt, ModifiedAt)
+            VALUES (@id, @login, @name, 'Y', 'N', 'Y', SYSUTCDATETIME(), SYSUTCDATETIME());
+          INSERT INTO mkt.PRB_CompanyMembership (fkCompanyId, fkWebUserId)
+          SELECT @companyId, @id WHERE NOT EXISTS (SELECT 1 FROM mkt.PRB_CompanyMembership WHERE fkWebUserId=@id);
+          INSERT INTO mkt.PRB_UserRights (fkRightsUserId, ClientCode, MenuCode, AllowFlg, ScopeFlg, fkUserIDO, fkUserID, CreateDate, ModifiedDate)
+          SELECT @id, N'DEFAULT', menu.MenuCode, 'Y', N'all', @id, @id, SYSUTCDATETIME(), SYSUTCDATETIME()
+          FROM (VALUES (N'workspace'),(N'enquiries'),(N'quotes'),(N'clients'),(N'contacts'),(N'projects'),(N'users')) AS menu(MenuCode)
+          WHERE NOT EXISTS (SELECT 1 FROM mkt.PRB_UserRights AS rights WHERE rights.fkRightsUserId=@id AND rights.ClientCode=N'DEFAULT' AND rights.MenuCode=menu.MenuCode);
+          IF OBJECT_ID(N'mkt.PRB_ActionRights', N'U') IS NOT NULL
+            INSERT INTO mkt.PRB_ActionRights (fkRightsUserId, ClientCode, MenuCode, ActionCode, AllowFlg, fkUserIDO, fkUserID, CreateDate, ModifiedDate)
+            SELECT @id, N'DEFAULT', menu.MenuCode, action.ActionCode, 'Y', @id, @id, SYSUTCDATETIME(), SYSUTCDATETIME()
+            FROM (VALUES (N'workspace'),(N'enquiries'),(N'quotes'),(N'clients'),(N'contacts'),(N'projects'),(N'users')) AS menu(MenuCode)
+            CROSS JOIN (VALUES (N'create'),(N'edit'),(N'delete')) AS action(ActionCode)
+            WHERE (action.ActionCode<>N'delete' OR menu.MenuCode NOT IN (N'workspace', N'users'))
+              AND NOT EXISTS (SELECT 1 FROM mkt.PRB_ActionRights AS rights WHERE rights.fkRightsUserId=@id AND rights.ClientCode=N'DEFAULT' AND rights.MenuCode=menu.MenuCode AND rights.ActionCode=action.ActionCode);
+        `);
+    }
     await insertPrbAudit(transaction, {
       userId: user.UserId,
       tableName: "mkt.PRB_WebLogin",
@@ -174,7 +226,7 @@ router.post("/auth/bootstrap", async (request, response) => {
     transaction = null;
 
     createSessionCookie(response, user);
-    response.status(201).json(authSession(user, false));
+    response.status(201).json(authSession(user, false, companies));
   } catch (error) {
     if (transaction) await transaction.rollback().catch(() => undefined);
     sendAuthError(response, error);
@@ -188,12 +240,15 @@ router.post("/auth/login", async (request, response) => {
     response.status(400).json({ error: "Provide a valid login and password." });
     return;
   }
-  const { UserLoginId, password } = parsed.data;
+  const { UserLoginId, password, CompanyId } = parsed.data;
 
   let transaction: sql.Transaction | null = null;
   try {
     const pool = requirePrismPool();
     await assertPrbSchema(pool);
+    const companies = await listCompanies();
+    const requestedCompany = CompanyId ?? (companies.length === 1 ? companies[0]?.id : undefined);
+    if (!requestedCompany) throw new ApiError(400, "Select a company.");
     const webUsersEnabled = await webUserManagementInstalled();
     const userResult = await pool
       .request()
@@ -209,6 +264,11 @@ router.post("/auth/login", async (request, response) => {
       `);
     const userRow = userResult.recordset[0];
     if (!userRow) {
+      response.status(401).json({ error: "Invalid login or password." });
+      return;
+    }
+    const companyId = await resolveCompany(Number(userRow.UserId), requestedCompany);
+    if (companyId === null) {
       response.status(401).json({ error: "Invalid login or password." });
       return;
     }
@@ -272,9 +332,9 @@ router.post("/auth/login", async (request, response) => {
     await transaction.commit();
     transaction = null;
 
-    const user = toAuthUser(userRow);
+    const user = { ...toAuthUser(userRow), CompanyId: companyId };
     createSessionCookie(response, user);
-    response.json(authSession(user, false));
+    response.json(authSession(user, false, companies));
   } catch (error) {
     if (transaction) await transaction.rollback().catch(() => undefined);
     sendAuthError(response, error);

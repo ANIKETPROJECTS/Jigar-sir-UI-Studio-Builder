@@ -887,9 +887,14 @@ export const GetAuthSessionResponse = zod.object({
   "UserName": zod.string(),
   "UserLoginId": zod.string(),
   "Role": zod.enum(['Marketing Executive', 'Marketing Head', 'Admin']),
-  "AdminFlg": zod.enum(['Y', 'N'])
+  "AdminFlg": zod.enum(['Y', 'N']),
+  "CompanyId": zod.int().optional()
 }),zod.null()]),
-  "setupRequired": zod.boolean()
+  "setupRequired": zod.boolean(),
+  "companies": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string()
+})).optional()
 })
 
 
@@ -903,9 +908,11 @@ export const loginPrismUserBodyPasswordMax = 256;
 
 
 
+
 export const LoginPrismUserBody = zod.object({
   "UserLoginId": zod.string().min(1).max(loginPrismUserBodyUserLoginIdMax),
-  "password": zod.string().min(loginPrismUserBodyPasswordMin).max(loginPrismUserBodyPasswordMax)
+  "password": zod.string().min(loginPrismUserBodyPasswordMin).max(loginPrismUserBodyPasswordMax),
+  "CompanyId": zod.int().min(1).optional()
 })
 
 export const LoginPrismUserResponse = zod.object({
@@ -915,9 +922,14 @@ export const LoginPrismUserResponse = zod.object({
   "UserName": zod.string(),
   "UserLoginId": zod.string(),
   "Role": zod.enum(['Marketing Executive', 'Marketing Head', 'Admin']),
-  "AdminFlg": zod.enum(['Y', 'N'])
+  "AdminFlg": zod.enum(['Y', 'N']),
+  "CompanyId": zod.int().optional()
 }),zod.null()]),
-  "setupRequired": zod.boolean()
+  "setupRequired": zod.boolean(),
+  "companies": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string()
+})).optional()
 })
 
 
@@ -934,10 +946,12 @@ export const bootstrapPrismAdminBodyBootstrapTokenMax = 512;
 
 
 
+
 export const BootstrapPrismAdminBody = zod.object({
   "UserLoginId": zod.string().min(1).max(bootstrapPrismAdminBodyUserLoginIdMax),
   "password": zod.string().min(bootstrapPrismAdminBodyPasswordMin).max(bootstrapPrismAdminBodyPasswordMax),
-  "bootstrapToken": zod.string().min(bootstrapPrismAdminBodyBootstrapTokenMin).max(bootstrapPrismAdminBodyBootstrapTokenMax)
+  "bootstrapToken": zod.string().min(bootstrapPrismAdminBodyBootstrapTokenMin).max(bootstrapPrismAdminBodyBootstrapTokenMax),
+  "CompanyId": zod.int().min(1).optional()
 })
 
 export const BootstrapPrismAdminResponse = zod.object({
@@ -947,9 +961,14 @@ export const BootstrapPrismAdminResponse = zod.object({
   "UserName": zod.string(),
   "UserLoginId": zod.string(),
   "Role": zod.enum(['Marketing Executive', 'Marketing Head', 'Admin']),
-  "AdminFlg": zod.enum(['Y', 'N'])
+  "AdminFlg": zod.enum(['Y', 'N']),
+  "CompanyId": zod.int().optional()
 }),zod.null()]),
-  "setupRequired": zod.boolean()
+  "setupRequired": zod.boolean(),
+  "companies": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string()
+})).optional()
 })
 
 

@@ -629,6 +629,7 @@ components:
         UserLoginId: { type: string }
         Role: { type: string, enum: [Marketing Executive, Marketing Head, Admin] }
         AdminFlg: { type: string, enum: [Y, N] }
+        CompanyId: { type: integer }
     AuthSession:
       type: object
       required: [authenticated, user, setupRequired]
@@ -636,12 +637,21 @@ components:
         authenticated: { type: boolean }
         user: { oneOf: [{ $ref: "#/components/schemas/AuthUser" }, { type: "null" }] }
         setupRequired: { type: boolean }
+        companies:
+          type: array
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: { type: integer }
+              name: { type: string }
     AuthLoginInput:
       type: object
       required: [UserLoginId, password]
       properties:
         UserLoginId: { type: string, minLength: 1, maxLength: 80 }
         password: { type: string, minLength: 12, maxLength: 256 }
+        CompanyId: { type: integer, minimum: 1 }
     AuthBootstrapInput:
       type: object
       required: [UserLoginId, password, bootstrapToken]
@@ -649,6 +659,7 @@ components:
         UserLoginId: { type: string, minLength: 1, maxLength: 20 }
         password: { type: string, minLength: 12, maxLength: 128 }
         bootstrapToken: { type: string, minLength: 32, maxLength: 512 }
+        CompanyId: { type: integer, minimum: 1 }
     ClientInput:
       type: object
       required: [CustId, CustName, CustAlias, PanNum, GstNum, CustAddress, CustMail, ContactPerson, Mobile, CustTele, Notes, Active, contacts]

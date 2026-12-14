@@ -1,6 +1,7 @@
 import sql from "mssql";
 import type { AuthUser } from "@workspace/api-zod";
 import { requirePrismPool } from "./prism-database";
+import { resolveCompany } from "./prism-company";
 
 export async function webUserManagementInstalled(): Promise<boolean> {
   const pool = requirePrismPool();
@@ -19,7 +20,7 @@ export async function webUserManagementInstalled(): Promise<boolean> {
   return version.recordset[0]?.installed === 1;
 }
 
-export async function loadCurrentWebUser(id: number): Promise<AuthUser | null> {
+export async function loadCurrentWebUser(id: number, companyId?: number): Promise<AuthUser | null> {
   const pool = requirePrismPool();
   const installed = await webUserManagementInstalled();
   const result = await pool.request().input("id", sql.BigInt, id).query<{
@@ -33,10 +34,12 @@ export async function loadCurrentWebUser(id: number): Promise<AuthUser | null> {
   `);
   const row = result.recordset[0];
   if (!row) return null;
+  const company = await resolveCompany(id, companyId);
+  if (company === null) return null;
   const admin = row.AdminFlg.trim().toUpperCase() === "Y";
   return {
     UserId: Number(row.UserId), UserName: row.UserName.trim(),
     UserLoginId: row.UserLoginId.trim(), AdminFlg: admin ? "Y" : "N",
-    Role: admin ? "Admin" : "Marketing Executive",
+    Role: admin ? "Admin" : "Marketing Executive", CompanyId: company,
   };
 }
