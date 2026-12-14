@@ -37,7 +37,7 @@ export default function ProjectsList() {
   );
 
   return (
-    <div className="h-full overflow-y-auto">
+    <div className="clients-page h-full overflow-y-auto bg-white text-slate-900">
       <div className="mx-auto max-w-7xl px-4 py-6 md:px-8">
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -71,13 +71,13 @@ export default function ProjectsList() {
             <option value="all">All</option>
           </NativeSelect>
         </div>
-        <div className="overflow-hidden rounded-2xl border bg-card shadow-sm">
+        <div>
           {rows.length === 0 ? (
             <EmptyState icon={<Clapperboard className="h-5 w-5" />} title="No projects match" body="Projects are usually created by converting a won enquiry, or registered directly." action={canCreate ? <Button onClick={() => navigate('/projects/new')}>+ New Project</Button> : undefined} />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1120px] text-sm">
-                <thead className="border-b bg-muted/40 text-[11.5px] font-semibold uppercase tracking-wide text-muted-foreground">
+                <thead className="border-b text-[11.5px] font-semibold uppercase tracking-wide text-muted-foreground">
                   <tr>
                     {['Project Name', 'Short Name', 'Project Type', 'Customer Name', 'Status', 'Package', 'Studio In Charge', 'Project In-charge', 'Active'].map((h) => (
                       <th key={h} className="px-3 py-2.5 text-left">{h}</th>

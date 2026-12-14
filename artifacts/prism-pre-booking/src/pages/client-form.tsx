@@ -192,7 +192,7 @@ export default function ClientForm() {
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[820px] text-sm">
-                  <thead className="border-b bg-muted/40 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  <thead className="border-b text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                     <tr>
                       <th className="px-4 py-2.5 text-left">Sr No</th>
                       <th className="px-3 py-2.5 text-left">Contact Type</th>

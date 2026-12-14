@@ -517,10 +517,10 @@ function NegotiationPanel({ onClose }: { onClose: () => void }) {
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <div className="col-span-2 flex items-end md:col-span-4"><DirToggle dir={f.dir} setDir={(d) => setF({ ...f, dir: d })} /></div>
         <div className="col-span-2 md:col-span-4"><span className={lbl}>Communication medium</span><NativeSelect value={f.ch} onChange={(v) => setF({ ...f, ch: v as Channel })}>{CHANNELS.map((channel) => <option key={channel}>{channel}</option>)}</NativeSelect></div>
-        <div className="col-span-2 overflow-x-auto rounded-lg border md:col-span-4">
+        <div className="clients-page col-span-2 overflow-x-auto bg-white text-slate-900 md:col-span-4">
           {latest ? <table className="w-full min-w-[650px] text-xs">
             <caption className="px-3 py-2 text-left font-semibold">Based on {latest.QuoteNo} V{latest.VersionNo} · enter only the rates discussed</caption>
-            <thead className="bg-muted/40 text-muted-foreground"><tr><th className="p-2 text-left">Service</th><th>Hours</th><th>Quoted rate</th><th>Quoted amount</th><th>Discount</th><th>{f.dir === C2M ? 'Client requested ₹/hr' : 'Marketing offered ₹/hr'}</th><th>{f.dir === C2M ? 'Requested amount' : 'Offered amount'}</th></tr></thead>
+            <thead className="border-b text-slate-600"><tr><th className="p-2 text-left">Service</th><th>Hours</th><th>Quoted rate</th><th>Quoted amount</th><th>Discount</th><th>{f.dir === C2M ? 'Client requested ₹/hr' : 'Marketing offered ₹/hr'}</th><th>{f.dir === C2M ? 'Requested amount' : 'Offered amount'}</th></tr></thead>
             <tbody>{latest.Lines.map((line, index) => {
               const value = rates[index] ?? '';
               const negotiatedAmount = value === '' ? null : Math.round(Number(value) * (line.EstHrs + line.EstMin / 60) * 100) / 100;

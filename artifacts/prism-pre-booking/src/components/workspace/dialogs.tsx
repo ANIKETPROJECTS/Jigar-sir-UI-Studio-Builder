@@ -59,9 +59,9 @@ export function CompareDialog({ open, onOpenChange, enquiryId, initial }: { open
               <div><div className="mb-1 text-xs font-semibold text-muted-foreground">Version A</div><NativeSelect value={a} onChange={(v) => setA(Number(v))} testid="select-compare-a">{quotes.map((q) => <option key={q.QuoteId} value={q.QuoteId}>{label(q)}</option>)}</NativeSelect></div>
               <div><div className="mb-1 text-xs font-semibold text-muted-foreground">Version B</div><NativeSelect value={b} onChange={(v) => setB(Number(v))} testid="select-compare-b">{quotes.map((q) => <option key={q.QuoteId} value={q.QuoteId}>{label(q)}</option>)}</NativeSelect></div>
             </div>
-            <div className="overflow-x-auto rounded-xl border">
+            <div className="clients-page overflow-x-auto bg-white text-slate-900">
               <table className="w-full min-w-[620px] text-[13px]" data-testid="table-compare">
-                <thead className="border-b bg-muted/40 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                <thead className="border-b text-[11px] font-semibold uppercase tracking-wide text-slate-600">
                   <tr>
                     <th className="px-3 py-2 text-left">Item</th>
                     <th className="px-3 py-2 text-right">A (V{qa?.VersionNo})</th>

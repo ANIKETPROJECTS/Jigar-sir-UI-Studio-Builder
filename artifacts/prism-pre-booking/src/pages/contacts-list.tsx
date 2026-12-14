@@ -57,7 +57,7 @@ export default function ContactsList() {
   }, [db.contacts, db.customers, db.enquiries, db.archivedKeys, filter, enquiryFilter, query]);
 
   return (
-    <div className="h-full overflow-y-auto">
+    <div className="clients-page h-full overflow-y-auto bg-white text-slate-900">
       <div className="mx-auto max-w-7xl px-4 py-6 md:px-8">
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -100,7 +100,7 @@ export default function ContactsList() {
           <span className="text-xs text-muted-foreground" data-testid="text-contact-count">{rows.length} contacts</span>
         </div>
 
-        <div className="overflow-hidden rounded-2xl border bg-card shadow-sm">
+        <div>
           {rows.length === 0 ? (
             <EmptyState
               icon={<ContactRound className="h-5 w-5" />}
@@ -111,7 +111,7 @@ export default function ContactsList() {
             <div className="overflow-x-auto">
               <table className="w-full min-w-[900px] table-fixed text-sm">
                 <colgroup><col className="w-[19%]" /><col className="w-[16%]" /><col className="w-[13%]" /><col className="w-[20%]" /><col className="w-[10%]" /><col className="w-[10%]" /><col className="w-[12%]" /></colgroup>
-                <thead className="border-b bg-muted/40 text-[11.5px] font-semibold uppercase tracking-wide text-muted-foreground">
+                <thead className="border-b text-[11.5px] font-semibold uppercase tracking-wide text-muted-foreground">
                   <tr>
                     {['Customer Name', 'Contact Person', 'Mobile', 'Email', 'Enquiries', 'Status'].map((heading) => (
                       <th key={heading} className="px-3 py-2.5 text-left">{heading}</th>

@@ -17,7 +17,7 @@ export function ProjectQuoteHistory({ enquiryId, enquiry, quotes }: {
     .sort((a, b) => b.QuoteDate.localeCompare(a.QuoteDate) || b.QuoteId - a.QuoteId);
   return (
     <>
-      <SectionCard title="Quotes & negotiations" desc="Live records from the linked workspace enquiry">
+      <SectionCard flat className="clients-page bg-white px-5 text-slate-900" title="Quotes & negotiations" desc="Live records from the linked workspace enquiry">
         {!enquiryId ? (
           <p className="text-sm text-muted-foreground">Link an enquiry in Marketing to see its quotes and negotiations here.</p>
         ) : !enquiry ? (
@@ -33,7 +33,7 @@ export function ProjectQuoteHistory({ enquiryId, enquiry, quotes }: {
                 {linkedQuotes.map((quote) => {
                   const totals = quoteTotals(quote.Lines, quote.DiscountAmt, quote.DiscountDeferredFlg, quote.CreditAppliedAmt, quote.GstTreatment, quote.GstRate);
                   return (
-                    <div key={quote.QuoteId} className="space-y-3 rounded-xl border p-4" data-testid={`project-quote-${quote.QuoteId}`}>
+                    <div key={quote.QuoteId} className="space-y-3 border-b py-4" data-testid={`project-quote-${quote.QuoteId}`}>
                       <div className="flex flex-wrap items-center gap-2">
                         <strong className="num text-sm">{quote.QuoteNo} · V{quote.VersionNo}</strong>
                         <Chip>{quote.QuoteStatus}</Chip><Chip>{quote.ApprovalStatus}</Chip>

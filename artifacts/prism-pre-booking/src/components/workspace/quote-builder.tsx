@@ -210,9 +210,9 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
             </div>
           )}
           <EditableList id="dl-qsvc" options={db.lookups.AccServiceType} />
-          <div className="overflow-x-auto rounded-xl border">
+          <div className="clients-page overflow-x-auto bg-white text-slate-900">
             <table className="w-full min-w-[820px] text-sm">
-              <thead className="border-b bg-muted/40 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              <thead className="border-b text-[11px] font-semibold uppercase tracking-wide text-slate-600">
                 <tr>
                   <th className="w-8 px-2 py-2" />
                   <th className="px-2 py-2 text-left">Service Type</th>

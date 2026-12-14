@@ -39,7 +39,7 @@ export default function QuotesList() {
   }, [db, query]);
 
   return (
-    <div className="h-full overflow-y-auto">
+    <div className="clients-page h-full overflow-y-auto bg-white text-slate-900">
       <div className="mx-auto max-w-7xl px-4 py-6 md:px-8">
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -65,7 +65,7 @@ export default function QuotesList() {
           </div>
           <span className="text-xs text-muted-foreground">{rows.length} quote versions</span>
         </div>
-        <div className="overflow-hidden rounded-2xl border bg-card shadow-sm">
+        <div>
           {rows.length === 0 ? (
             <EmptyState
               icon={<FileText className="h-5 w-5" />}
@@ -75,7 +75,7 @@ export default function QuotesList() {
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[980px] text-sm">
-                <thead className="border-b bg-muted/40 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                <thead className="border-b text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                   <tr>
                     <th className="px-4 py-3 text-left">Quote</th>
                     <th className="px-4 py-3 text-left">Client</th>

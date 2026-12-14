@@ -143,14 +143,14 @@ function ActivityRow({ entry, expanded, onToggle }: { entry: PrismActivityEntry;
       {expanded && (
         <tr className="border-b border-border/70 bg-[#f7f8fd]">
          <td colSpan={7} className="px-6 pb-4 pt-1">
-            <div className="ml-7 rounded-lg border border-[#dfe3f0] bg-white p-3.5">
+             <div className="ml-7 bg-white p-3.5">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="text-[10px] font-bold uppercase tracking-[0.13em] text-muted-foreground">Changed fields <span className="ml-2 font-mono font-medium tracking-normal">event {entry.LogId}</span></div>
               </div>
               {changes.length > 0 ? (
-                <div className="max-h-[480px] overflow-auto rounded-md border border-[#e4e7ef]">
+                <div className="max-h-[480px] overflow-auto">
                   <table className="w-full min-w-[560px] border-collapse text-left">
-                    <thead className="sticky top-0 bg-[#f8f9fc]">
+                    <thead className="sticky top-0 bg-white">
                       <tr>
                         <th className="border-b border-[#e4e7ef] px-3 py-2 text-[10px] font-bold uppercase tracking-[0.1em] text-muted-foreground">Field</th>
                         <th className="border-b border-[#e4e7ef] px-3 py-2 text-[10px] font-bold uppercase tracking-[0.1em] text-rose-700">Original value</th>
@@ -262,7 +262,7 @@ export default function ActivityLog() {
   }
 
   return (
-    <main className="h-full overflow-y-auto">
+    <main className="clients-page h-full overflow-y-auto bg-white text-slate-900">
       <div className="mx-auto max-w-[1440px] px-4 py-5 md:px-7 md:py-7">
         <header className="mb-5 flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -279,7 +279,7 @@ export default function ActivityLog() {
           </div>
         </header>
 
-        <section className="overflow-hidden rounded-xl border border-[#dfe3ed] bg-white shadow-[0_2px_8px_rgba(43,54,87,.035)]">
+        <section>
           <div className="flex flex-wrap items-center gap-2 border-b border-[#e9ebf2] p-3 md:px-4">
             <div className="relative min-w-[220px] flex-1 md:max-w-[390px]">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8a92a7]" />
@@ -339,7 +339,7 @@ export default function ActivityLog() {
             <>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[1080px] border-collapse text-left" data-testid="table-activity">
-                  <thead className="border-b border-[#e6e8f0] bg-[#f8f9fc]">
+                  <thead className="border-b border-[#e6e8f0]">
                     <tr>
                       <th className="w-9 px-3 py-2.5"><span className="sr-only">Expand</span></th>
                       <th className="px-3 py-2.5"><SortButton label="Date & time" field="timestamp" active={sortBy === 'timestamp'} order={sortOrder} onClick={chooseSort} /></th>

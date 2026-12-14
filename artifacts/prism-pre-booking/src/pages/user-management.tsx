@@ -176,7 +176,7 @@ export default function UserManagement() {
   };
 
   return (
-    <div className="h-full overflow-y-auto">
+    <div className="clients-page h-full overflow-y-auto bg-white text-slate-900">
       <div className="mx-auto max-w-7xl px-4 py-6 md:px-8">
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -217,10 +217,10 @@ export default function UserManagement() {
             action={!query ? <button onClick={() => open()} className="rounded-lg bg-primary px-3 py-1.5 text-sm font-semibold text-primary-foreground">New user</button> : undefined}
           />
         ) : (
-          <div className="overflow-hidden rounded-xl border bg-card">
+          <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <caption className="sr-only">Web users and section access</caption>
-              <thead className="hidden border-b bg-muted/50 text-left text-xs uppercase tracking-wider text-muted-foreground md:table-header-group">
+              <thead className="hidden border-b text-left text-xs uppercase tracking-wider text-muted-foreground md:table-header-group">
                 <tr><th className="px-4 py-2.5 font-semibold">User</th><th className="px-4 py-2.5 font-semibold">Role</th><th className="px-4 py-2.5 font-semibold">Sections</th><th className="px-4 py-2.5 font-semibold">Status</th><th className="px-4 py-2.5"><span className="sr-only">Actions</span></th></tr>
               </thead>
               <tbody className="divide-y">

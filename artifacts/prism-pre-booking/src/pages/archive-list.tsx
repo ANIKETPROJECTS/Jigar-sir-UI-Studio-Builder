@@ -68,7 +68,7 @@ export default function ArchiveList() {
   }
 
   return (
-    <div className="h-full overflow-y-auto">
+    <div className="clients-page h-full overflow-y-auto bg-white text-slate-900">
       <div className="mx-auto max-w-7xl px-4 py-6 md:px-8">
         <div className="mb-5">
           <div className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Record recovery</div>
@@ -94,7 +94,7 @@ export default function ArchiveList() {
             </div>)}
           </div>
         </section>}
-        <div className="overflow-hidden rounded-2xl border bg-card shadow-sm">
+        <div>
           {!items.length ? (
             <EmptyState
               icon={<Archive className="h-5 w-5" />}
@@ -104,7 +104,7 @@ export default function ArchiveList() {
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[760px] text-sm">
-                <thead className="border-b bg-muted/40 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                <thead className="border-b text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                   <tr>
                     <th className="px-4 py-3 text-left">Record</th>
                     <th className="px-4 py-3 text-left">Section</th>
