@@ -21,6 +21,12 @@ When a quote discount is designated for the client's next project, it should be 
 
 **How to apply:** Track credits and their allocation safely and transparently; do not treat the existing flag on historical quotes as proof that their earlier totals used deferred-discount semantics.
 
+Quote discounts do not require internal approval, including discounts above the former percentage threshold.
+
+**Why:** The user stated that quote approval is not required at all.
+
+**How to apply:** Do not gate quote sending or client acceptance on discount percentage or an internal approval status. Continue calculating discounts and GST normally.
+
 New quotations should leave the editable Terms field blank by default. Add default terms only when the user explicitly requests them.
 
 **Why:** The user asked to remove the current standard advance-payment terms and defer any default terms until requested.

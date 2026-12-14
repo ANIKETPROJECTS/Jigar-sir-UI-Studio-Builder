@@ -92,7 +92,6 @@ export const LOST_REASONS = [
   "No response",
   "Other",
 ];
-export const DISCOUNT_THRESHOLD_PCT = 10;
 export const TEMPLATE_PLACEHOLDERS = [
   "{ClientName}",
   "{ContactPerson}",

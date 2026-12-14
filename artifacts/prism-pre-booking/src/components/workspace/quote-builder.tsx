@@ -1,16 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Eye, Plus, RotateCcw, Save, SendHorizontal, ShieldAlert, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Eye, Plus, RotateCcw, Save, SendHorizontal, Trash2 } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { Chip, EditableList, YNToggle, inputCls } from '@/components/common';
 import { useDb } from '@/mock/store';
-import { availableProjectCredit, canPerformAction, DISCOUNT_THRESHOLD_PCT, TEMPLATES, calcLineAmount, quoteDiscountTotal, quoteGstTreatment, quoteTotals, service, type Channel, type Enquiry, type Quote, type QuoteDet } from '@/mock/live-data';
+import { availableProjectCredit, canPerformAction, TEMPLATES, calcLineAmount, quoteGstTreatment, quoteTotals, service, type Channel, type Enquiry, type Quote, type QuoteDet } from '@/mock/live-data';
 import { fmtINR, fromLocalInput, toLocalInput } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
-import { ApprovalBadge } from './cards';
 import { ChannelIcon } from './timeline';
-import { approvalFor, fillTemplate, runDbAction, sendQuote, sys, templateCtx, type QuoteMode } from './helpers';
+import { fillTemplate, runDbAction, sendQuote, sys, templateCtx, type QuoteMode } from './helpers';
 
 const addDays = (d: number) => new Date(Date.now() + d * 86400000).toISOString();
 let tmp = -1;
@@ -77,8 +76,6 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
   }, [mode, clientCreditAvailable]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const totals = useMemo(() => quoteTotals(q?.Lines ?? [], q?.DiscountAmt ?? 0, q?.DiscountDeferredFlg ?? 'N', q?.CreditAppliedAmt ?? 0, q?.GstTreatment, q?.GstRate), [q]);
-  const over = totals.pct > DISCOUNT_THRESHOLD_PCT;
-
   useEffect(() => {
     if (!sendOpen || !q) return;
     const t = TEMPLATES.find((x) => x.name === (q.VersionNo > 1 ? 'Revised Quote' : 'Quote Sent'))!;
@@ -114,8 +111,6 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
     const matches = prev?.Lines.filter((p) => p.AccServiceType === l.AccServiceType) ?? [];
     return matches.length === 1 ? matches[0] : undefined;
   };
-  const originalQuote = q.QuoteId ? db.quotes.find((x) => x.QuoteId === q.QuoteId) : undefined;
-  const approvalBaseline = originalQuote ?? prev ?? undefined;
   const valid = q.Lines.length > 0
     && q.Lines.every((l) => l.AccServiceType.trim() && l.LineDiscountAmt >= 0 && l.LineDiscountAmt <= l.Amount)
     && q.DiscountAmt >= 0
@@ -137,7 +132,7 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
       SubTotal: totals.SubTotal,
       TotalAmt: totals.TotalAmt,
       CreditAppliedAmt: totals.CreditAppliedAmt,
-      ApprovalStatus: approvalFor(totals.pct, approvalBaseline, totals.TotalConcessionAmt, approvalBaseline ? quoteDiscountTotal(approvalBaseline) : undefined),
+      ApprovalStatus: 'Not Required',
     };
     const saved = await runDbAction(() => service.saveQuote(rec), 'Quote could not be saved');
     if (!saved) return null;
@@ -156,7 +151,6 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
         'Quote activity could not be saved',
       );
     }
-    if (saved.ApprovalStatus === 'Pending' && rec.ApprovalStatus !== approvalBaseline?.ApprovalStatus) sys(enquiry.EnquiryId, `Discount ${totals.pct.toFixed(1)}% on ${saved.QuoteNo} V${saved.VersionNo} needs approval`);
     setQ(saved);
     return saved;
   };
@@ -186,7 +180,6 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
             <SheetTitle className="num text-lg">{q.QuoteNo}</SheetTitle>
             <span className="rounded-md bg-primary px-1.5 py-0.5 text-[11px] font-bold text-primary-foreground">V{q.VersionNo}</span>
             <Chip>{q.QuoteStatus}</Chip>
-            <ApprovalBadge s={over ? (q.ApprovalStatus === 'Approved' && approvalBaseline && quoteDiscountTotal(approvalBaseline) === totals.TotalConcessionAmt ? 'Approved' : 'Pending') : 'Not Required'} />
             {prev && <span className="text-xs text-muted-foreground">Based on {prev.QuoteNo} V{prev.VersionNo} · previous prices are shown below</span>}
           </div>
           <SheetDescription className="sr-only">Quote builder</SheetDescription>
@@ -297,12 +290,6 @@ export function QuoteBuilder({ mode, enquiry, onClose, onPreview }: { mode: Quot
                 {!gstBlocked && q.GstTreatment === 'INTER' && <div className="flex justify-between"><span className="text-muted-foreground">IGST ({q.GstRate ?? 18}%)</span><span className="num">{fmtINR(totals.IgstAmt)}</span></div>}
                 <div className="flex items-baseline justify-between border-t pt-1.5"><span className="font-bold">Total including GST</span><span className="num text-xl font-bold" data-testid="text-quote-total">{gstBlocked ? 'Unavailable' : fmtINR(totals.TotalAmt)}</span></div>
               </div>
-              {over && (
-                <div className="panel-in flex gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-[12.5px] text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200" data-testid="banner-approval">
-                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
-                  <div><b>Requires Marketing Head / Management (Admin) approval.</b> Discount is above the {DISCOUNT_THRESHOLD_PCT}% threshold. ApprovalStatus will be set to Pending.</div>
-                </div>
-              )}
             </div>
           </div>
 

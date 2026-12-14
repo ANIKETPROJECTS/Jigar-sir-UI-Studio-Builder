@@ -1,8 +1,8 @@
-import { Clock, Download, Eye, File, FileSpreadsheet, FileText, GitCompare, Image as ImageIcon, PencilLine, Send, ShieldAlert, ShieldCheck, ShieldX, ThumbsDown, ThumbsUp, Timer } from 'lucide-react';
+import { Clock, Download, Eye, File, FileSpreadsheet, FileText, GitCompare, Image as ImageIcon, PencilLine, Send, ThumbsDown, ThumbsUp, Timer } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Chip } from '@/components/common';
-import { useDb, useUi, canApprove } from '@/mock/store';
-import { canPerformAction, quoteTotals, service, type ApprovalStatus, type AttachmentFile, type EnquiryInteraction, type Quote } from '@/mock/live-data';
+import { useDb } from '@/mock/store';
+import { canPerformAction, quoteTotals, service, type AttachmentFile, type EnquiryInteraction, type Quote } from '@/mock/live-data';
 import { runDbAction } from './helpers';
 import { fmtDate, fmtINR, fmtSize } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -10,13 +10,6 @@ import { effectiveStatus, sys, useWs } from './helpers';
 import { toast } from '@/hooks/use-toast';
 
 const statusTone = { Draft: 'muted', Sent: 'primary', Revised: 'muted', Accepted: 'teal', Rejected: 'red', Expired: 'amber' } as const;
-
-export function ApprovalBadge({ s }: { s: ApprovalStatus }) {
-  if (s === 'Not Required') return null;
-  if (s === 'Pending') return <Chip tone="amber"><ShieldAlert className="h-3 w-3" /> Needs approval</Chip>;
-  if (s === 'Approved') return <Chip tone="teal"><ShieldCheck className="h-3 w-3" /> Approved</Chip>;
-  return <Chip tone="red"><ShieldX className="h-3 w-3" /> Rejected</Chip>;
-}
 
 function countdown(iso: string) {
   const d = Math.ceil((+new Date(iso) - Date.now()) / 86400000);
@@ -27,7 +20,6 @@ function countdown(iso: string) {
 
 export function QuoteCard({ quote }: { quote: Quote }) {
   const db = useDb();
-  const ui = useUi();
   const ws = useWs();
   const all = service.getQuotes(quote.fkEnquiryId);
   const canEditQuote = canPerformAction('quotes', 'edit');
@@ -41,11 +33,6 @@ export function QuoteCard({ quote }: { quote: Quote }) {
     await sys(quote.fkEnquiryId, `${quote.QuoteNo} V${quote.VersionNo} ${QuoteStatus.toLowerCase()} by client`);
     toast({ title: `Quote ${QuoteStatus.toLowerCase()}` });
   };
-  const approve = async (ApprovalStatus: ApprovalStatus) => {
-    const saved = await runDbAction(() => service.saveQuote({ ...quote, ApprovalStatus }), 'Quote approval could not be updated');
-    if (!saved) return;
-    sys(quote.fkEnquiryId, `Discount on ${quote.QuoteNo} V${quote.VersionNo} ${ApprovalStatus.toLowerCase()} by ${ui.role}`);
-  };
   return (
     <div className="w-[min(420px,80vw)] overflow-hidden rounded-xl border bg-card text-foreground shadow-sm" data-testid={`card-quote-${quote.QuoteId}`}>
       <div className="flex items-center gap-2 border-b bg-gradient-to-r from-primary/10 to-transparent px-3.5 py-2.5">
@@ -54,7 +41,6 @@ export function QuoteCard({ quote }: { quote: Quote }) {
         <span className="rounded-md bg-primary px-1.5 py-0.5 text-[10px] font-bold text-primary-foreground">V{quote.VersionNo}</span>
         <span className="ml-auto flex gap-1">
           <Chip tone={statusTone[st]}>{st}</Chip>
-          <ApprovalBadge s={quote.ApprovalStatus} />
         </span>
       </div>
       <div className="space-y-1 px-3.5 py-2.5 text-[12.5px]">
@@ -94,25 +80,11 @@ export function QuoteCard({ quote }: { quote: Quote }) {
         {canEditQuote && isLatest && quote.QuoteStatus !== 'Accepted' && quote.QuoteStatus !== 'Rejected' && <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => ws.openQuote({ mode: 'edit', quoteId: quote.QuoteId })} data-testid={`button-send-again-${quote.QuoteId}`}><Send className="h-3 w-3" /> {quote.QuoteStatus === 'Draft' ? 'Send' : 'Send again'}</Button>}
         {canEditQuote && (st === 'Sent' || st === 'Expired') && (
           <span className="ml-auto flex gap-1">
-            <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs text-teal-700 dark:text-teal-300" disabled={quote.ApprovalStatus === 'Pending' || quote.ApprovalStatus === 'Rejected'} title={quote.ApprovalStatus === 'Pending' ? 'Discount approval pending' : ''} onClick={() => setStatus('Accepted')} data-testid={`button-accept-quote-${quote.QuoteId}`}><ThumbsUp className="h-3 w-3" /> Accept</Button>
+            <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs text-teal-700 dark:text-teal-300" onClick={() => setStatus('Accepted')} data-testid={`button-accept-quote-${quote.QuoteId}`}><ThumbsUp className="h-3 w-3" /> Accept</Button>
             <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs text-destructive" onClick={() => setStatus('Rejected')} data-testid={`button-reject-quote-${quote.QuoteId}`}><ThumbsDown className="h-3 w-3" /> Reject</Button>
           </span>
         )}
       </div>
-      {quote.ApprovalStatus === 'Pending' && (
-        <div className="flex items-center gap-2 border-t bg-amber-50 px-3 py-2 text-[11.5px] text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
-          <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-          <span className="flex-1">Requires Marketing Head / Management (Admin) approval</span>
-          {canEditQuote && canApprove(ui.role) ? (
-            <>
-              <Button size="sm" className="h-6 bg-teal-600 px-2 text-[11px] hover:bg-teal-700" onClick={() => approve('Approved')} data-testid={`button-approve-quote-${quote.QuoteId}`}>Approve</Button>
-              <Button size="sm" variant="outline" className="h-6 px-2 text-[11px]" onClick={() => approve('Rejected')} data-testid={`button-reject-approval-${quote.QuoteId}`}>Reject</Button>
-            </>
-          ) : (
-            <span className="text-[10.5px] opacity-75">Switch "View as" to approve</span>
-          )}
-        </div>
-      )}
     </div>
   );
 }

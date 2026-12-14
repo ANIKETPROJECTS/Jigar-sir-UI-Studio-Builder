@@ -8,7 +8,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Chip, EmptyState } from '@/components/common';
 import { useDb } from '@/mock/store';
 import { canPerformAction, isArchivedRecord, quoteDiscountTotal, quoteTotals, service, type AttachmentFile } from '@/mock/live-data';
-import { ApprovalBadge, FileIcon, attachmentUrl } from './cards';
+import { FileIcon, attachmentUrl } from './cards';
 import { fmtDate, fmtINR, fmtSize } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
@@ -160,7 +160,6 @@ function QuotesTab() {
               </div>
               <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
                 <span>{fmtDate(q.QuoteDate)}</span>·<span className="num">disc {fmtINR(quoteDiscountTotal(q))}</span>
-                <span className="ml-auto"><ApprovalBadge s={q.ApprovalStatus} /></span>
               </div>
             </button>
             {canPerformAction('quotes', 'create') && canPerformAction('quotes', 'edit')

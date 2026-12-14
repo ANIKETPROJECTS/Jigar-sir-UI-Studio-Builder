@@ -167,7 +167,6 @@ function PinnedStrip() {
       </Cell>
       <Cell label="Discount">
         <span className="num">{latest ? fmtINR(quoteDiscountTotal(latest)) : '—'}</span>
-        {latest && latest.ApprovalStatus === 'Pending' && <Chip tone="amber" className="ml-1.5 text-[10px]">Needs approval</Chip>}
       </Cell>
       <Cell label="Latest negotiation">
         {neg ? (

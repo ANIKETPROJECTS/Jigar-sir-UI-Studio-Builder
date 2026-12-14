@@ -302,6 +302,3 @@ export function useUi(): UiState {
   if (!context) throw new Error("UiProvider missing");
   return context;
 }
-
-export const canApprove = (role: UserRole) =>
-  role === "Marketing Head" || role === "Admin";
