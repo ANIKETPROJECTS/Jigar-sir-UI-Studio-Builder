@@ -19,6 +19,17 @@
   border-color: #cbd5e1;
 }
 
+.clients-page {
+  --foreground: 228 24% 14%;
+  --card: 0 0% 100%;
+  --card-foreground: 228 24% 14%;
+  --muted-foreground: 224 10% 46%;
+  --border: 222 16% 89%;
+  --input: 222 14% 85%;
+  --accent: 236 60% 96%;
+}
+.dark .clients-page img { filter: none; }
+
 @theme inline {
   --color-background: hsl(var(--background));
   --color-foreground: hsl(var(--foreground));
