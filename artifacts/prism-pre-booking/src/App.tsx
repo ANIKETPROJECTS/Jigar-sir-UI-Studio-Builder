@@ -12,6 +12,7 @@ import Workspace from '@/pages/workspace';
 import ClientsList from '@/pages/clients-list';
 import ContactsList from '@/pages/contacts-list';
 import ClientForm from '@/pages/client-form';
+import ClientDetails from '@/pages/client-details';
 import ProjectsList from '@/pages/projects-list';
 import ProjectForm from '@/pages/project-form';
 import EnquiriesList from '@/pages/enquiries-list';
@@ -36,6 +37,7 @@ function Router() {
           <Route path="/clients" component={ClientsList} />
           <Route path="/contacts" component={ContactsList} />
           <Route path="/clients/new">{() => <ClientForm key="new" />}</Route>
+          <Route path="/clients/:id/view">{(p) => <ClientDetails key={p.id} />}</Route>
           <Route path="/clients/:id">{(p) => <ClientForm key={p.id} />}</Route>
           <Route path="/projects" component={ProjectsList} />
           <Route path="/projects/new">{() => <ProjectForm key="new" />}</Route>

@@ -17,11 +17,16 @@ export default function ContactsList() {
   const [, navigate] = useLocation();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<StatusFilter>('Active');
+  const [enquiryFilter, setEnquiryFilter] = useState<'all' | 'open' | 'none'>('all');
   const [addOpen, setAddOpen] = useState(false);
   const [clientId, setClientId] = useState('');
   const [existingContactId, setExistingContactId] = useState('');
   const canCreate = canPerformAction('contacts', 'create') && canPerformAction('clients', 'edit');
   const canEdit = canPerformAction('contacts', 'edit') && canPerformAction('clients', 'edit');
+  const openCount = (clientId: number) => db.enquiries.filter((enquiry) =>
+    enquiry.fkCustId === clientId && !isArchivedRecord('enquiry', enquiry.EnquiryId) &&
+    ['New', 'Contacted', 'Quote Sent', 'Negotiation', 'On Hold'].includes(enquiry.Stage)
+  ).length;
   const availableClientContacts = useMemo(() => db.contacts.filter((contact) =>
     clientId &&
     contact.fkCustId === Number(clientId) &&
@@ -34,6 +39,7 @@ export default function ContactsList() {
     return db.contacts
       .filter((contact) => !isArchivedRecord('contact', contact.ContId) && !isArchivedRecord('client', contact.fkCustId))
       .filter((contact) => filter === 'All' || (filter === 'Active' ? contact.Active === 'Y' : contact.Active === 'N'))
+      .filter((contact) => enquiryFilter === 'all' || (enquiryFilter === 'open' ? openCount(contact.fkCustId) > 0 : openCount(contact.fkCustId) === 0))
       .filter((contact) => {
         const client = db.customers.find((item) => item.CustId === contact.fkCustId);
         return !term || [
@@ -48,16 +54,14 @@ export default function ContactsList() {
         ].some((value) => value.toLowerCase().includes(term));
       })
       .sort((a, b) => a.ContPerson.localeCompare(b.ContPerson));
-  }, [db.contacts, db.customers, filter, query]);
+  }, [db.contacts, db.customers, db.enquiries, db.archivedKeys, filter, enquiryFilter, query]);
 
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-7xl px-4 py-6 md:px-8">
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <div className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Contact Master</div>
             <h1 className="text-2xl font-extrabold tracking-tight">Contacts</h1>
-            <p className="mt-1 text-sm text-muted-foreground">Contacts belong to a client. Open a client record to add or update its contacts.</p>
           </div>
           {(canCreate || canEdit) && <Button className="gap-1.5" onClick={() => { setClientId(''); setExistingContactId(''); setAddOpen(true); }} data-testid="button-new-contact">
             <Plus className="h-4 w-4" /> {canCreate ? 'Add Contact' : 'Edit Contact'}
@@ -88,6 +92,11 @@ export default function ContactsList() {
               </button>
             ))}
           </div>
+          <select aria-label="Filter by client open enquiries" value={enquiryFilter} onChange={(event) => setEnquiryFilter(event.target.value as typeof enquiryFilter)} data-testid="filter-contact-enquiries" className="rounded-lg border bg-card px-3 py-2 text-sm">
+            <option value="all">All enquiries</option>
+            <option value="open">With open enquiries</option>
+            <option value="none">No open enquiries</option>
+          </select>
           <span className="text-xs text-muted-foreground" data-testid="text-contact-count">{rows.length} contacts</span>
         </div>
 
@@ -95,15 +104,16 @@ export default function ContactsList() {
           {rows.length === 0 ? (
             <EmptyState
               icon={<ContactRound className="h-5 w-5" />}
-              title={query ? 'No contacts match your search' : 'No contacts yet'}
-              body={query ? 'Try a different name, client, phone number, or email.' : 'Contacts are managed from their client records.'}
+              title={query || filter !== 'Active' || enquiryFilter !== 'all' ? 'No contacts match your filters' : 'No contacts yet'}
+              action={query || filter !== 'Active' || enquiryFilter !== 'all' ? <Button variant="outline" onClick={() => { setQuery(''); setFilter('Active'); setEnquiryFilter('all'); }}>Clear filters</Button> : undefined}
             />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1000px] text-sm">
+              <table className="w-full min-w-[900px] table-fixed text-sm">
+                <colgroup><col className="w-[19%]" /><col className="w-[16%]" /><col className="w-[13%]" /><col className="w-[20%]" /><col className="w-[10%]" /><col className="w-[10%]" /><col className="w-[12%]" /></colgroup>
                 <thead className="border-b bg-muted/40 text-[11.5px] font-semibold uppercase tracking-wide text-muted-foreground">
                   <tr>
-                    {['Contact', 'Type', 'Client', 'Mobile', 'Email', 'Default', 'Status'].map((heading) => (
+                    {['Customer Name', 'Contact Person', 'Mobile', 'Email', 'Open enquiries', 'Status'].map((heading) => (
                       <th key={heading} className="px-3 py-2.5 text-left">{heading}</th>
                     ))}
                     <th className="px-3 py-2.5 text-right">Actions</th>
@@ -114,16 +124,11 @@ export default function ContactsList() {
                     const client = db.customers.find((item) => item.CustId === contact.fkCustId);
                     return (
                       <tr key={contact.ContId} className="border-b last:border-0 hover:bg-accent/40" data-testid={`row-contact-${contact.ContId}`}>
-                        <td className="px-3 py-3 font-semibold">
-                          {canEdit ? <Link href={`/clients/${contact.fkCustId}`} className="hover:text-primary" data-testid={`link-contact-client-${contact.ContId}`}>{contact.ContPerson}</Link> : contact.ContPerson}
-                        </td>
-                        <td className="px-3 py-3"><Chip>{contact.ContType || '—'}</Chip></td>
-                        <td className="px-3 py-3">
-                          {canEdit ? <Link href={`/clients/${contact.fkCustId}`} className="hover:text-primary">{client?.CustName ?? 'Unknown client'}</Link> : client?.CustName ?? 'Unknown client'}
-                        </td>
-                        <td className="num px-3 py-3 text-[13px]">{contact.ContMobile1 || contact.ContMobile2 || '—'}</td>
-                        <td className="px-3 py-3 text-muted-foreground">{contact.ContMail1 || contact.ContMail2 || '—'}</td>
-                        <td className="px-3 py-3">{contact.DefaultFlg === 'Y' ? <Chip tone="primary">Default</Chip> : '—'}</td>
+                        <td className="break-words px-3 py-3 font-semibold"><Link href={`/clients/${contact.fkCustId}/view`} className="hover:text-primary">{client?.CustName ?? 'Unknown client'}</Link></td>
+                        <td className="break-words px-3 py-3">{contact.ContPerson}</td>
+                        <td className="num break-words px-3 py-3 text-[13px]">{contact.ContMobile1 || contact.ContMobile2 || '—'}</td>
+                        <td className="break-words px-3 py-3 text-muted-foreground">{contact.ContMail1 || contact.ContMail2 || '—'}</td>
+                        <td className="px-3 py-3" title="Open enquiries for this customer">{openCount(contact.fkCustId) ? <Chip tone="primary">{openCount(contact.fkCustId)}</Chip> : '0'}</td>
                         <td className="px-3 py-3">{contact.Active === 'Y' ? <Chip tone="teal">Active</Chip> : <Chip>Inactive</Chip>}</td>
                         <td className="px-3 py-2 text-right">
                           <div className="inline-flex items-center gap-1">
