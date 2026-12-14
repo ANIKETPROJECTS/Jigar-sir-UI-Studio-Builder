@@ -41,6 +41,7 @@ Web pre-projects must remain separate from `dbo.mProject` until a won project is
 **How to apply:** Preserve related data and employee access during conversion. For existing records, the user chose to move web Discussion projects without desktop activity; leave projects with desktop activity for review.
 
 Company accounts and business records must be isolated. Administrators and other users may sign in only to a company they are assigned to; each company's user management and business records must be separate.
+Web login IDs must remain globally unique across companies.
 
 **Why:** The user requested company selection at sign-in and explicitly chose separate business records for each company.
 
