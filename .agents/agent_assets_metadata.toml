@@ -14,3 +14,17 @@ mtime_ms = 1796987282656
 storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:b752427d-869c-4eb7-926c-8a2aa099ba57/c6cab1fb-fdd5-46df-8105-179717527974/e785cedd-1765-4148-9b1e-401a012e2ec7"
 storage_version_token = "1796987322093538"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "UVC0mVT8QdBqMbYFcSBUa"
+uri = "file://WINDOWS_SERVER_DEPLOYMENT_GUIDE.md"
+type = "text"
+title = "PRISM Windows Server Deployment Guide"
+description = "Architecture review, deployment blockers, and Windows installation and operations guidance."
+logical_id = "ef953d09-5e11-43f5-a99c-e3de3d3a571f"
+content_hash = "sha256:4163943f396ed8b2320c6ad38bf4a050552e1cd04ae80c90a3cb89a07d821a40"
+size = 42013
+mtime_ms = 1797273733857
+storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:b752427d-869c-4eb7-926c-8a2aa099ba57/ef953d09-5e11-43f5-a99c-e3de3d3a571f/b49ac904-e29d-47f2-b29f-131e68fd7c53"
+storage_version_token = "1797273749016223"
+content_type = "text/markdown"
