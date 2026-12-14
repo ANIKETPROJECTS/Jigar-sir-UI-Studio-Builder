@@ -125,7 +125,7 @@ export function Composer() {
     );
 
   return (
-    <div className="border-t bg-card/95 pt-2 backdrop-blur">
+    <div className="border-t bg-white pt-2">
       {e.Stage === 'On Hold' && (
         <div className="mx-3 mb-2 flex items-center gap-2 rounded-lg border bg-muted/50 px-3 py-2 text-xs md:mx-4">
           <span className="font-semibold">On Hold</span>

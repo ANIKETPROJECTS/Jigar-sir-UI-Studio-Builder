@@ -40,9 +40,9 @@ export function EnquiryList({ selectedId, onSelect }: { selectedId: number | nul
 
   return (
     <div className="flex h-full flex-col">
-      <div className="space-y-3 border-b p-3">
+      <div className="space-y-2.5 border-b bg-white p-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-[15px] font-extrabold tracking-tight">Clients & Enquiries</h2>
+          <h2 className="text-[15px] font-bold tracking-tight">Clients &amp; Enquiries</h2>
           {canCreate && <Button size="sm" className="h-8 gap-1 rounded-lg" onClick={() => ui.setNewEnquiryOpen(true)} data-testid="button-new-enquiry">
             <Plus className="h-3.5 w-3.5" /> New Enquiry
           </Button>}
@@ -90,7 +90,7 @@ export function EnquiryList({ selectedId, onSelect }: { selectedId: number | nul
                     key={e.EnquiryId}
                     onClick={() => onSelect(e.EnquiryId)}
                     data-testid={`item-enquiry-${e.EnquiryId}`}
-                    className={cn('group relative mb-1 w-full rounded-xl border px-3 py-2.5 text-left transition-all', sel ? 'border-primary/40 bg-accent shadow-sm' : 'border-transparent hover:border-border hover:bg-card')}
+                    className={cn('group relative mb-1 w-full rounded-xl border px-3 py-2.5 text-left transition-all', sel ? 'border-primary/40 bg-accent shadow-sm' : 'border-transparent hover:border-border hover:bg-muted/60')}
                   >
                     {sel && <span className="absolute left-0 top-3 h-8 w-[3px] rounded-r-full bg-primary" />}
                     <div className="mb-0.5 flex items-center gap-1.5">

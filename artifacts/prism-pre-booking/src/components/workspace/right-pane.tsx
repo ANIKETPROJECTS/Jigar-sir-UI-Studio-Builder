@@ -18,7 +18,7 @@ import { mktTone } from '@/pages/projects-list';
 export function RightPane() {
   return (
     <Tabs defaultValue="details" className="flex h-full flex-col">
-      <TabsList className="mx-3 mt-3 grid h-9 grid-cols-4 rounded-lg">
+      <TabsList className="mx-3 mt-3 grid h-9 grid-cols-4 rounded-lg bg-muted">
         <TabsTrigger value="details" className="text-xs" data-testid="tab-details">Details</TabsTrigger>
         <TabsTrigger value="quotes" className="text-xs" data-testid="tab-quotes">Quotes</TabsTrigger>
         <TabsTrigger value="files" className="text-xs" data-testid="tab-files">Files</TabsTrigger>
@@ -57,7 +57,7 @@ function DetailsTab() {
   const contactMail = ct?.ContMail1 || '';
   return (
     <div className="space-y-3">
-      <div className="rounded-xl border bg-card p-3.5 shadow-sm">
+      <div className="rounded-xl border bg-white p-3.5">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <Link href={`/clients/${c?.CustId}`} className="block truncate text-[15px] font-bold hover:text-primary" data-testid="link-client">{c?.CustName}</Link>
@@ -65,7 +65,7 @@ function DetailsTab() {
           </div>
           <Chip>{c?.CustAlias}</Chip>
         </div>
-        <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg bg-muted/40 p-2.5 text-[11.5px]">
+        <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg bg-muted p-2.5 text-[11.5px]">
           <DetailValue label="GST" value={c?.GstNum} />
           <DetailValue label="PAN" value={c?.PanNum} />
           <DetailValue label="Client email" value={clientMail} />
@@ -74,8 +74,8 @@ function DetailsTab() {
           {c?.CustAddress && <div className="col-span-2"><DetailValue label="Address" value={c.CustAddress} /></div>}
           {c?.Notes && <div className="col-span-2 border-t border-border/60 pt-2 text-[11.5px]"><span className="font-semibold">Client notes: </span>{c.Notes}</div>}
         </div>
-        <div className="mt-3 rounded-lg bg-muted/50 p-2.5">
-          <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Selected contact person</div>
+        <div className="mt-3 rounded-lg bg-accent/60 p-2.5">
+          <div className="ws-section-label">Selected contact person</div>
           {ct ? (
             <>
               <div className="mt-0.5 flex items-center gap-1.5 text-[13px] font-semibold">
@@ -96,7 +96,7 @@ function DetailsTab() {
         </div>
       </div>
 
-      <div className="space-y-3 rounded-xl border bg-card p-3.5 shadow-sm">
+      <div className="space-y-3 rounded-xl border bg-white p-3.5">
         <div className="flex items-center justify-between">
           <div className="text-[13px] font-bold">Project Details</div>
           {project && <Chip tone={mktTone(project.MktStatus)}>{project.MktStatus}</Chip>}
@@ -125,7 +125,7 @@ function DetailsTab() {
 function DetailValue({ label, value }: { label: string; value?: string | null }) {
   return (
     <div className="min-w-0">
-      <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</div>
+      <div className="ws-section-label">{label}</div>
       <div className="break-words text-[11.5px] font-medium">{value || '—'}</div>
     </div>
   );

@@ -130,9 +130,9 @@ export function Timeline() {
   let lastDay = '';
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-1.5 overflow-x-auto border-b bg-card/70 px-4 py-2 backdrop-blur">
+      <div className="flex items-center gap-1.5 overflow-x-auto border-b bg-white px-4 py-2">
         {FILTERS.map((f) => (
-          <button key={f} onClick={() => setFilter(f)} data-testid={`filter-chat-${f.toLowerCase()}`} className={cn('shrink-0 rounded-full px-2.5 py-1 text-[11.5px] font-semibold transition', filter === f ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}>
+          <button key={f} onClick={() => setFilter(f)} data-testid={`filter-chat-${f.toLowerCase()}`} className={cn('shrink-0 rounded-full px-2.5 py-1 text-[11.5px] font-semibold transition', filter === f ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}>
             {f}
           </button>
         ))}

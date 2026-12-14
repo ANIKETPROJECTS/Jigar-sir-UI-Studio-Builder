@@ -474,3 +474,21 @@
 .panel-in { animation: panel-in .22s cubic-bezier(.2,.7,.2,1) both; }
 .chat-bg { background-color: hsl(var(--background)); background-image: radial-gradient(hsl(var(--border)) 1px, transparent 1px); background-size: 22px 22px; }
 .dark .chat-bg { background-image: radial-gradient(hsl(228 16% 15%) 1px, transparent 1px); }
+
+/* Workspace module: white surfaces, Poppins, soft indigo accents. */
+.workspace-page {
+  --foreground: 228 24% 14%;
+  --background: 0 0% 100%;
+  --card: 0 0% 100%;
+  --card-foreground: 228 24% 14%;
+  --sidebar: 0 0% 100%;
+  --muted: 228 33% 97%;
+  --muted-foreground: 224 10% 42%;
+  --border: 226 20% 91%;
+  --input: 226 18% 86%;
+  --accent: 236 70% 96%;
+  background: #fff;
+  font-family: 'Poppins', system-ui, sans-serif;
+}
+.workspace-page .chat-bg { background-color: #fff; background-image: radial-gradient(#e8ebf5 1px, transparent 1px); background-size: 22px 22px; }
+.workspace-page .ws-section-label { font-size: 0.7rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: hsl(var(--muted-foreground)); }

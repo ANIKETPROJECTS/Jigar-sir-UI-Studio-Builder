@@ -41,7 +41,7 @@ export function ChatHeader({ onToggleLeft, onToggleRight }: { onToggleLeft?: () 
   };
 
   return (
-    <div className="border-b bg-card">
+    <div className="border-b bg-white">
       <div className="flex items-start gap-3 px-4 pb-2 pt-3">
         {onToggleLeft && (
           <button onClick={onToggleLeft} className="mt-1 hidden h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted lg:flex" data-testid="button-toggle-left" title="Toggle list">
@@ -50,21 +50,18 @@ export function ChatHeader({ onToggleLeft, onToggleRight }: { onToggleLeft?: () 
         )}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <h1 className="truncate text-[17px] font-extrabold tracking-tight" data-testid="text-client-name">{cust?.CustName}</h1>
+            <h1 className="truncate text-lg font-bold tracking-tight" data-testid="text-client-name">{cust?.CustName}</h1>
             {contact && <span className="text-sm text-muted-foreground">· {contact.ContPerson}</span>}
-            <span className="num rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-semibold">{e.EnqNo}</span>
-            {e.Stage === 'Won' && (
-              <Chip tone="teal" className="gap-1"><CircleCheckBig className="h-3 w-3" /> Won – Converted</Chip>
-            )}
+            <span className="num rounded-full bg-accent px-2.5 py-0.5 text-[11px] font-semibold text-primary">{e.EnqNo}</span>
             {proj && (
-              <Link href={`/projects/${proj.ProjId}`} className="text-xs font-semibold text-teal-700 underline-offset-2 hover:underline dark:text-teal-300" data-testid="link-converted-project">
-                {proj.ProjName} <ArrowRight className="inline h-3 w-3" />
+              <Link href={`/projects/${proj.ProjId}`} className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2.5 py-0.5 text-xs font-semibold text-teal-700 hover:bg-teal-100" data-testid="link-converted-project">
+                <CircleCheckBig className="h-3 w-3" /> {proj.ProjName} <ArrowRight className="h-3 w-3" />
               </Link>
             )}
             {e.Stage === 'Lost' && <Chip tone="red">Lost · {e.LostReason}</Chip>}
             {e.Stage === 'On Hold' && <Chip>On Hold{e.HoldResumeDate ? ` · resume ${fmtDateTime(e.HoldResumeDate).slice(0, 16)}` : ''}</Chip>}
           </div>
-          <p className="mt-0.5 line-clamp-1 text-[13px] text-muted-foreground">{e.Requirement}</p>
+          {e.Requirement.trim().toLowerCase() !== (proj?.ProjName ?? '').trim().toLowerCase() && <p className="mt-0.5 line-clamp-1 text-[13px] text-muted-foreground">{e.Requirement}</p>}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {onToggleRight && (
@@ -143,12 +140,12 @@ function PinnedStrip() {
   const [open, setOpen] = useState(false);
   const Cell = ({ label, children, className }: { label: string; children: ReactNode; className?: string }) => (
     <div className={cn('min-w-0 shrink-0 px-3 py-1.5', className)}>
-      <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</div>
+      <div className="ws-section-label">{label}</div>
       <div className="truncate text-[13px] font-semibold">{children}</div>
     </div>
   );
   return (
-    <div className="flex items-stretch divide-x overflow-x-auto border-t bg-muted/30 text-sm" data-testid="strip-pinned">
+    <div className="flex items-stretch divide-x overflow-x-auto border-t bg-white text-sm" data-testid="strip-pinned">
       <Cell label="Latest quote">
         {latest ? (
           <Popover><PopoverTrigger asChild><button type="button" className="flex items-center gap-1.5 rounded hover:bg-accent" aria-label="View quote versions">

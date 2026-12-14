@@ -92,7 +92,7 @@ export default function Workspace() {
     : null;
 
   const mobileTabs = (
-    <div className="flex border-b bg-card lg:hidden">
+    <div className="flex border-b bg-white lg:hidden">
       {(['list', 'chat', 'details'] as const).map((t) => (
         <button key={t} onClick={() => setMobileTab(t)} disabled={t !== 'list' && !enquiry} className={cn('flex-1 border-b-2 py-2.5 text-xs font-bold capitalize transition disabled:opacity-40', mobileTab === t ? 'border-primary text-primary' : 'border-transparent text-muted-foreground')} data-testid={`mobile-tab-${t}`}>
           {t === 'list' ? 'Enquiries' : t}
@@ -102,11 +102,11 @@ export default function Workspace() {
   );
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="workspace-page flex h-full flex-col">
       {mobileTabs}
       <div className="flex min-h-0 flex-1">
-        <aside className={cn('w-full shrink-0 border-r bg-sidebar transition-[width] duration-300 lg:block', leftOpen ? 'lg:w-[300px] xl:w-[320px]' : 'lg:w-0 lg:overflow-hidden lg:border-r-0', mobileTab === 'list' ? 'block' : 'hidden')}>
-          <div className="h-full lg:w-[300px] xl:w-[320px]">
+        <aside className={cn('w-full shrink-0 border-r bg-white transition-[width] duration-300 lg:block', leftOpen ? 'lg:w-[264px] xl:w-[284px]' : 'lg:w-0 lg:overflow-hidden lg:border-r-0', mobileTab === 'list' ? 'block' : 'hidden')}>
+          <div className="h-full lg:w-[264px] xl:w-[284px]">
             <EnquiryList selectedId={selectedId} onSelect={select} />
           </div>
         </aside>
@@ -118,7 +118,7 @@ export default function Workspace() {
               <Timeline />
               <Composer />
             </section>
-            <aside className={cn('shrink-0 border-l bg-sidebar transition-[width] duration-300', mobileTab === 'details' ? 'block w-full' : 'hidden', rightOpen ? 'lg:block lg:w-[320px] xl:w-[360px]' : 'lg:hidden')}>
+            <aside className={cn('shrink-0 border-l bg-white transition-[width] duration-300', mobileTab === 'details' ? 'block w-full' : 'hidden', rightOpen ? 'lg:block lg:w-[288px] xl:w-[316px]' : 'lg:hidden')}>
               <RightPane />
             </aside>
 
