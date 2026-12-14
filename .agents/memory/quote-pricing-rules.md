@@ -20,3 +20,9 @@ When a quote discount is designated for the client's next project, it should be 
 **Why:** The user chose a single future-project discount instead of giving the same discount twice.
 
 **How to apply:** Track credits and their allocation safely and transparently; do not treat the existing flag on historical quotes as proof that their earlier totals used deferred-discount semantics.
+
+New quotations should leave the editable Terms field blank by default. Add default terms only when the user explicitly requests them.
+
+**Why:** The user asked to remove the current standard advance-payment terms and defer any default terms until requested.
+
+**How to apply:** Keep the Terms field and user-entered content available; only the initial value for a new quote stays empty.

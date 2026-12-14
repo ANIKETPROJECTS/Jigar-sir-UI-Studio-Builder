@@ -31,7 +31,7 @@ function buildDraft(mode: QuoteMode, e: Enquiry, quotes: Quote[]): { q: Quote; p
     };
   }
   return {
-    q: { QuoteId: 0, fkEnquiryId: e.EnquiryId, QuoteNo: service.nextQuoteNo(e.EnqNo), VersionNo: 1, QuoteDate: now, ValidTill: addDays(15), QuoteStatus: 'Draft', ApprovalStatus: 'Not Required', ScopeOfWork: '', Terms: '50% advance. Balance before final deliverables.', DiscountAmt: 0, DiscountAdjustFlg: 'N', DiscountDeferredFlg: 'N', CreditAppliedAmt: 0, SubTotal: 0, TotalAmt: 0, Lines: [newLine()], fkUserIDO: 1, fkUserID: 1, CreateDate: '', ModifiedDate: '' },
+    q: { QuoteId: 0, fkEnquiryId: e.EnquiryId, QuoteNo: service.nextQuoteNo(e.EnqNo), VersionNo: 1, QuoteDate: now, ValidTill: addDays(15), QuoteStatus: 'Draft', ApprovalStatus: 'Not Required', ScopeOfWork: '', Terms: '', DiscountAmt: 0, DiscountAdjustFlg: 'N', DiscountDeferredFlg: 'N', CreditAppliedAmt: 0, SubTotal: 0, TotalAmt: 0, Lines: [newLine()], fkUserIDO: 1, fkUserID: 1, CreateDate: '', ModifiedDate: '' },
     prev: null,
   };
 }
