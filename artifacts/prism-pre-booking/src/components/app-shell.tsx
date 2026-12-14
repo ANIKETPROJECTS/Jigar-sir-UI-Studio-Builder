@@ -34,6 +34,8 @@ const NAV = [
   { href: '/users', label: 'Users', menu: 'users', icon: usersIcon, match: (p: string) => p.startsWith('/users') },
 ];
 
+const hiddenModules = new Set(['enquiries', 'quotes', 'contacts']);
+
 function NavigationIcon({ src, className }: { src: string; className?: string }) {
   return <span aria-hidden="true" className={cn('inline-block shrink-0 bg-current', className)} style={{ mask: `url("${src}") center / contain no-repeat`, WebkitMask: `url("${src}") center / contain no-repeat` }} />;
 }
@@ -85,7 +87,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </span>
         </button>
         <nav className="flex flex-col gap-1">
-          {NAV.filter((n) => db.menus.includes(n.menu)).map((n) => {
+          {NAV.filter((n) => db.menus.includes(n.menu) && !hiddenModules.has(n.menu)).map((n) => {
             const active = n.match(loc);
             return (
               <Tooltip key={n.href}>
@@ -190,7 +192,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         {/* Mobile bottom nav */}
         <nav className="fixed inset-x-0 bottom-0 z-40 flex h-14 border-t bg-card md:hidden">
-          {NAV.filter((n) => db.menus.includes(n.menu)).map((n) => (
+          {NAV.filter((n) => db.menus.includes(n.menu) && !hiddenModules.has(n.menu)).map((n) => (
             <button key={n.href} onClick={() => nav(n.href)} className={cn('flex flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold', n.match(loc) ? 'text-primary' : 'text-muted-foreground')}>
               <NavigationIcon src={n.icon} className="h-5 w-5" />
               {n.label}
