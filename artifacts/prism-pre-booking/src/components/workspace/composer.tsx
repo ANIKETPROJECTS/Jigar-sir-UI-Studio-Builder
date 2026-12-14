@@ -281,28 +281,30 @@ function NotePanel({ onClose }: { onClose: () => void }) {
 
 function CallPanel({ onClose }: { onClose: () => void }) {
   const { enquiry: e } = useWs();
-  const [f, setF] = useState({ ch: 'Call' as Channel, dir: M2C, dur: '10', outcome: 'Interested', type: 'Follow-up' as InteractionType, summary: '' });
+  const [ch, setCh] = useState<Channel>('Call');
+  const [dir, setDir] = useState<Direction>(M2C);
+  const [summary, setSummary] = useState('');
   const save = async () => {
-    if (!f.summary.trim()) return;
-    const saved = await runDbAction(() => service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'call', Direction: f.dir, Channel: f.ch, InteractionType: f.type, Body: f.summary.trim(), CallDurationMin: Number(f.dur) || 0, CallOutcome: f.outcome, Subject: '', DeliveryStatus: null, fkQuoteId: null }), 'Call could not be logged');
+    if (!summary.trim()) return;
+    const saved = await runDbAction(() => service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'call', Direction: dir, Channel: ch, InteractionType: dir === M2C ? 'Follow-up' : 'Client Feedback', Body: summary.trim(), Subject: '', DeliveryStatus: null, fkQuoteId: null }), 'Call could not be logged');
     if (!saved) return;
     if (e.Stage === 'New') moveStage(e, 'Contacted');
-    toast({ title: `${f.ch} logged` });
+    toast({ title: `${ch} logged` });
     onClose();
   };
   return (
-    <PanelShell title="Log call / meeting" onClose={onClose} footer={<><Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" onClick={save} disabled={!f.summary.trim()} data-testid="button-save-call">Log {f.ch.toLowerCase()}</Button></>}>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <div className="col-span-2 flex items-end gap-2">
-          <div className="flex rounded-lg border bg-muted/50 p-0.5 text-[11.5px] font-semibold">
-            {(['Call', 'Meeting'] as Channel[]).map((c) => <button key={c} onClick={() => setF({ ...f, ch: c })} className={cn('rounded-md px-2.5 py-1', f.ch === c ? 'bg-card shadow-sm' : 'text-muted-foreground')}>{c}</button>)}
+    <PanelShell title="Log call or meeting" onClose={onClose} footer={<><Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" onClick={save} disabled={!summary.trim()} data-testid="button-save-call">Save {ch.toLowerCase()} log</Button></>}>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex rounded-lg border bg-muted/50 p-0.5 text-[11.5px] font-semibold" aria-label="Interaction type">
+            {(['Call', 'Meeting'] as Channel[]).map((value) => <button type="button" key={value} onClick={() => setCh(value)} className={cn('rounded-md px-2.5 py-1', ch === value ? 'bg-card shadow-sm' : 'text-muted-foreground')}>{value}</button>)}
           </div>
-          <DirToggle dir={f.dir} setDir={(d) => setF({ ...f, dir: d })} compact />
+          <DirToggle dir={dir} setDir={setDir} compact />
         </div>
-        <div><span className={lbl}>Duration (min)</span><input type="number" className={inputCls} value={f.dur} onChange={(ev) => setF({ ...f, dur: ev.target.value })} data-testid="input-call-duration" /></div>
-        <div><span className={lbl}>Outcome</span><NativeSelect value={f.outcome} onChange={(v) => setF({ ...f, outcome: v })} testid="select-call-outcome">{['Interested', 'Needs time', 'Agreed', 'Declined', 'Not reachable', 'Call back later'].map((o) => <option key={o}>{o}</option>)}</NativeSelect></div>
-        <div className="col-span-2 md:col-span-1"><span className={lbl}>Interaction Type</span><NativeSelect value={f.type} onChange={(v) => setF({ ...f, type: v as InteractionType })}>{INTERACTION_TYPES.map((t) => <option key={t}>{t}</option>)}</NativeSelect></div>
-        <div className="col-span-2 md:col-span-3"><span className={lbl}>Summary</span><textarea autoFocus rows={2} className={inputCls} value={f.summary} onChange={(ev) => setF({ ...f, summary: ev.target.value })} placeholder="What was discussed, what was agreed" data-testid="input-call-summary" /></div>
+        <div>
+          <span className={lbl}>{ch} summary</span>
+          <textarea autoFocus rows={4} className={inputCls} value={summary} onChange={(ev) => setSummary(ev.target.value)} placeholder={dir === M2C ? 'What did you discuss or agree on?' : 'What did the client say or ask for?'} data-testid="input-call-summary" />
+        </div>
       </div>
     </PanelShell>
   );
@@ -315,28 +317,29 @@ function renderChips(body: string) {
 }
 
 function MessagePanel({ onClose }: { onClose: () => void }) {
+  const CUSTOM_MESSAGE = 'Custom message';
   const { enquiry: e } = useWs();
   const latest = service.getQuotes(e.EnquiryId).sort((a, b) => b.QuoteId - a.QuoteId)[0];
   const [tpl, setTpl] = useState(TEMPLATES[1].name);
-  const t = TEMPLATES.find((x) => x.name === tpl)!;
+  const t = TEMPLATES.find((x) => x.name === tpl) ?? null;
   const ctx = templateCtx(e, latest);
   const [dir, setDir] = useState<Direction>(M2C);
-  const [body, setBody] = useState(fillTemplate(t.body, ctx));
-  const [subject, setSubject] = useState(fillTemplate(t.subject, ctx));
+  const [body, setBody] = useState(t ? fillTemplate(t.body, ctx) : '');
+  const [subject, setSubject] = useState(t ? fillTemplate(t.subject, ctx) : '');
   const [ch, setCh] = useState<Channel>('WhatsApp');
   useEffect(() => {
     if (dir === M2C) {
-      setBody(fillTemplate(t.body, ctx));
-      setSubject(fillTemplate(t.subject, ctx));
+      setBody(t ? fillTemplate(t.body, ctx) : '');
+      setSubject(t ? fillTemplate(t.subject, ctx) : '');
     }
   }, [tpl]); // eslint-disable-line react-hooks/exhaustive-deps
   const setDirection = (next: Direction) => {
     setDir(next);
-    setBody(next === M2C ? fillTemplate(t.body, ctx) : '');
-    setSubject(next === M2C ? fillTemplate(t.subject, ctx) : '');
+    setBody(next === M2C && t ? fillTemplate(t.body, ctx) : '');
+    setSubject(next === M2C && t ? fillTemplate(t.subject, ctx) : '');
   };
   const save = async () => {
-    const rec = await runDbAction(() => service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'message', Direction: dir, Channel: ch, InteractionType: dir === M2C ? tpl as InteractionType : 'Client Feedback', Body: body.trim(), Subject: ch === 'Email' ? subject.trim() : '', DeliveryStatus: null, fkQuoteId: latest?.QuoteId ?? null }), 'Message log could not be saved');
+    const rec = await runDbAction(() => service.addInteraction({ fkEnquiryId: e.EnquiryId, Kind: 'message', Direction: dir, Channel: ch, InteractionType: dir === M2C ? t?.name as InteractionType ?? null : 'Client Feedback', Body: body.trim(), Subject: ch === 'Email' ? subject.trim() : '', DeliveryStatus: null, fkQuoteId: latest?.QuoteId ?? null }), 'Message log could not be saved');
     if (!rec) return;
     toast({ title: dir === C2M ? 'Client reply logged' : 'Outgoing message record saved', description: 'This log does not send a message.' });
     onClose();
@@ -353,12 +356,15 @@ function MessagePanel({ onClose }: { onClose: () => void }) {
         <div className="grid gap-3 md:grid-cols-[230px_1fr]">
           <div className="space-y-3">
             {dir === M2C ? <div>
-              <span className={lbl}>Outgoing template</span>
-              <NativeSelect value={tpl} onChange={setTpl} testid="select-template">{TEMPLATES.map((x) => <option key={x.name}>{x.name}</option>)}</NativeSelect>
-              <div className="mt-2 rounded-lg bg-muted/50 p-2.5 text-[12px] leading-relaxed text-muted-foreground">
+              <span className={lbl}>Start with a template or write your own</span>
+              <NativeSelect value={tpl} onChange={setTpl} testid="select-template">
+                <option value={CUSTOM_MESSAGE}>{CUSTOM_MESSAGE}</option>
+                {TEMPLATES.map((x) => <option key={x.name}>{x.name}</option>)}
+              </NativeSelect>
+              {t ? <div className="mt-2 rounded-lg bg-muted/50 p-2.5 text-[12px] leading-relaxed text-muted-foreground">
                 <div className="mb-1 text-[10.5px] font-bold uppercase tracking-wider">Template reference</div>
                 {renderChips(t.body)}
-              </div>
+              </div> : <p className="mt-2 text-xs text-muted-foreground">Start with a blank message and record any text you sent.</p>}
             </div> : <div className="rounded-lg border bg-muted/30 p-3 text-xs leading-relaxed text-muted-foreground">
               Record the client’s actual message or a concise summary. No outgoing template is used for a client reply.
             </div>}
@@ -372,7 +378,7 @@ function MessagePanel({ onClose }: { onClose: () => void }) {
           <div className="space-y-2">
             {ch === 'Email' && <div><span className={lbl}>{dir === M2C ? 'Email subject' : 'Client email subject'}</span><input className={inputCls} value={subject} onChange={(ev) => setSubject(ev.target.value)} data-testid="input-template-subject" /></div>}
             <div>
-              <span className={lbl}>{dir === M2C ? 'Outgoing message copy (editable)' : 'Client message or reply'}</span>
+              <span className={lbl}>{dir === M2C ? 'Message text to record' : 'Client message or reply'}</span>
               <textarea rows={6} className={inputCls} value={body} onChange={(ev) => setBody(ev.target.value)} placeholder={dir === M2C ? 'Review or edit the template text that was sent' : 'Type the client’s message or summarize what they said'} data-testid="input-template-body" />
             </div>
             {dir === M2C && !latest && <p className="text-[11px] text-amber-600">No quote yet – quote placeholders are left as-is.</p>}

@@ -209,10 +209,10 @@ export function AttachmentCard({ i }: { i: EnquiryInteraction }) {
 export function CallCard({ i }: { i: EnquiryInteraction }) {
   return (
     <div className="w-[min(380px,75vw)] space-y-1.5" data-testid={`card-call-${i.InteractionId}`}>
-      <div className="flex flex-wrap items-center gap-2 text-[12px]">
-        <span className="flex items-center gap-1 rounded-full bg-card/70 px-2 py-0.5 font-semibold text-foreground"><Clock className="h-3 w-3" /> {i.CallDurationMin ?? 0} min</span>
+      {(i.CallDurationMin != null || i.CallOutcome) && <div className="flex flex-wrap items-center gap-2 text-[12px]">
+        {i.CallDurationMin != null && <span className="flex items-center gap-1 rounded-full bg-card/70 px-2 py-0.5 font-semibold text-foreground"><Clock className="h-3 w-3" /> {i.CallDurationMin} min</span>}
         {i.CallOutcome && <span className="rounded-full bg-card/70 px-2 py-0.5 font-semibold text-foreground">Outcome: {i.CallOutcome}</span>}
-      </div>
+      </div>}
       <div className="whitespace-pre-wrap text-[13.5px] leading-relaxed">{i.Body}</div>
     </div>
   );
