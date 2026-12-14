@@ -1,6 +1,16 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation } from 'wouter';
-import { Activity, Archive, Briefcase, Building2, ChevronDown, Clapperboard, ContactRound, FilePlus2, FolderPlus, LogOut, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Sun, UserPlus, FileText, ListChecks, UsersRound } from 'lucide-react';
+import { Briefcase, Building2, ChevronDown, ContactRound, FilePlus2, FolderPlus, LogOut, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Sun, UserPlus } from 'lucide-react';
+import workspaceIcon from '@/assets/navigation/workspace.png';
+import enquiriesIcon from '@/assets/navigation/enquiries.png';
+import quotesIcon from '@/assets/navigation/quotes.png';
+import clientsIcon from '@/assets/navigation/clients.png';
+import contactsIcon from '@/assets/navigation/contacts.png';
+import projectsIcon from '@/assets/navigation/projects.png';
+import archiveIcon from '@/assets/navigation/archive.png';
+import activityIcon from '@/assets/navigation/activity.png';
+import usersIcon from '@/assets/navigation/users.png';
+import prismLogo from '@/assets/navigation/prism.png';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -13,16 +23,20 @@ import { useAuth, useDb, useUi } from '@/mock/store';
 import { canPerformAction, isArchivedRecord } from '@/mock/live-data';
 
 const NAV = [
-  { href: '/', label: 'Workspace', menu: 'workspace', icon: MessagesSquare, match: (p: string) => p === '/' },
-  { href: '/enquiries', label: 'Enquiries', menu: 'enquiries', icon: ListChecks, match: (p: string) => p.startsWith('/enquiries') },
-  { href: '/quotes', label: 'Quotes', menu: 'quotes', icon: FileText, match: (p: string) => p.startsWith('/quotes') },
-  { href: '/clients', label: 'Clients', menu: 'clients', icon: Building2, match: (p: string) => p.startsWith('/clients') },
-  { href: '/contacts', label: 'Contacts', menu: 'contacts', icon: ContactRound, match: (p: string) => p.startsWith('/contacts') },
-  { href: '/projects', label: 'Projects', menu: 'projects', icon: Clapperboard, match: (p: string) => p.startsWith('/projects') },
-  { href: '/archive', label: 'Archive', menu: 'archive', icon: Archive, match: (p: string) => p.startsWith('/archive') },
-  { href: '/activity', label: 'Activity Log', menu: 'activity', icon: Activity, match: (p: string) => p.startsWith('/activity') },
-  { href: '/users', label: 'User Management', menu: 'users', icon: UsersRound, match: (p: string) => p.startsWith('/users') },
+  { href: '/', label: 'Workspace', menu: 'workspace', icon: workspaceIcon, match: (p: string) => p === '/' },
+  { href: '/enquiries', label: 'Enquiries', menu: 'enquiries', icon: enquiriesIcon, match: (p: string) => p.startsWith('/enquiries') },
+  { href: '/quotes', label: 'Quotes', menu: 'quotes', icon: quotesIcon, match: (p: string) => p.startsWith('/quotes') },
+  { href: '/clients', label: 'Clients', menu: 'clients', icon: clientsIcon, match: (p: string) => p.startsWith('/clients') },
+  { href: '/contacts', label: 'Contacts', menu: 'contacts', icon: contactsIcon, match: (p: string) => p.startsWith('/contacts') },
+  { href: '/projects', label: 'Projects', menu: 'projects', icon: projectsIcon, match: (p: string) => p.startsWith('/projects') },
+  { href: '/archive', label: 'Archive', menu: 'archive', icon: archiveIcon, match: (p: string) => p.startsWith('/archive') },
+  { href: '/activity', label: 'Activity Log', menu: 'activity', icon: activityIcon, match: (p: string) => p.startsWith('/activity') },
+  { href: '/users', label: 'Users', menu: 'users', icon: usersIcon, match: (p: string) => p.startsWith('/users') },
 ];
+
+function NavigationIcon({ src, className }: { src: string; className?: string }) {
+  return <span aria-hidden="true" className={cn('inline-block shrink-0 bg-current', className)} style={{ mask: `url("${src}") center / contain no-repeat`, WebkitMask: `url("${src}") center / contain no-repeat` }} />;
+}
 
 export function useGuardedNavigate() {
   const [, navigate] = useLocation();
@@ -65,13 +79,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Sidebar */}
       <aside aria-label="Main navigation" className={cn('hidden shrink-0 flex-col items-center border-r bg-sidebar py-4 transition-[width,padding] duration-200 md:flex xl:items-stretch', sidebarOpen ? 'w-[72px] xl:w-[208px] xl:px-3' : 'w-0 overflow-hidden border-r-0 p-0')}>
         <button onClick={() => nav('/')} className="mb-7 flex items-center gap-2.5 px-1 xl:px-2" data-testid="link-home">
-          <span className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
-            <span className="absolute inset-[7px] rotate-45 rounded-[3px] border-2 border-primary-foreground/90" />
-            <span className="absolute h-1.5 w-1.5 rounded-full bg-teal-300" />
-          </span>
+          <img src={prismLogo} alt="" className="h-9 w-9 shrink-0 object-contain" />
           <span className="hidden text-left leading-tight xl:block">
             <span className="block text-[15px] font-extrabold tracking-tight">PRISM</span>
-            <span className="block text-[10.5px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Pre-Booking</span>
           </span>
         </button>
         <nav className="flex flex-col gap-1">
@@ -82,14 +92,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <TooltipTrigger asChild>
                   <button
                     onClick={() => nav(n.href)}
-                    data-testid={`nav-${n.label.toLowerCase()}`}
+                    data-testid={`nav-${n.menu === 'users' ? 'user management' : n.label.toLowerCase()}`}
                     className={cn(
                       'group relative flex h-11 items-center justify-center gap-3 rounded-xl px-3 text-sm font-semibold transition-colors xl:justify-start',
                       active ? 'bg-sidebar-accent text-sidebar-accent-foreground' : 'text-sidebar-foreground/70 hover:bg-muted hover:text-foreground',
                     )}
                   >
                     {active && <span className="absolute -left-3 top-2.5 h-6 w-1 rounded-r-full bg-primary xl:-left-3" />}
-                    <n.icon className="h-[19px] w-[19px]" />
+                    <NavigationIcon src={n.icon} className="h-[19px] w-[19px]" />
                     <span className="hidden xl:inline">{n.label}</span>
                   </button>
                 </TooltipTrigger>
@@ -182,7 +192,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <nav className="fixed inset-x-0 bottom-0 z-40 flex h-14 border-t bg-card md:hidden">
           {NAV.filter((n) => db.menus.includes(n.menu)).map((n) => (
             <button key={n.href} onClick={() => nav(n.href)} className={cn('flex flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold', n.match(loc) ? 'text-primary' : 'text-muted-foreground')}>
-              <n.icon className="h-5 w-5" />
+              <NavigationIcon src={n.icon} className="h-5 w-5" />
               {n.label}
             </button>
           ))}
