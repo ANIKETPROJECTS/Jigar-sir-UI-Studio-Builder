@@ -70,3 +70,17 @@ mtime_ms = 1797331536305
 storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:b752427d-869c-4eb7-926c-8a2aa099ba57/9d257e6d-6936-45f3-85f1-6ae3b47f1286/3857dfa2-c0ab-4da2-a430-12b20bd04fb8"
 storage_version_token = "1797331551171921"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "4A18u1Ey5K_5DmdO3vQ5O"
+uri = "file://generated-artifacts/prism-packaging-fix.zip"
+type = "unspecified"
+title = "PRISM packaging path fix"
+description = "Updated packaging command that stages dependencies on the project drive."
+logical_id = "93de0c18-0614-4ba8-886f-2e6e480bd09f"
+content_hash = "sha256:5f1406bd224bd458b31b91a4be93bea9493c8fa00a9904e9057ca84c5c62ccb9"
+size = 1171
+mtime_ms = 1797331911022
+storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:b752427d-869c-4eb7-926c-8a2aa099ba57/93de0c18-0614-4ba8-886f-2e6e480bd09f/1b14dbd7-2c25-470c-a4e7-87c3f538c88d"
+storage_version_token = "1797331938290316"
+content_type = "application/octet-stream"

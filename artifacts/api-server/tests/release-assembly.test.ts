@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, existsSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, existsSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
 const assembler = fileURLToPath(new URL("../../../scripts/windows/assemble-release.mjs", import.meta.url));
+const launcher = fileURLToPath(new URL("../../../scripts/windows/package-prism.ps1", import.meta.url));
 const migrationNames = [
   "001_prb_schema.sql", "002_prb_permissions.sql", "003_prb_web_users.sql",
   "004_prb_web_clients.sql", "005_prb_permissions_archive.sql", "006_prb_employee.sql",
@@ -19,6 +20,13 @@ function put(path: string, contents: string) {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, contents);
 }
+
+test("Windows launcher stages dependencies by relative path on the repository drive", () => {
+  const source = readFileSync(launcher, "utf8");
+  assert.match(source, /Join-Path \$RepositoryRoot \$TemporaryName/);
+  assert.match(source, /deploy --legacy "\.\\\$TemporaryName"/);
+  assert.match(source, /Remove-Item -LiteralPath \$TemporaryRoot/);
+});
 
 test("release assembly excludes project source, maps and configuration and refuses overwrite", () => {
   const tmp = mkdtempSync(join(tmpdir(), "prism-release-test-"));

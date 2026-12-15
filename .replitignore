@@ -5,3 +5,4 @@
 .local
 **/.env
 /generated-artifacts/
+/.prism-deploy-*/
