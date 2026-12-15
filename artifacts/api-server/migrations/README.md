@@ -34,3 +34,12 @@ The DBA must ensure the SQL login used in `PRISM_SQL_USER` maps to the correct d
 - `/api/readyz` only checks that SQL can run `SELECT 1`. It does not confirm these migrations or permissions are complete.
 
 This order is based on the script dependencies in the repository. It has not yet been validated against a representative customer database. The DBA must verify the customer-specific schema and test the full sequence on a restored copy before using it in production.
+
+## Pre-project storage candidate
+
+`015_prb_preproject_storage.sql` is an additive, database-name-guarded migration
+for the application's pre-project workflow. It has not been integration-tested
+on SQL Server and is not part of the approved clean-install sequence. It must
+be reviewed and tested on a representative isolated database before production
+use. It does not migrate existing desktop projects. The older files in
+`do-not-run/` remain excluded.

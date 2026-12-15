@@ -42,3 +42,17 @@ mtime_ms = 1797314261173
 storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:b752427d-869c-4eb7-926c-8a2aa099ba57/4d9c42aa-bd86-45d3-9ef1-2eae433fab01/85b94104-2380-414f-8e43-6cbbfd51f001"
 storage_version_token = "1797314272208366"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "HVveshI-jHB8te2qWR5wU"
+uri = "file://generated-artifacts/prismweb-project-storage.zip"
+type = "unspecified"
+title = "Prismweb project storage script"
+description = "SQL script guarded to run only when Prismweb is selected. Not yet integration-tested against SQL Server."
+logical_id = "3e880bb1-92c4-49eb-8f6c-8dc804a42683"
+content_hash = "sha256:3b3ce2bc99068bdb693670cf3c755a8e8246193d780054d1ca05f686cbe87356"
+size = 1552
+mtime_ms = 1797327790547
+storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:b752427d-869c-4eb7-926c-8a2aa099ba57/3e880bb1-92c4-49eb-8f6c-8dc804a42683/5b27ed1f-6d2e-4127-b03f-4b2d2061fa90"
+storage_version_token = "1797327816993881"
+content_type = "application/octet-stream"

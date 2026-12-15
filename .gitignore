@@ -58,3 +58,4 @@ Thumbs.db
 **/database.env
 **/application.env
 **/ServerConfig/
+/generated-artifacts/

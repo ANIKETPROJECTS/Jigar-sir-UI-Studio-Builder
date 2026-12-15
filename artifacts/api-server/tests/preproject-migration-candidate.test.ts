@@ -6,6 +6,10 @@ const candidate = readFileSync(
   new URL("../migrations/do-not-run/015_prb_preproject_candidate.sql", import.meta.url),
   "utf8",
 );
+const migration = readFileSync(
+  new URL("../migrations/015_prb_preproject_storage.sql", import.meta.url),
+  "utf8",
+);
 
 test("candidate requires an explicit target and stops before database changes", () => {
   const guard = candidate.indexOf("Candidate migration: SQL Server integration testing and approval are required.");
@@ -22,4 +26,14 @@ test("candidate adds only web-owned tables and preserves desktop project records
   assert.match(candidate, /CREATE TABLE mkt\.PRB_PreProjectEmployee\s*\(/);
   assert.match(candidate, /VersionNo IN \(8, 15\)/);
   assert.doesNotMatch(candidate, /\b(?:ALTER|DROP|DELETE\s+FROM|UPDATE|INSERT\s+INTO)\s+(?:\[?dbo\]?\.)/i);
+});
+
+test("storage migration requires an explicit matching database and changes no desktop objects", () => {
+  assert.match(migration, /@ExpectedDatabase\s*=\s*N'REPLACE_WITH_APPROVED_DATABASE_NAME'/);
+  assert.match(migration, /DB_NAME\(\)\s*<>\s*@ExpectedDatabase/);
+  assert.doesNotMatch(migration, /^\s*USE\s+\[/im);
+  assert.doesNotMatch(migration, /^\s*GO\s*;?\s*$/im);
+  assert.doesNotMatch(migration, /\b(?:ALTER|DROP|DELETE\s+FROM|UPDATE|INSERT\s+INTO)\s+(?:\[?dbo\]?\.)/i);
+  assert.match(migration, /ROLLBACK TRANSACTION/);
+  assert.match(migration, /VersionNo IN \(8, 15\)/);
 });
