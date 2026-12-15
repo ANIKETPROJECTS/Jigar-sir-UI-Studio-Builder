@@ -28,3 +28,17 @@ mtime_ms = 1797273733857
 storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:b752427d-869c-4eb7-926c-8a2aa099ba57/ef953d09-5e11-43f5-a99c-e3de3d3a571f/b49ac904-e29d-47f2-b29f-131e68fd7c53"
 storage_version_token = "1797273749016223"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "x1w9sJgE8M4ERcF7oCmNu"
+uri = "file://attached_assets/Prism_Db_20261204_transfer.zip"
+type = "unspecified"
+title = "PRISM SQL dump transfer copy"
+description = "ZIP containing the original uploaded SQL file unchanged. Extract it on the Windows server; do not execute the SQL yet."
+logical_id = "4d9c42aa-bd86-45d3-9ef1-2eae433fab01"
+content_hash = "sha256:8dcc2579f537a2a687184a038f95a0368631db4f12791ad28531d031910853f9"
+size = 97943
+mtime_ms = 1797314261173
+storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:b752427d-869c-4eb7-926c-8a2aa099ba57/4d9c42aa-bd86-45d3-9ef1-2eae433fab01/85b94104-2380-414f-8e43-6cbbfd51f001"
+storage_version_token = "1797314272208366"
+content_type = "application/octet-stream"
