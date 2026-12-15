@@ -116,11 +116,11 @@ The application uses an existing SQL Server database named `Prism` with the desk
 5. Review and apply only the migrations required for this database version, in the approved order.
 6. Confirm the `PRISM_SQL_USER` login maps to the database user granted by migration `002`. The two names are usually the same; the DBA must verify them.
 
-The scripts are in `artifacts\api-server\migrations`. They are not run automatically. Migrations `008_prb_preproject_schema.sql` and `008b_prb_move_discussion_projects_DRAFT.sql` are drafts and must not be run. `008_admin_prism_project18.sql` is a customer-specific script that can delete a legacy project; never run it as a normal installation or update.
+The clean-install scripts are in `artifacts\api-server\migrations`. Follow the order in the [migration run list](artifacts/api-server/migrations/README.md); the application does not run them automatically. Existing-schema upgrades and do-not-run scripts are kept in separate subfolders. Do not use those extra files as part of this clean install.
 
 Migration `012_prb_company_isolation.sql` requires exactly one row in the existing `dbo.mCompany` table and assigns existing web-module data to that company. If the database has zero or multiple companies, or the DBA cannot confirm the data is correct, stop and ask the PRISM release owner for an approved path.
 
-`001_prb_schema.sql` includes quote fields that migrations `009`–`011` add to older installations. The DBA decides whether those older-installation migrations are needed. Migration `014_prb_quote_internal_remarks.sql` depends on migration `013`. The complete sequence and prerequisites are in the technical guide; there is no safe “run every SQL file” command.
+`001_prb_schema.sql` includes quote fields that the older-schema upgrade scripts `existing-schema-upgrades\009`–`011` add to older installations. The DBA decides whether those scripts are needed. Migration `014_prb_quote_internal_remarks.sql` depends on migration `013`. The complete sequence and prerequisites are in the migration `README.md`; there is no safe “run every SQL file” command.
 
 **Do not continue until the DBA confirms in writing that the database is backed up, the required migrations are applied, and the application login is ready.** The API readiness check only runs `SELECT 1`; it does not check the migration versions or all application tables.
 

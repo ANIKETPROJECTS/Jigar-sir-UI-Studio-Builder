@@ -10,7 +10,7 @@ The source implements direct SQL Server connections in production, external conf
 
 **A DBA must approve migrations for the exact customer database.** The repository documents the web-module migration dependencies below, but those scripts have not been applied or tested against a representative customer database. The existing PRISM desktop database is required. This guide does not create it, run migrations, or change customer records.
 
-The files `008_prb_preproject_schema.sql` and `008b_prb_move_discussion_projects_DRAFT.sql` are drafts. `008_admin_prism_project18.sql` is a customer-specific script that can delete a legacy project row. **Never run these files as a normal installation or update.** There is no automatic migration command.
+The `do-not-run` subfolder contains two drafts and a customer-specific script that can delete a legacy project row. **Never run these files as a normal installation or update.** There is no automatic migration command.
 
 The Windows build script builds and tests application files only. It does not install Windows software, configure SQL Server, create the service or IIS site, run migrations, or schedule backups.
 
@@ -115,7 +115,7 @@ The application connects directly to the configured host and port. Production de
 
 ### Database migrations: DBA approval required
 
-The application does not create or migrate tables when it starts. Migration scripts are in `artifacts\api-server\migrations`; they target `USE [Prism]`. The following dependencies are in the source, but they do not prove that a particular customer database is compatible. The DBA must inspect `mkt.PRB_SchemaVersion`, confirm the desktop schema and data, take a restorable backup, and decide which scripts are missing before running anything.
+The application does not create or migrate tables when it starts. The ordered legacy-database install list is in [the migration README](artifacts/api-server/migrations/README.md); scripts target `USE [Prism]`. The dependencies are in the source, but they do not prove that a particular customer database is compatible. The DBA must inspect `mkt.PRB_SchemaVersion`, confirm the desktop schema and data, take a restorable backup, and decide which scripts are missing before running anything.
 
 For a new web-module schema on a supported existing desktop database, the documented dependency order is:
 
@@ -130,13 +130,13 @@ For a new web-module schema on a supported existing desktop database, the docume
 9. `013_prb_employee_company.sql` — after `012` and `006`.
 10. `014_prb_quote_internal_remarks.sql` — after `013`.
 
-Migrations `009_prb_quote_line_discounts.sql`, `010_prb_quote_carryforward_credit.sql`, and `011_prb_quote_gst_snapshot.sql` add fields already present in `001` for new schemas. On an older installation, the DBA must inspect the current columns and apply only the required scripts. Migration `010` also updates eligible draft quotes; the DBA must review that data effect.
+Migrations `existing-schema-upgrades\009_prb_quote_line_discounts.sql`, `existing-schema-upgrades\010_prb_quote_carryforward_credit.sql`, and `existing-schema-upgrades\011_prb_quote_gst_snapshot.sql` add fields already present in `001` for new schemas. On an older installation, the DBA must inspect the current columns and apply only the required scripts. Migration `010` also updates eligible draft quotes; the DBA must review that data effect.
 
 `002_prb_permissions.sql` has a SQLCMD variable named `PrismSqlUser`, initially set to `prism_app`. The DBA must make a reviewed copy with the database user principal name, ensure the SQL login named in `PRISM_SQL_USER` maps to that database user, and run the script with **Query > SQLCMD Mode** enabled in SSMS (or with `sqlcmd`). The login and database-user names are usually the same, but the DBA must confirm the mapping.
 
 Migration `012` updates web-owned `mkt` company assignments and refuses to continue unless the legacy `dbo.mCompany` table has exactly one company. If the customer database has zero or multiple companies, stop and get an approved migration plan; do not change records to make the script pass.
 
-`008_prb_preproject_schema.sql` and `008b_prb_move_discussion_projects_DRAFT.sql` are drafts and must not be run. `008_admin_prism_project18.sql` is a customer-specific script that can delete a legacy `dbo.mProject` row; never use it as a general migration.
+The `do-not-run` subfolder preserves the `008` drafts and customer-specific `008_admin_prism_project18.sql`; do not run them as general migrations.
 
 The DBA must still test the applicable sequence against a representative restored database and obtain business approval. Stop if the customer schema, company count, migration result, or restore readiness is uncertain. No database migrations were run to prepare this guide.
 
