@@ -1,0 +1,20 @@
+<service>
+  <id>PRISM-API</id>
+  <name>PRISM API</name>
+  <description>PRISM web API service</description>
+
+  <!-- Copy this file beside a trusted WinSW executable named PRISM-API.exe.
+       Replace the three placeholder paths before installing the service. -->
+  <executable>__NODE_EXE_PATH__</executable>
+  <arguments>--enable-source-maps "__PRISM_RELEASE_PATH__\artifacts\api-server\dist\index.mjs"</arguments>
+  <workingdirectory>__PRISM_RELEASE_PATH__\artifacts\api-server</workingdirectory>
+  <env name="PRISM_CONFIG_DIR" value="__PRISM_CONFIG_PATH__" />
+  <env name="NODE_ENV" value="production" />
+  <env name="PRISM_API_HOST" value="127.0.0.1" />
+  <env name="PORT" value="8080" />
+
+  <logpath>__PRISM_LOG_PATH__</logpath>
+  <log mode="roll" />
+  <onfailure action="restart" delay="5 sec" />
+  <stoptimeout>20sec</stoptimeout>
+</service>

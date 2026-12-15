@@ -73,6 +73,25 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /readyz:
+    get:
+      operationId: readinessCheck
+      tags: [health]
+      summary: Check API and SQL readiness
+      description: Returns ready only when the SQL Server pool can answer a query.
+      responses:
+        "200":
+          description: API and SQL Server are ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+        "503":
+          description: SQL Server is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadinessStatus"
   /prism/bootstrap:
     get:
       operationId: getPrismBootstrap
@@ -322,6 +341,13 @@ components:
           type: string
       required:
         - status
+    ReadinessStatus:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [ok, not_ready]
+      required: [status]
     Audit:
       type: object
       required: [fkUserIDO, fkUserID, CreateDate, ModifiedDate]

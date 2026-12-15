@@ -1,3 +1,7 @@
+-- Run in SSMS with Query > SQLCMD Mode enabled, or with sqlcmd.
+-- Change this to the dedicated database user configured for this PRISM install.
+:setvar PrismSqlUser "prism_app"
+
 USE [Prism];
 GO
 
@@ -6,9 +10,9 @@ GO
   Run after 001_prb_schema.sql in the Prism database.
   This grants no DDL rights on dbo and does not revoke existing desktop grants.
 */
-IF USER_ID(N'Aniket') IS NULL
+IF USER_ID(N'$(PrismSqlUser)') IS NULL
 BEGIN
-  RAISERROR ('Database user Aniket was not found in Prism. Map the SQL login to a Prism database user, then rerun this script.', 16, 1);
+  RAISERROR ('The configured PRISM application database user was not found in Prism. Map the SQL login to this database user, then rerun this script.', 16, 1);
   RETURN;
 END;
 
@@ -41,10 +45,10 @@ IF NOT EXISTS (
   INNER JOIN sys.database_principals AS memberPrincipal
     ON memberPrincipal.principal_id = membership.member_principal_id
   WHERE rolePrincipal.[name] = N'prism_app_crud'
-    AND memberPrincipal.[name] = N'Aniket'
+    AND memberPrincipal.[name] = N'$(PrismSqlUser)'
 )
 BEGIN
-  EXEC sys.sp_addrolemember @rolename = N'prism_app_crud', @membername = N'Aniket';
+  EXEC sys.sp_addrolemember @rolename = N'prism_app_crud', @membername = N'$(PrismSqlUser)';
 END;
 
 GRANT SELECT ON SCHEMA::[mkt] TO [prism_app_crud];

@@ -1,25 +1,6 @@
-import { loadEnvFile } from "node:process";
-import { resolve } from "node:path";
+import { loadRuntimeEnvironment } from "./lib/runtime-config";
 
-for (const envPath of [
-  resolve(process.cwd(), ".env"),
-  resolve(process.cwd(), "../../.env"),
-]) {
-  try {
-    loadEnvFile(envPath);
-    break;
-  } catch (error) {
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      error.code === "ENOENT"
-    ) {
-      continue;
-    }
-    throw error;
-  }
-}
+loadRuntimeEnvironment();
 
 const [{ default: app }, { logger }, { startPrismSql, stopPrismSql }] =
   await Promise.all([
@@ -38,22 +19,20 @@ if (!rawPort) {
 
 const port = Number(rawPort);
 
-if (Number.isNaN(port) || port <= 0) {
+if (!Number.isInteger(port) || port <= 0 || port > 65_535) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
 }
 
-const server = app.listen(port, (err) => {
-  if (err) {
-    logger.error({ err }, "Error listening on port");
-    process.exit(1);
+if (process.env["NODE_ENV"] === "production") {
+  const sessionSecret = process.env["SESSION_SECRET"];
+  if (!sessionSecret || Buffer.byteLength(sessionSecret) < 32) {
+    throw new Error("SESSION_SECRET must contain at least 32 bytes.");
   }
-
-  logger.info({ port }, "Server listening");
-});
-
-void startPrismSql();
+}
 
 let shuttingDown = false;
+let server: ReturnType<typeof app.listen> | null = null;
+
 const shutdown = (signal: NodeJS.Signals): void => {
   if (shuttingDown) {
     return;
@@ -61,15 +40,45 @@ const shutdown = (signal: NodeJS.Signals): void => {
 
   shuttingDown = true;
   logger.info({ signal }, "Shutting down API server");
-  void stopPrismSql().finally(() => {
-    server.close((err) => {
-      if (err) {
-        logger.error({ err }, "Error closing API server");
-        process.exitCode = 1;
-      }
+  if (!server) {
+    void stopPrismSql();
+    return;
+  }
+  const forceClose = setTimeout(() => {
+    server?.closeAllConnections();
+  }, 15_000);
+  forceClose.unref();
+  server.close((err) => {
+    clearTimeout(forceClose);
+    if (err) {
+      logger.error({ err }, "Error closing API server");
+      process.exitCode = 1;
+    }
+    void stopPrismSql().catch((stopError: unknown) => {
+      logger.error({ err: stopError }, "Error stopping SQL connection");
     });
   });
 };
 
+async function start(): Promise<void> {
+  await startPrismSql();
+  const host = process.env["PRISM_API_HOST"]?.trim() || "0.0.0.0";
+  await new Promise<void>((resolve, reject) => {
+    const listener = app.listen(port, host, () => {
+      server = listener;
+      logger.info({ port, host }, "Server listening");
+      resolve();
+    });
+    listener.once("error", reject);
+  });
+}
+
 process.once("SIGINT", shutdown);
 process.once("SIGTERM", shutdown);
+
+void start().catch((error: unknown) => {
+  logger.error({ err: error }, "API startup failed");
+  void stopPrismSql().finally(() => {
+    process.exitCode = 1;
+  });
+});

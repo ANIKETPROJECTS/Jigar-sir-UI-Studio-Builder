@@ -15,6 +15,91 @@ let sshProcess: ChildProcess | null = null;
 let tempDirectory: string | null = null;
 let prismPool: ConnectionPool | null = null;
 
+export type SqlTransport = "direct" | "ssh-relay";
+
+export function resolveSqlTransport(
+  env: NodeJS.ProcessEnv = process.env,
+): SqlTransport {
+  const configured = env["PRISM_SQL_TRANSPORT"]?.trim().toLowerCase();
+  if (configured && configured !== "direct" && configured !== "ssh-relay") {
+    throw new Error("PRISM_SQL_TRANSPORT must be direct or ssh-relay.");
+  }
+
+  if (configured === "ssh-relay" && env["NODE_ENV"] === "production") {
+    throw new Error("The SSH relay is disabled in production; use direct SQL.");
+  }
+  if (configured) {
+    return configured;
+  }
+
+  if (env["PRISM_CONFIG_DIR"] || env["PRISM_SQL_HOST"]) {
+    return "direct";
+  }
+
+  const relayIsConfigured =
+    env["PRISM_RELAY_PRIVATE_KEY_B64"] &&
+    env["PRISM_RELAY_HOST"] &&
+    env["PRISM_RELAY_HOST_KEY"] &&
+    env["PRISM_SQL_PASSWORD"];
+  if (env["NODE_ENV"] !== "production" && relayIsConfigured) {
+    return "ssh-relay";
+  }
+
+  return "direct";
+}
+
+function parseBoolean(
+  value: string | undefined,
+  name: string,
+  defaultValue: boolean,
+): boolean {
+  if (value === undefined || value.trim() === "") return defaultValue;
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "true") return true;
+  if (normalized === "false") return false;
+  throw new Error(`${name} must be true or false.`);
+}
+
+export function readDirectSqlConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): {
+  server: string;
+  port: number;
+  user: string;
+  password: string;
+  database: string;
+  encrypt: boolean;
+  trustServerCertificate: boolean;
+} {
+  const server = env["PRISM_SQL_HOST"]?.trim();
+  const user = env["PRISM_SQL_USER"]?.trim();
+  const password = env["PRISM_SQL_PASSWORD"];
+  const database = env["PRISM_SQL_DATABASE"]?.trim() || "Prism";
+  const rawPort = env["PRISM_SQL_PORT"]?.trim() || "1433";
+  const port = Number(rawPort);
+
+  if (!server) throw new Error("PRISM_SQL_HOST is required for direct SQL.");
+  if (!user) throw new Error("PRISM_SQL_USER is required for direct SQL.");
+  if (!password) throw new Error("PRISM_SQL_PASSWORD is required for direct SQL.");
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+    throw new Error("PRISM_SQL_PORT must be an integer between 1 and 65535.");
+  }
+
+  return {
+    server,
+    port,
+    user,
+    password,
+    database,
+    encrypt: parseBoolean(env["PRISM_SQL_ENCRYPT"], "PRISM_SQL_ENCRYPT", true),
+    trustServerCertificate: parseBoolean(
+      env["PRISM_SQL_TRUST_SERVER_CERTIFICATE"],
+      "PRISM_SQL_TRUST_SERVER_CERTIFICATE",
+      false,
+    ),
+  };
+}
+
 function getErrorCode(error: unknown): string {
   if (typeof error === "object" && error !== null && "code" in error) {
     const code = error.code;
@@ -98,14 +183,18 @@ async function waitForLocalTunnel(
 }
 
 export async function startPrismSql(): Promise<void> {
+  const transport = resolveSqlTransport();
+
+  if (transport === "direct") {
+    await startDirectPrismSql();
+    return;
+  }
+
   const privateKeyBase64 = process.env["PRISM_RELAY_PRIVATE_KEY_B64"];
   const sqlPassword = process.env["PRISM_SQL_PASSWORD"];
 
   if (!privateKeyBase64 || !sqlPassword) {
-    logger.info(
-      "Prism SQL connector is disabled until its Replit secrets are configured",
-    );
-    return;
+    throw new Error("SSH relay configuration is incomplete.");
   }
 
   const privateKey = Buffer.from(privateKeyBase64.trim(), "base64").toString(
@@ -115,22 +204,19 @@ export async function startPrismSql(): Promise<void> {
     !privateKey.startsWith("-----BEGIN OPENSSH PRIVATE KEY-----") ||
     !privateKey.trimEnd().endsWith("-----END OPENSSH PRIVATE KEY-----")
   ) {
-    logger.error("Prism SQL connector has an invalid encoded SSH private key");
-    return;
+    throw new Error("Prism SQL connector has an invalid encoded SSH private key.");
   }
 
   const relayHost = process.env["PRISM_RELAY_HOST"]?.trim();
   const relayHostKey = process.env["PRISM_RELAY_HOST_KEY"]?.trim();
 
   if (!relayHost || !relayHostKey || !/^[a-zA-Z0-9.-]+$/.test(relayHost)) {
-    logger.error("Prism SQL connector has invalid relay host configuration");
-    return;
+    throw new Error("Prism SQL connector has invalid relay host configuration.");
   }
 
   const [hostKeyType, hostKeyData] = relayHostKey.split(/\s+/);
   if (hostKeyType !== "ssh-ed25519" || !hostKeyData) {
-    logger.error("Prism SQL connector has an invalid pinned SSH host key");
-    return;
+    throw new Error("Prism SQL connector has an invalid pinned SSH host key.");
   }
 
   let stage = "ssh";
@@ -260,6 +346,63 @@ export async function startPrismSql(): Promise<void> {
       "Prism SQL Server connection could not be established",
     );
     await stopPrismSql();
+    throw new Error("Could not connect to the configured SQL Server.");
+  }
+}
+
+async function startDirectPrismSql(): Promise<void> {
+  const config = readDirectSqlConfig();
+  const database = config.database;
+
+  try {
+    prismPool = new sql.ConnectionPool({
+      server: config.server,
+      port: config.port,
+      user: config.user,
+      password: config.password,
+      database,
+      connectionTimeout: 15_000,
+      requestTimeout: 15_000,
+      options: {
+        encrypt: config.encrypt,
+        trustServerCertificate: config.trustServerCertificate,
+        enableArithAbort: true,
+      },
+      pool: {
+        min: 0,
+        max: 3,
+        idleTimeoutMillis: 30_000,
+      },
+    });
+
+    prismPool.on("error", (error) => {
+      logger.error(
+        { errorName: error.name, code: getErrorCode(error) },
+        "Prism SQL connection pool reported an error",
+      );
+    });
+
+    await prismPool.connect();
+    const result = await prismPool
+      .request()
+      .query<{ databaseName: string }>("SELECT DB_NAME() AS databaseName");
+    const connectedDatabase = result.recordset[0]?.databaseName;
+
+    if (connectedDatabase !== database) {
+      throw new Error("Connected database did not match the configured database.");
+    }
+
+    logger.info(
+      { database: connectedDatabase, transport: "direct SQL" },
+      "Prism SQL Server connection verified",
+    );
+  } catch (error) {
+    logger.error(
+      { code: getErrorCode(error) },
+      "Direct Prism SQL Server connection could not be established",
+    );
+    await stopPrismSql();
+    throw new Error("Could not connect to the configured SQL Server.");
   }
 }
 
