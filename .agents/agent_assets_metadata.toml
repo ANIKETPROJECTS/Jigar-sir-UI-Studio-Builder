@@ -56,3 +56,17 @@ mtime_ms = 1797327790547
 storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:b752427d-869c-4eb7-926c-8a2aa099ba57/3e880bb1-92c4-49eb-8f6c-8dc804a42683/5b27ed1f-6d2e-4127-b03f-4b2d2061fa90"
 storage_version_token = "1797327816993881"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "bdqaugFSqkagdQtMgvkeO"
+uri = "file://generated-artifacts/prism-release-tools.zip"
+type = "unspecified"
+title = "PRISM release packaging tools"
+description = "Windows packaging command and its supporting files; extracts into the existing PRISM source folder."
+logical_id = "9d257e6d-6936-45f3-85f1-6ae3b47f1286"
+content_hash = "sha256:8972308689eeb83661894588f7c2377a1183ee29439f8f28a6ec1aaa4696de5f"
+size = 5387
+mtime_ms = 1797331536305
+storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:b752427d-869c-4eb7-926c-8a2aa099ba57/9d257e6d-6936-45f3-85f1-6ae3b47f1286/3857dfa2-c0ab-4da2-a430-12b20bd04fb8"
+storage_version_token = "1797331551171921"
+content_type = "application/octet-stream"

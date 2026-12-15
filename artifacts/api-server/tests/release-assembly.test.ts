@@ -1,0 +1,56 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, existsSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { test } from "node:test";
+
+const assembler = fileURLToPath(new URL("../../../scripts/windows/assemble-release.mjs", import.meta.url));
+const migrationNames = [
+  "001_prb_schema.sql", "002_prb_permissions.sql", "003_prb_web_users.sql",
+  "004_prb_web_clients.sql", "005_prb_permissions_archive.sql", "006_prb_employee.sql",
+  "007_prb_project_employee.sql", "012_prb_company_isolation.sql",
+  "013_prb_employee_company.sql", "014_prb_quote_internal_remarks.sql", "015_prb_preproject_storage.sql",
+  "README.md",
+];
+
+function put(path: string, contents: string) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, contents);
+}
+
+test("release assembly excludes project source, maps and configuration and refuses overwrite", () => {
+  const tmp = mkdtempSync(join(tmpdir(), "prism-release-test-"));
+  try {
+    const repo = join(tmp, "source");
+    const script = join(repo, "scripts/windows/assemble-release.mjs");
+    mkdirSync(dirname(script), { recursive: true });
+    copyFileSync(assembler, script);
+    put(join(repo, "artifacts/api-server/dist/index.mjs"), "console.log('bundled api');");
+    put(join(repo, "artifacts/api-server/dist/index.mjs.map"), "private source map");
+    put(join(repo, "artifacts/prism-pre-booking/dist/public/index.html"), "<html></html>");
+    put(join(repo, "artifacts/prism-pre-booking/dist/public/web.config"), "<configuration/>");
+    for (const name of migrationNames) put(join(repo, "artifacts/api-server/migrations", name), "-- fixture");
+    const deploy = join(tmp, "deployed");
+    put(join(deploy, "node_modules/mssql/package.json"), '{"name":"mssql"}');
+    put(join(deploy, "node_modules/@workspace/db/src/private.ts"), "project source");
+    put(join(deploy, "node_modules/mssql/.env.production"), "SECRET=not-real");
+    put(join(deploy, "node_modules/mssql/file.map"), "source map");
+    const out = join(tmp, "release");
+    const first = spawnSync(process.execPath, [script, deploy, out], { encoding: "utf8" });
+    assert.equal(first.status, 0, first.stderr);
+    assert.ok(existsSync(join(out, "api/dist/index.mjs")));
+    assert.ok(existsSync(join(out, "api/node_modules/mssql/package.json")));
+    assert.ok(existsSync(join(out, "database/pending-review/015_prb_preproject_storage.sql")));
+    assert.ok(!existsSync(join(out, "api/dist/index.mjs.map")));
+    assert.ok(!existsSync(join(out, "api/node_modules/@workspace")));
+    assert.ok(!existsSync(join(out, "api/node_modules/mssql/.env.production")));
+    assert.ok(!existsSync(join(out, "api/node_modules/mssql/file.map")));
+    const second = spawnSync(process.execPath, [script, deploy, out], { encoding: "utf8" });
+    assert.notEqual(second.status, 0);
+    assert.ok(existsSync(join(out, "api/dist/index.mjs")));
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

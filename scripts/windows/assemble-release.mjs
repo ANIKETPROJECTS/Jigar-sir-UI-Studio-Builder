@@ -1,0 +1,100 @@
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// Assembly is separate from the Windows launcher so its safety rules can be
+// exercised on other platforms too. It only accepts a fresh output directory.
+const repository = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const [deployedArg, outputArg] = process.argv.slice(2);
+if (!deployedArg || !outputArg) throw new Error("Usage: node assemble-release.mjs <pnpm-deploy-directory> <new-output-directory>");
+const deployed = resolve(deployedArg);
+const output = resolve(outputArg);
+if (existsSync(output)) throw new Error("The output directory already exists; choose a new name.");
+if (output === repository || output.startsWith(repository + sep)) {
+  throw new Error("Choose an output directory outside the source repository.");
+}
+
+const apiDist = join(repository, "artifacts/api-server/dist");
+const webDist = join(repository, "artifacts/prism-pre-booking/dist/public");
+const modules = join(deployed, "node_modules");
+for (const path of [join(apiDist, "index.mjs"), join(webDist, "index.html"), join(webDist, "web.config"), join(modules, "mssql", "package.json")]) {
+  if (!existsSync(path)) throw new Error(`Required build or runtime file is missing: ${path}`);
+}
+const bundle = readFileSync(join(apiDist, "index.mjs"), "utf8");
+if (bundle.includes("prismrelay@") || bundle.includes("UserKnownHostsFile") || bundle.includes("SSH local forward")) {
+  throw new Error("The API build contains development SSH relay code; build with NODE_ENV=production first.");
+}
+if (/from\s+["']@workspace\/|require\s*\(\s*["']@workspace\//.test(bundle)) {
+  throw new Error("The API bundle still imports workspace source packages; refusing to package it.");
+}
+
+const excluded = new Set([".bin", ".pnpm", "@workspace", ".git"]);
+function copyTree(source, destination, root) {
+  const info = lstatSync(source);
+  if (info.isSymbolicLink()) throw new Error(`Runtime package contains a symbolic link: ${relative(root, source)}`);
+  if (info.isDirectory()) {
+    mkdirSync(destination, { recursive: true });
+    for (const entry of readdirSync(source)) {
+      if (excluded.has(entry)) continue;
+      copyTree(join(source, entry), join(destination, entry), root);
+    }
+    return;
+  }
+  const name = basename(source).toLowerCase();
+  if (name.endsWith(".map") || name === ".env" || name.startsWith(".env.") || name === "database.env" || name === "application.env") return;
+  cpSync(source, destination);
+}
+
+try {
+  mkdirSync(output, { recursive: true });
+  copyTree(apiDist, join(output, "api", "dist"), apiDist);
+  copyTree(modules, join(output, "api", "node_modules"), modules);
+  copyTree(webDist, join(output, "website"), webDist);
+  mkdirSync(join(output, "database"), { recursive: true });
+  const migrationNames = [
+    "001_prb_schema.sql", "002_prb_permissions.sql", "003_prb_web_users.sql",
+    "004_prb_web_clients.sql", "005_prb_permissions_archive.sql",
+    "006_prb_employee.sql", "007_prb_project_employee.sql",
+    "012_prb_company_isolation.sql", "013_prb_employee_company.sql",
+    "014_prb_quote_internal_remarks.sql", "README.md",
+  ];
+  const migrationRoot = join(repository, "artifacts/api-server/migrations");
+  for (const name of migrationNames) cpSync(join(migrationRoot, name), join(output, "database", name));
+  mkdirSync(join(output, "database", "pending-review"));
+  const shippedReference = join(repository, "scripts/windows/packaging-resources/015_prb_preproject_storage.sql");
+  const preProjectReference = existsSync(shippedReference)
+    ? shippedReference
+    : join(migrationRoot, "015_prb_preproject_storage.sql");
+  cpSync(preProjectReference, join(output, "database", "pending-review", "015_prb_preproject_storage.sql"));
+  writeFileSync(join(output, "Start-PRISM.cmd"), [
+    "@echo off",
+    'set "PRISM_CONFIG_DIR=D:\\PRISM\\ServerConfig"',
+    'set "NODE_ENV=production"',
+    'set "PRISM_API_HOST=127.0.0.1"',
+    'set "PORT=8080"',
+    'cd /d "%~dp0api" || exit /b 1',
+    'node "dist\\index.mjs"',
+    "",
+  ].join("\r\n"));
+  writeFileSync(join(output, "README.txt"), [
+    "PRISM customer release",
+    "",
+    "The application is built JavaScript, not an opaque binary; it can be inspected.",
+    "Requires Node.js 24 x64, IIS with URL Rewrite and ARR, and SQL Server access.",
+    "Keep customer settings, database files, uploads and logs outside this release.",
+    "Configure D:\\PRISM\\ServerConfig\\database.env and application.env privately.",
+    "Point IIS to the website folder, not to the release root or configuration.",
+    "Start-PRISM.cmd is an example; use a dedicated account for automatic startup.",
+    "A DBA must review the scripts in database before applying any migration.",
+    "Scripts with USE [Prism] must be reviewed and changed for a different target.",
+    "database\\pending-review\\015 is NOT an approved standard migration.",
+    "It has not been integration-tested against a representative SQL Server.",
+    "Do not run database scripts automatically or include customer credentials.",
+    "Inspect built website assets before release for customer-specific content.",
+    "This package has not yet been qualified on a clean Windows Server.",
+    "",
+  ].join("\r\n"));
+} catch (error) {
+  rmSync(output, { recursive: true, force: true });
+  throw error;
+}

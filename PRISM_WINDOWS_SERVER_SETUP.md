@@ -14,6 +14,34 @@ The `do-not-run` subfolder contains two drafts and a customer-specific script th
 
 The Windows build script builds and tests application files only. It does not install Windows software, configure SQL Server, create the service or IIS site, run migrations, or schedule backups.
 
+### Package a built release for transfer
+
+On the build server, after the build above has succeeded, open a normal
+PowerShell window in the repository and run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File ".\scripts\windows\package-prism.ps1" `
+  -RepositoryRoot (Get-Location).Path `
+  -OutputDirectory "D:\PRISM\Packages\PRISM-1.0"
+```
+
+Choose a new output name each time. The script creates that folder and a
+same-named ZIP; it refuses to overwrite either. The output must be outside the
+source repository. It uses pnpm to stage production dependencies, then copies
+the API and website builds without PRISM workspace source or source maps. The
+package still contains readable JavaScript and third-party code; it is not a
+protection against copying or reverse engineering. Customer configuration
+and database files are not intentionally included; inspect built assets for
+customer-specific content before sharing.
+
+Do not run this command while the build output is being changed. It does not
+rebuild the application; use an approved production build first. The package
+contains the standard SQL scripts only for DBA review and places the unqualified
+pre-project migration in `database\pending-review`, not the install order.
+The bundle and packaging command have not been qualified end-to-end on a clean
+Windows Server. Verify the extracted ZIP, actual SQL connection, IIS routing,
+permissions, and automatic startup there before delivering it to a customer.
+
 ## 1. Software and information you need
 
 Ask your PRISM administrator or IT team for:
