@@ -1,22 +1,24 @@
-# PRISM Windows Server Setup
+# PRISM Windows Server Setup — technical deployment reference
 
-This is the operator guide for the current PRISM source. It keeps the database, settings, uploaded files and backups outside the Git release folder so code updates do not replace customer data.
+This is the detailed technical guide for developers, IT administrators, and SQL Server DBAs. The simplified customer-facing guide is [PRISM_CUSTOMER_INSTALLATION_GUIDE.md](PRISM_CUSTOMER_INSTALLATION_GUIDE.md). Keep the database, settings, uploaded files, logs, and backups outside each Git release folder.
 
 ## Read this before installing
 
-The source now supports direct SQL Server connections in production, reads external configuration files, includes an IIS configuration file and has a Windows build script. The development environment can still use its SSH relay; the Windows production build removes that relay implementation from the API bundle.
+The source implements direct SQL Server connections in production, external configuration files, a Windows build script, a WinSW service template, and an IIS configuration file. The Windows build script also checks that the production API bundle excludes the development SSH relay. The development environment can still use that relay.
 
-**A real Windows Server installation has not yet been run from this workspace.** A Windows CI build has been added, but its first run must pass before treating this release as Windows-qualified. The direct SQL code has configuration tests; it has not been tested against a customer's SQL Server from Windows.
+**This source has not been qualified for customer production.** No real Windows Server installation, Windows service, IIS deployment, or direct connection from Windows to a customer's SQL Server was verified while reviewing this guide. A CI workflow exists at `.github/workflows/windows-prism-build.yml`; confirm its result for the exact release before using it. The configuration tests do not prove connectivity to the customer's SQL Server.
 
-**There is not yet a confirmed, safe migration sequence for every customer database.** The existing PRISM desktop database is required. A DBA must approve the exact database version and web-module migrations before staff use the system. This guide does not create the desktop database, run migrations or change customer records.
+**A DBA must approve migrations for the exact customer database.** The repository documents the web-module migration dependencies below, but those scripts have not been applied or tested against a representative customer database. The existing PRISM desktop database is required. This guide does not create it, run migrations, or change customer records.
 
-The migration files `008_prb_preproject_schema.sql` and `008b_prb_move_discussion_projects_DRAFT.sql` are drafts. `008_admin_prism_project18.sql` is a customer-specific script that deletes a legacy project row. **Never run those three files as a normal installation or update.** There is no automatic migration command.
+The files `008_prb_preproject_schema.sql` and `008b_prb_move_discussion_projects_DRAFT.sql` are drafts. `008_admin_prism_project18.sql` is a customer-specific script that can delete a legacy project row. **Never run these files as a normal installation or update.** There is no automatic migration command.
+
+The Windows build script builds and tests application files only. It does not install Windows software, configure SQL Server, create the service or IIS site, run migrations, or schedule backups.
 
 ## 1. Software and information you need
 
 Ask your PRISM administrator or IT team for:
 
-- A supported Windows Server x64 machine. Windows Server 2022 or 2025 is the target for initial qualification; this work has not been tested on either Server release.
+- A Windows Server x64 machine. Windows Server 2022 or 2025 is a target for qualification, not a tested support claim.
 - Node.js 24 x64 and pnpm 10.26.1.
 - Git for Windows and read access to the approved PRISM GitHub repository.
 - The customer's existing PRISM SQL Server database, named `Prism`, plus a DBA who can configure its private TCP listener, certificate and application login.
@@ -27,13 +29,13 @@ Ask your PRISM administrator or IT team for:
 
 Do not expose SQL Server or the API port to the public Internet. Users should reach PRISM through IIS over HTTPS; the API and SQL Server ports stay private.
 
-Open PowerShell and verify Node:
+In PowerShell on the application server, verify Node:
 
 ```powershell
 node --version
 ```
 
-Expected: `v24.x.x`. Install pnpm using your organization's approved package source. If Corepack is available:
+Expected: `v24.x.x`. Install pnpm 10.26.1 using your organization's approved package source. If Corepack is installed and approved:
 
 ```powershell
 corepack enable
@@ -45,7 +47,7 @@ Expected pnpm version: `10.26.1`. If Corepack is not installed, ask IT to instal
 
 ## 2. Create folders and install a release
 
-Choose one data volume. This example uses `D:\PRISM`; change it consistently if your server uses a different drive. Run PowerShell as an administrator:
+Choose one data volume. This example uses `D:\PRISM`; change it consistently if your server uses a different drive. Run the folder-creation commands in Administrator PowerShell. Use a normal, non-elevated PowerShell window for Git and the build:
 
 ```powershell
 $Root = 'D:\PRISM'
@@ -63,18 +65,19 @@ foreach ($Folder in $Folders) {
 Get-ChildItem $Root
 ```
 
-Get the exact repository URL and release tag from the PRISM software owner. Use a new folder for every release:
+Close Administrator PowerShell. Open a normal, non-elevated PowerShell window and get the exact repository URL and release tag from the PRISM software owner. Use a new folder for every release:
 
 ```powershell
+$Root = 'D:\PRISM'
 $RepositoryUrl = '<APPROVED-PRISM-GITHUB-URL>'
 $Version = '<APPROVED-RELEASE-TAG>'
-$Release = Join-Path 'D:\PRISM\Application\releases' $Version
+$Release = Join-Path $Root "Application\releases\$Version"
 git clone --branch $Version --single-branch $RepositoryUrl $Release
 git -C $Release rev-parse HEAD
 git -C $Release status --short
 ```
 
-The release owner must confirm the displayed commit matches the approved release. Do not put a GitHub password or access token in the repository URL.
+The release owner must confirm the displayed commit matches the approved release. For a private repository, use your organization's approved Git sign-in method. Do not put a GitHub password or access token in the repository URL.
 
 Build the application and run its checks:
 
@@ -112,11 +115,30 @@ The application connects directly to the configured host and port. Production de
 
 ### Database migrations: DBA approval required
 
-The application does not create tables when it starts. Migration scripts are in `artifacts\api-server\migrations`, and most target `USE [Prism]`. Before any customer installation or update, have the PRISM database owner provide the supported migration order for the customer's exact desktop and `mkt.PRB_*` schema versions.
+The application does not create or migrate tables when it starts. Migration scripts are in `artifacts\api-server\migrations`; they target `USE [Prism]`. The following dependencies are in the source, but they do not prove that a particular customer database is compatible. The DBA must inspect `mkt.PRB_SchemaVersion`, confirm the desktop schema and data, take a restorable backup, and decide which scripts are missing before running anything.
 
-`002_prb_permissions.sql` now has a SQLCMD variable named `PrismSqlUser`, initially set to `prism_app`. If the DBA chooses another application database user, edit a **reviewed copy** of that value to match. In SSMS, enable **Query > SQLCMD Mode** before running that script. Do not run every `.sql` file in a folder. Do not run draft `008`/`008b` or the customer-specific `008_admin_prism_project18.sql`.
+For a new web-module schema on a supported existing desktop database, the documented dependency order is:
 
-This release still needs an owner-approved, end-to-end migration matrix and a clean-install test using a representative restored database. Stop here if that has not been supplied. No database migrations were run to prepare this guide.
+1. `001_prb_schema.sql`
+2. `002_prb_permissions.sql`
+3. `003_prb_web_users.sql`
+4. `004_prb_web_clients.sql`
+5. `005_prb_permissions_archive.sql`
+6. `006_prb_employee.sql`
+7. `007_prb_project_employee.sql`
+8. `012_prb_company_isolation.sql` — only when `dbo.mCompany` contains exactly one company, and only after its prerequisites are present.
+9. `013_prb_employee_company.sql` — after `012` and `006`.
+10. `014_prb_quote_internal_remarks.sql` — after `013`.
+
+Migrations `009_prb_quote_line_discounts.sql`, `010_prb_quote_carryforward_credit.sql`, and `011_prb_quote_gst_snapshot.sql` add fields already present in `001` for new schemas. On an older installation, the DBA must inspect the current columns and apply only the required scripts. Migration `010` also updates eligible draft quotes; the DBA must review that data effect.
+
+`002_prb_permissions.sql` has a SQLCMD variable named `PrismSqlUser`, initially set to `prism_app`. The DBA must make a reviewed copy with the database user principal name, ensure the SQL login named in `PRISM_SQL_USER` maps to that database user, and run the script with **Query > SQLCMD Mode** enabled in SSMS (or with `sqlcmd`). The login and database-user names are usually the same, but the DBA must confirm the mapping.
+
+Migration `012` updates web-owned `mkt` company assignments and refuses to continue unless the legacy `dbo.mCompany` table has exactly one company. If the customer database has zero or multiple companies, stop and get an approved migration plan; do not change records to make the script pass.
+
+`008_prb_preproject_schema.sql` and `008b_prb_move_discussion_projects_DRAFT.sql` are drafts and must not be run. `008_admin_prism_project18.sql` is a customer-specific script that can delete a legacy `dbo.mProject` row; never use it as a general migration.
+
+The DBA must still test the applicable sequence against a representative restored database and obtain business approval. Stop if the customer schema, company count, migration result, or restore readiness is uncertain. No database migrations were run to prepare this guide.
 
 ## 4. Create the external configuration files
 
@@ -137,7 +159,7 @@ PRISM_SQL_TRUST_SERVER_CERTIFICATE=false
 
 Replace the host, port, login and password with the DBA-approved values. Use the same database user that the approved migration permissions grant. Do not send the password to the PRISM software owner or put it in Git, a command, a service command line or a screenshot.
 
-If the password contains spaces or `#`, wrap its value in double quotes, for example `PRISM_SQL_PASSWORD="your actual password"`. Use Notepad to edit the file; do not put the real password in a PowerShell command.
+If the password contains spaces or `#`, wrap its value in double quotes, for example `PRISM_SQL_PASSWORD="your actual password"`. Use Notepad to edit the file; do not put the real password in a PowerShell command. In Notepad's **Save as type**, select **All files** so Windows does not silently add `.txt`; verify the final names with `Get-ChildItem D:\PRISM\ServerConfig`.
 
 Create `D:\PRISM\ServerConfig\application.env`:
 
@@ -161,38 +183,43 @@ Run it twice: once for `SESSION_SECRET` and once for `PRISM_WEB_BOOTSTRAP_TOKEN`
 
 The loader requires **both** files when `PRISM_CONFIG_DIR` is set. It loads `database.env` first, then `application.env`. Variables already set in the Windows service environment take precedence over values in the files. Store real credentials only in the external files or another approved secret store; never in the release folder.
 
+The service template sets `NODE_ENV`, `PRISM_SQL_TRANSPORT`, `PRISM_API_HOST`, and `PORT` in the service process. Those values override the same keys in `application.env`. Keep `PORT=8080` unless the service XML, IIS rewrite target, local tests, and firewall rules are all deliberately updated together.
+
 Grant the service account read access to the configuration folder and administrators full access. Keep the folder outside the IIS website. In File Explorer, right-click `D:\PRISM\ServerConfig`, select **Properties > Security > Edit**, remove access for general users, retain Administrators and SYSTEM, and add the dedicated PRISM service account with **Read** only.
 
-Only server-side communication attachments currently use disk storage. `PRISM_DOCUMENT_ROOT` is their configurable root. Quote PDFs are downloaded by the user's browser; they are not saved by the server. There are no server-side Reports or Exports folders in the current application.
+Only server-side communication attachments currently use disk storage. `PRISM_DOCUMENT_ROOT` is their configurable root. The application creates customer/project subfolders during upload; the service account still needs Modify permission on the root. Limits are 10 files, 8 MiB per file, and 20 MiB of file data per upload request, with an additional 28 MB JSON request-body limit and 35 MiB IIS request-body limit. Base64 encoding adds overhead, so a maximum-sized file set may hit the API body limit first. Quote PDFs are downloaded by the user's browser; they are not saved by the server. There are no server-side Reports or Exports folders in the current application.
 
 ## 5. Install and start the Windows service
 
 1. Obtain the approved WinSW v3 executable from its official release. Verify its publisher/checksum using your organization's process.
 2. Place it in `D:\PRISM\Service` and rename it `PRISM-API.exe`.
-3. Copy the PRISM service template into the same folder:
+3. Open Administrator PowerShell, set the release variables again, and copy the PRISM service template into the service folder:
 
    ```powershell
+   $Root = 'D:\PRISM'
+   $Version = '<same approved release tag>'
+   $Release = Join-Path $Root "Application\releases\$Version"
    Copy-Item "$Release\deployment\windows\PRISM-API.xml.example" 'D:\PRISM\Service\PRISM-API.xml'
    notepad 'D:\PRISM\Service\PRISM-API.xml'
    ```
 
-4. Replace `__NODE_EXE_PATH__`, `__PRISM_RELEASE_PATH__`, `__PRISM_CONFIG_PATH__` and `__PRISM_LOG_PATH__` in the XML with full paths. For this example, the release path is the `$Release` value, the config path is `D:\PRISM\ServerConfig`, and the log path is `D:\PRISM\Logs`. Use the full path to `node.exe`, commonly `C:\Program Files\nodejs\node.exe`. Do not add passwords or other secrets to this XML.
-5. In **Computer Management > Local Users and Groups**, choose or create a dedicated service account. Give it **Read & execute** on the release, **Read** on ServerConfig, and **Modify** only on `Storage\CommunicationFiles` and `Logs`. Grant access through the folder's **Properties > Security** page. Do not grant access to other customers' files. In **Services**, set PRISM API's **Log On** account to this dedicated account before starting the service.
-6. Open an elevated PowerShell window in `D:\PRISM\Service` and install/start:
+4. Replace all **four** placeholders: `__NODE_EXE_PATH__`, `__PRISM_RELEASE_PATH__`, `__PRISM_CONFIG_PATH__`, and `__PRISM_LOG_PATH__`. Use full paths. The release path is the `$Release` value, the config path is `D:\PRISM\ServerConfig`, and the log path is `D:\PRISM\Logs`. Use the full path to `node.exe`, commonly `C:\Program Files\nodejs\node.exe`. Do not add passwords or other secrets to this XML.
+5. In **Computer Management > Local Users and Groups**, choose or create a dedicated service account. Give it **Read & execute** on the release, **Read** on ServerConfig, and **Modify** only on `Storage\CommunicationFiles` and `Logs`. Grant access through the folder's **Properties > Security** page. Do not grant access to other customers' files.
+6. Open an elevated PowerShell window in `D:\PRISM\Service` and install the service:
 
    ```powershell
    Set-Location 'D:\PRISM\Service'
    .\PRISM-API.exe install
    ```
 
-   Set the service account in Services, then start:
+   In **Services**, set the PRISM API **Log On** account to the dedicated service account before starting. Then run:
 
    ```powershell
    .\PRISM-API.exe start
    Get-Service -Name 'PRISM-API'
    ```
 
-   Expected: service status is `Running`. The service template sets the API to listen only on `127.0.0.1:8080`. WinSW captures and rotates process logs in the configured log folder.
+   Expected: service status is `Running`. The service template sets the API to listen only on `127.0.0.1:8080`. WinSW captures process output in the configured log folder with `log mode="roll"`; define log retention and disk monitoring separately.
 
 7. Check direct SQL readiness locally:
 
@@ -223,11 +250,14 @@ Run once as an administrator to add IIS static web features:
 Install-WindowsFeature Web-Server, Web-Static-Content, Web-Default-Doc, Web-Http-Errors -IncludeManagementTools
 ```
 
-Install **IIS URL Rewrite 2.0** and **Application Request Routing (ARR)** from their official IIS downloads. In IIS Manager, select the server, open **Application Request Routing Cache > Server Proxy Settings**, enable **Proxy**, and apply. The supplied `web.config` contains the API proxy, HTTPS redirect and frontend route fallback. The API proxy expects port 8080; if you change `PORT`, also update the API target in `web.config`.
+Install **IIS URL Rewrite 2.0** and **Application Request Routing (ARR)** from their official IIS downloads. In IIS Manager, select the server, open **Application Request Routing Cache > Server Proxy Settings**, enable **Proxy**, and apply. The supplied `web.config` contains the API proxy, HTTPS redirect and frontend route fallback. The WinSW template sets `PORT=8080` and takes precedence over `application.env`; the proxy also targets port 8080. Keep this port unchanged unless you update the service XML and `web.config` together and retest the deployment.
 
-Create an IIS site pointing only to the static build output:
+In Administrator PowerShell, set the release path again if this is a new session, then create an IIS site pointing only to the static build output:
 
 ```powershell
+$Root = 'D:\PRISM'
+$Version = '<same approved release tag>'
+$Release = Join-Path $Root "Application\releases\$Version"
 Import-Module WebAdministration
 $HostName = 'prism.customer.example'
 $WebRoot = Join-Path $Release 'artifacts\prism-pre-booking\dist\public'
@@ -236,7 +266,7 @@ New-Website -Name 'PRISM' -PhysicalPath $WebRoot -Port 80 -HostHeader $HostName
 
 Replace the example host name. Have IT create DNS for that name and install a trusted matching certificate in **Local Computer > Personal**. In IIS Manager, select the PRISM site, choose **Bindings > Add**, choose **https**, port `443`, the exact host name, enable **SNI** if this server hosts multiple HTTPS sites, and select the matching certificate.
 
-The copied `web.config` redirects HTTP to HTTPS, sends `/api` requests to the loopback API and sends frontend routes to `index.html`. It allows request bodies up to 35 MiB; Express limits JSON bodies to 28 MB. Do not make `ServerConfig`, `Storage`, `Backups` or `Logs` part of the IIS website.
+The copied `web.config` redirects HTTP to HTTPS, sends `/api` requests to the loopback API and sends frontend routes to `index.html`. IIS allows request bodies up to 35 MiB; Express limits JSON bodies to 28 MB. Do not make `ServerConfig`, `Storage`, `Backups` or `Logs` part of the IIS website.
 
 From an authorized client, open `https://prism.customer.example`. Confirm the browser reports a valid certificate. Verify API access:
 
@@ -248,7 +278,7 @@ Expected: `{"status":"ok"}`. Do not expose port 8080 or the SQL port to client n
 
 ## 7. First sign-in
 
-Only continue after the DBA confirms the required web-module schema and permissions are installed and `/api/readyz` returns `ok`. Open the HTTPS site and follow PRISM's first-administrator setup using the bootstrap token from `application.env`. Create the initial administrator login, then remove or rotate the bootstrap token using the approved account procedure. Never put the token in a support request.
+Only continue after the DBA confirms the required web-module schema and permissions are installed and `/api/readyz` returns `ok`. Open the HTTPS site and complete setup using the bootstrap token from `application.env`. Setup requires an existing **active Management (Admin) login** from the customer's `dbo.mUser` table and a company selection; it creates a separate PRISM web password and does not create a desktop user or change the legacy password. After setup, remove the `PRISM_WEB_BOOTSTRAP_TOKEN` line from `application.env` and restart the API service to disable the bootstrap endpoint. Keep `SESSION_SECRET`; changing it invalidates sessions. Never put the token in a support request.
 
 ## 8. Update from GitHub without overwriting customer data
 
@@ -289,7 +319,7 @@ Config files, SQL data, attachment files and backups stay outside both release f
 
 ## 9. Back up and restore database and files
 
-Schedule regular backups with the DBA. Back up SQL and attachments together so attachment metadata and uploaded files represent the same time. Keep encrypted, access-restricted copies off the PRISM server. A backup is not proven until it has been restored and checked in an isolated test environment.
+Schedule regular backups with the DBA. Back up SQL and attachments together so attachment metadata and uploaded files represent the same time. Also protect the external `ServerConfig` files and the WinSW/IIS configuration with the organization's secure configuration-backup process. Keep encrypted, access-restricted copies off the PRISM server. A backup is not proven until it has been restored and checked in an isolated test environment.
 
 In SSMS, connected to the correct SQL Server, run the following after changing the date in the filename. Make sure the SQL Server **service account** can write to this directory:
 
@@ -323,25 +353,28 @@ For recovery, stop PRISM, have the DBA restore SQL to the intended database, res
 
 | Problem | What to check |
 |---|---|
-| `PRISM_CONFIG_DIR` error | The service XML must point to an absolute folder outside the release. Both `database.env` and `application.env` must exist and be readable by the service account. |
+| `PRISM_CONFIG_DIR` error | The service XML must point to an absolute folder outside the API working directory and, operationally, outside all release folders. Both exact filenames `database.env` and `application.env` must exist and be readable by the service account. In Notepad, use **Save as type: All files** to avoid a hidden `.txt` suffix. |
 | API service exits on startup | Check WinSW logs in `D:\PRISM\Logs`, verify `SESSION_SECRET` is at least 32 bytes, and check SQL host/port/login/TLS. The API now stops startup if it cannot verify the database. |
-| `/api/readyz` returns 503 | Check SQL Server's TCP/IP listener, private firewall, SQL login mapping, database name, trusted certificate and database schema. A network probe alone does not test credentials. |
+| `/api/readyz` returns 503 | Check SQL Server's TCP/IP listener, private firewall, SQL login mapping, database name and trusted certificate. The endpoint checks `SELECT 1` only; it does not verify migrations or required tables. A network probe alone does not test credentials. |
 | SQL certificate error | Install a trusted SQL Server certificate whose name matches `PRISM_SQL_HOST`. Do not change `PRISM_SQL_TRUST_SERVER_CERTIFICATE` to `true` as a shortcut. |
 | `pnpm install` fails | Check Node is v24, pnpm is exactly 10.26.1, GitHub/npm access is permitted and `pnpm-lock.yaml` was not changed. Read the first error; do not bypass lockfile or security checks. |
-| Windows build fails | Open the GitHub Actions **Windows PRISM build** result and the PowerShell error. The build script checks dependencies, API/frontend type checks, API tests and both production builds. |
+| Windows build fails | Check the PowerShell error and, when available, the GitHub Actions **Windows PRISM build** result for the same commit. The build script checks dependencies, library/API/frontend type checks, API tests and both production builds. |
 | IIS shows 404 for a frontend route | Confirm IIS physical path ends in `artifacts\prism-pre-booking\dist\public`, the build contains `web.config`, and URL Rewrite is installed. |
 | `/api` gives 502 or 500 | Confirm the PRISM-API service is running on `127.0.0.1:8080`, ARR proxy is enabled, and both API rewrite rules exist in `web.config`. |
 | Browser reports certificate warning | Check the host name, certificate chain, expiration date, IIS HTTPS binding and SNI setting with IT. |
 | Attachment upload/read fails | Confirm `PRISM_DOCUMENT_ROOT` exists and the service account can modify it. It must not be an IIS public folder. |
-| Existing app data is missing | Confirm the service connects to the correct `Prism` database and the DBA approved its web migrations. Do not run SQL scripts repeatedly to troubleshoot. |
+| Existing app data is missing | Confirm the service connects to the correct `Prism` database and ask the DBA to inspect migration versions, company assignments, and permissions. Do not run SQL scripts repeatedly to troubleshoot. |
 | Service cannot read config or write files | In folder Properties > Security, check the service account has Read on ServerConfig and Modify on communication storage and Logs. |
 
 ## What this release still needs
 
 - A successful run of the Windows CI job and a real Windows Server installation test.
 - Direct connection testing against the customer's SQL Server and certificate.
-- A DBA-approved, versioned migration path and a clean-install test using a representative restored PRISM database. No complete fresh `dbo` database is supplied here.
+- A DBA-approved migration selection for the customer's existing schema and a test against a representative restored database. The full legacy `dbo` desktop schema is not included here.
 - A tested Windows service start/stop/recovery procedure and IIS/HTTPS validation before customer production use.
+- First administrator setup against a customer's active Management account and company.
+- Communication attachment access under the Windows service identity and a coordinated SQL/file/configuration restore test.
+- Independent security and load testing, including the actual customer network, TLS, authentication, and access controls.
 - Server-side document/report/export persistence if the business later requires more than communication attachments. Quote PDFs currently download to the user's browser.
 
 No database migrations or customer-data writes were performed while preparing this implementation or guide.

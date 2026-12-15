@@ -4,7 +4,7 @@
   <description>PRISM web API service</description>
 
   <!-- Copy this file beside a trusted WinSW executable named PRISM-API.exe.
-       Replace the three placeholder paths before installing the service. -->
+       Replace all four placeholder paths before installing the service. -->
   <executable>__NODE_EXE_PATH__</executable>
   <arguments>--enable-source-maps "__PRISM_RELEASE_PATH__\artifacts\api-server\dist\index.mjs"</arguments>
   <workingdirectory>__PRISM_RELEASE_PATH__\artifacts\api-server</workingdirectory>
