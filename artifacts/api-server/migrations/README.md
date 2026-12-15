@@ -4,7 +4,7 @@
 
 This is the clean-install sequence for the current web module. It assumes the customer already has the correct desktop database named `Prism`, with its existing `dbo` tables and exactly one company in `dbo.mCompany`. These scripts do not create a replacement desktop database.
 
-Before running anything, the DBA must take and test a restorable backup, verify the database version, confirm there is no existing `mkt.PRB_*` schema to preserve, and review the scripts against a restored copy. Stop if the target differs from these assumptions. The application never runs migrations automatically.
+Before running anything, the DBA must take and test a restorable backup, verify the database version, confirm there is no existing `mkt.PRB_*` schema to preserve, and review the scripts against a restored copy. Stop if the target differs from these assumptions. For first installation, run the sequence after the application release is built and checked, while the API service is stopped, and before its first start or user sign-in. For an update, stop the existing API service first and apply only the DBA-approved migrations for that release. The application never runs migrations automatically.
 
 Run these files **one at a time, in this order**, from this folder:
 

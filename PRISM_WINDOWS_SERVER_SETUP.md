@@ -115,6 +115,10 @@ The application connects directly to the configured host and port. Production de
 
 ### Database migrations: DBA approval required
 
+**When to run them:** For a first installation, build and verify the approved application release first. Then, after the DBA has tested a restore and approved the target database, the DBA runs the required scripts while the PRISM API service is stopped and **before its first start or any user sign-in**. Do not run migrations during the application build or after users begin using that release.
+
+For an update, stop the running API service before the DBA applies any approved database migration. Apply only the migrations required for that release; do not repeat the clean-install sequence. Start or switch to the new release only after the DBA confirms the migration succeeded.
+
 The application does not create or migrate tables when it starts. The ordered legacy-database install list is in [the migration README](artifacts/api-server/migrations/README.md); scripts target `USE [Prism]`. The dependencies are in the source, but they do not prove that a particular customer database is compatible. The DBA must inspect `mkt.PRB_SchemaVersion`, confirm the desktop schema and data, take a restorable backup, and decide which scripts are missing before running anything.
 
 For a new web-module schema on a supported existing desktop database, the documented dependency order is:
@@ -295,16 +299,17 @@ Do not run `git pull` inside the active release. Do not store config, database f
    & "$NewRelease\scripts\windows\build-prism.ps1" -RepositoryRoot $NewRelease
    ```
 
-4. Check the Windows CI result for this tag and confirm its database compatibility. Do not apply migration files unless the DBA approved the exact sequence and verified a restorable backup.
-5. Stop the service:
+4. Check the Windows CI result for this tag and confirm its database compatibility.
+5. Stop the service before any approved database migration:
 
    ```powershell
    Set-Location 'D:\PRISM\Service'
    .\PRISM-API.exe stop
    ```
 
-6. Edit `PRISM-API.xml` so its release path points to `$NewRelease`. In IIS Manager, update the PRISM site's physical path to `$NewRelease\artifacts\prism-pre-booking\dist\public`. Keep `PRISM_CONFIG_DIR` pointing at `D:\PRISM\ServerConfig`.
-7. Refresh and restart the Windows service:
+6. Have the DBA apply only the approved migrations for this release, after confirming a restorable backup. Do not repeat the clean-install sequence. Keep the service stopped until the DBA confirms success.
+7. Edit `PRISM-API.xml` so its release path points to `$NewRelease`. In IIS Manager, update the PRISM site's physical path to `$NewRelease\artifacts\prism-pre-booking\dist\public`. Keep `PRISM_CONFIG_DIR` pointing at `D:\PRISM\ServerConfig`.
+8. Refresh and restart the Windows service:
 
    ```powershell
    .\PRISM-API.exe refresh
@@ -313,7 +318,7 @@ Do not run `git pull` inside the active release. Do not store config, database f
    ```
 
    Confirm the site, sign-in and a permitted read operation. Keep the previous release until the new one is accepted.
-8. If the new code fails, stop it and point the service XML and IIS site back to the previous release. Do not restore a database unless the DBA approves it: code rollback does not undo schema changes, and restoring a backup can discard work created after that backup.
+9. If the new code fails, stop it and point the service XML and IIS site back to the previous release. Do not restore a database unless the DBA approves it: code rollback does not undo schema changes, and restoring a backup can discard work created after that backup.
 
 Config files, SQL data, attachment files and backups stay outside both release folders. The build script does not copy, replace or delete them.
 

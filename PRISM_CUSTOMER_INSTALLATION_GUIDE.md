@@ -107,13 +107,15 @@ $Release = Join-Path $Root "Application\releases\$Version"
 
 **Do not run SQL scripts yourself unless you are the authorized PRISM SQL Server DBA.** Give the DBA the approved release tag and [technical deployment guide](PRISM_WINDOWS_SERVER_SETUP.md).
 
+**Timing:** This step happens after the application release has been built and checked, and after the DBA has tested a database restore. The DBA applies the approved scripts to the customer database while the PRISM API service is stopped, before its first start and before anyone signs in. The scripts are not part of the build and are not run automatically.
+
 The application uses an existing SQL Server database named `Prism` with the desktop PRISM tables. This project does not create a blank replacement desktop database. Before web access is enabled, the DBA must:
 
 1. Confirm the correct database and take a restorable backup.
 2. Confirm the database schema and company records are compatible with this release.
 3. Configure a private TCP port and a trusted SQL Server certificate.
 4. Create a dedicated SQL login and database user. Do not use `sysadmin`, `db_owner`, or a personal account.
-5. Review and apply only the migrations required for this database version, in the approved order.
+5. Review and apply only the migrations required for this database version, in the approved order, while the PRISM API service is stopped.
 6. Confirm the `PRISM_SQL_USER` login maps to the database user granted by migration `002`. The two names are usually the same; the DBA must verify them.
 
 The clean-install scripts are in `artifacts\api-server\migrations`. Follow the order in the [migration run list](artifacts/api-server/migrations/README.md); the application does not run them automatically. Existing-schema upgrades and do-not-run scripts are kept in separate subfolders. Do not use those extra files as part of this clean install.
@@ -122,7 +124,7 @@ Migration `012_prb_company_isolation.sql` requires exactly one row in the existi
 
 `001_prb_schema.sql` includes quote fields that the older-schema upgrade scripts `existing-schema-upgrades\009`–`011` add to older installations. The DBA decides whether those scripts are needed. Migration `014_prb_quote_internal_remarks.sql` depends on migration `013`. The complete sequence and prerequisites are in the migration `README.md`; there is no safe “run every SQL file” command.
 
-**Do not continue until the DBA confirms in writing that the database is backed up, the required migrations are applied, and the application login is ready.** The API readiness check only runs `SELECT 1`; it does not check the migration versions or all application tables.
+**Do not install or start the API service, or allow user sign-in, until the DBA confirms in writing that the database is backed up, the required migrations are applied successfully, and the application login is ready.** The API readiness check only runs `SELECT 1`; it does not check the migration versions or all application tables.
 
 ## 4. Create the two configuration files
 
@@ -184,6 +186,8 @@ Save it as **`application.env`**, not `application.env.txt`. The session secret 
 The service template sets `NODE_ENV=production`, `PRISM_SQL_TRANSPORT=direct`, `PRISM_API_HOST=127.0.0.1`, and `PORT=8080`. Those service values take precedence over values in the files. Keep the API port at `8080` unless IT also changes the service configuration, IIS proxy target, and any local firewall or monitoring checks.
 
 ## 5. Install the API Windows service
+
+Do this only after the DBA has confirmed the required migrations and permissions succeeded. Install and start the API service after the database is ready.
 
 IT must obtain a trusted WinSW v3 executable through the organization's approved process. The service account must have:
 
