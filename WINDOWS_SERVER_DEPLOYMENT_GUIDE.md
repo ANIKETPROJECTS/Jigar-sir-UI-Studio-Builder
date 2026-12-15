@@ -1,4 +1,6 @@
-# PRISM Windows Server deployment and operations guide
+# PRISM Windows Server deployment and operations guide — initial audit
+
+> **Status update:** This file records the initial code review before implementation. It is retained as background and is not the current operator runbook. The implementation and step-by-step instructions are in [`PRISM_WINDOWS_SERVER_SETUP.md`](PRISM_WINDOWS_SERVER_SETUP.md). Where this audit says direct SQL, external configuration or Windows build support is missing, those statements describe the earlier reviewed snapshot and are now superseded. Windows Server execution and customer-database migrations remain unverified.
 
 **Status: deployment design and readiness assessment — not a customer-ready installer.**  
 **Source reviewed:** repository snapshot, 15 December 2026. No production system, Windows Server, SQL Server, installer, or migration was changed or tested to prepare this guide.

@@ -9,6 +9,12 @@ PRISM Pre-Booking is the marketing CRM that runs before the existing P.R.I.S.M. 
 
 **How to apply:** Use versioned additive scripts for `mkt`; never alter, drop, rename, or add columns/indexes/constraints/triggers to existing tables or views. The application may support user-initiated CRUD as approved, but the agent must not independently execute legacy-database DDL or DML; ask before any database mutation or write test. Route authorized app writes through one reviewed data-access layer and preserve desktop ID/audit conventions. Preserve exact existing column names and Y/N flags. Keep interaction history append-only; corrections are new linked entries, never deletion.
 
+Each customer must be able to operate an independent PRISM installation on Windows Server using direct SQL Server connectivity. Production must not depend on Replit, an SSH tunnel, or a VPS relay; configuration, files and backups remain customer-owned and outside versioned application releases.
+
+**Why:** The user explicitly set independent customer Windows hosting, direct SQL, and no Replit/SSH/VPS production dependency as the target deployment.
+
+**How to apply:** Keep relay compatibility development-only. Load customer-specific settings from external protected files, build Windows releases from a pinned lockfile, and keep customer database/files/configuration separate from each Git release. Do not claim Windows Server compatibility before the Windows build and server workflow pass.
+
 The Prism database uses compatibility level 100 and a case-insensitive collation.
 
 **Why:** The user confirmed these existing database settings and does not plan to change the compatibility level.

@@ -102,6 +102,15 @@ export const HealthCheckResponse = zod.object({
 
 
 /**
+ * Returns ready only when the SQL Server pool can answer a query.
+ * @summary Check API and SQL readiness
+ */
+export const ReadinessCheckResponse = zod.object({
+  "status": zod.string()
+})
+
+
+/**
  * @summary Load PRISM workspace data
  */
 export const GetPrismBootstrapResponse = zod.object({

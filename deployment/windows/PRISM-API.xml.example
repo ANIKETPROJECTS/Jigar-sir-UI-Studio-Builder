@@ -10,11 +10,13 @@
   <workingdirectory>__PRISM_RELEASE_PATH__\artifacts\api-server</workingdirectory>
   <env name="PRISM_CONFIG_DIR" value="__PRISM_CONFIG_PATH__" />
   <env name="NODE_ENV" value="production" />
+  <env name="PRISM_SQL_TRANSPORT" value="direct" />
   <env name="PRISM_API_HOST" value="127.0.0.1" />
   <env name="PORT" value="8080" />
 
   <logpath>__PRISM_LOG_PATH__</logpath>
   <log mode="roll" />
+  <startmode>Automatic</startmode>
   <onfailure action="restart" delay="5 sec" />
   <stoptimeout>20sec</stoptimeout>
 </service>

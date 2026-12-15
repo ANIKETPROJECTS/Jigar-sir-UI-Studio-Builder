@@ -54,3 +54,7 @@ Thumbs.db
 .cache/
 .local/
 **/.env
+# Customer-specific PRISM configuration must never enter a Git release.
+**/database.env
+**/application.env
+**/ServerConfig/

@@ -1,5 +1,5 @@
 import { loadEnvFile } from "node:process";
-import { isAbsolute, resolve } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 
 const externalConfigFiles = ["database.env", "application.env"] as const;
 
@@ -28,6 +28,21 @@ export function loadRuntimeEnvironment(
     }
 
     const directory = resolve(configuredDirectory);
+    const pathFromWorkingDirectory = relative(
+      resolve(workingDirectory),
+      directory,
+    );
+    if (
+      !pathFromWorkingDirectory ||
+      (pathFromWorkingDirectory !== ".." &&
+        !pathFromWorkingDirectory.startsWith(`..${sep}`) &&
+        !isAbsolute(pathFromWorkingDirectory))
+    ) {
+      throw new Error(
+        "PRISM_CONFIG_DIR must be outside the API application's working directory.",
+      );
+    }
+
     for (const filename of externalConfigFiles) {
       const filePath = resolve(directory, filename);
       try {

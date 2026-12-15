@@ -10,7 +10,16 @@ import {
 import { loadRuntimeEnvironment } from "../src/lib/runtime-config";
 
 test("production defaults to direct SQL and cannot opt into the relay", () => {
-  assert.equal(resolveSqlTransport({ NODE_ENV: "production" }), "direct");
+  assert.equal(
+    resolveSqlTransport({
+      NODE_ENV: "production",
+      PRISM_RELAY_PRIVATE_KEY_B64: "legacy-dev-key",
+      PRISM_RELAY_HOST: "relay.example",
+      PRISM_RELAY_HOST_KEY: "ssh-ed25519 key",
+      PRISM_SQL_PASSWORD: "not-a-real-password",
+    }),
+    "direct",
+  );
   assert.throws(
     () =>
       resolveSqlTransport({
@@ -88,6 +97,7 @@ test("external configuration requires both files and loads values before startup
   const originalConfigDir = process.env["PRISM_CONFIG_DIR"];
   const originalNodeEnv = process.env["NODE_ENV"];
   const originalValue = process.env[configKey];
+  const originalAppValue = process.env["PRISM_TEST_APP_VALUE"];
   try {
     await writeFile(join(directory, "database.env"), `${configKey}=from-database\n`);
     await writeFile(join(directory, "application.env"), "PRISM_TEST_APP_VALUE=loaded\n");
@@ -97,6 +107,17 @@ test("external configuration requires both files and loads values before startup
     loadRuntimeEnvironment();
     assert.equal(process.env[configKey], "from-database");
     assert.equal(process.env["PRISM_TEST_APP_VALUE"], "loaded");
+
+    assert.throws(
+      () => loadRuntimeEnvironment({ PRISM_CONFIG_DIR: directory }, directory),
+      /outside the API application's working directory/i,
+    );
+
+    await rm(join(directory, "application.env"));
+    assert.throws(
+      () => loadRuntimeEnvironment({ PRISM_CONFIG_DIR: directory }),
+      /application\.env is missing/i,
+    );
   } finally {
     await rm(directory, { recursive: true, force: true });
     if (originalConfigDir === undefined) delete process.env["PRISM_CONFIG_DIR"];
@@ -105,6 +126,7 @@ test("external configuration requires both files and loads values before startup
     else process.env["NODE_ENV"] = originalNodeEnv;
     if (originalValue === undefined) delete process.env[configKey];
     else process.env[configKey] = originalValue;
-    delete process.env["PRISM_TEST_APP_VALUE"];
+    if (originalAppValue === undefined) delete process.env["PRISM_TEST_APP_VALUE"];
+    else process.env["PRISM_TEST_APP_VALUE"] = originalAppValue;
   }
 });

@@ -75,6 +75,9 @@ async function start(): Promise<void> {
 
 process.once("SIGINT", shutdown);
 process.once("SIGTERM", shutdown);
+if (process.platform === "win32") {
+  process.once("SIGBREAK", shutdown);
+}
 
 void start().catch((error: unknown) => {
   logger.error({ err: error }, "API startup failed");

@@ -25,11 +25,14 @@ export function resolveSqlTransport(
     throw new Error("PRISM_SQL_TRANSPORT must be direct or ssh-relay.");
   }
 
-  if (configured === "ssh-relay" && env["NODE_ENV"] === "production") {
-    throw new Error("The SSH relay is disabled in production; use direct SQL.");
+  if (configured === "direct") {
+    return "direct";
   }
-  if (configured) {
-    return configured;
+  if (configured === "ssh-relay") {
+    if (env["NODE_ENV"] === "production") {
+      throw new Error("The SSH relay is disabled in production; use direct SQL.");
+    }
+    return "ssh-relay";
   }
 
   if (env["PRISM_CONFIG_DIR"] || env["PRISM_SQL_HOST"]) {
@@ -190,6 +193,15 @@ export async function startPrismSql(): Promise<void> {
     return;
   }
 
+  if (transport === "ssh-relay" && process.env.NODE_ENV !== "production") {
+    await startDevelopmentSshRelaySql();
+    return;
+  }
+
+  throw new Error("SSH relay is only available in development; use direct SQL.");
+}
+
+async function startDevelopmentSshRelaySql(): Promise<void> {
   const privateKeyBase64 = process.env["PRISM_RELAY_PRIVATE_KEY_B64"];
   const sqlPassword = process.env["PRISM_SQL_PASSWORD"];
 

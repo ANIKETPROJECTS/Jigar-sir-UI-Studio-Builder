@@ -19,6 +19,11 @@ async function buildAll() {
     platform: "node",
     bundle: true,
     format: "esm",
+    define: {
+      "process.env.NODE_ENV": JSON.stringify(
+        process.env.NODE_ENV ?? "production",
+      ),
+    },
     outdir: distDir,
     outExtension: { ".js": ".mjs" },
     logLevel: "info",

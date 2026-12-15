@@ -6,10 +6,10 @@ param(
 $ErrorActionPreference = 'Stop'
 
 function Invoke-Pnpm {
-  param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Arguments)
-  & pnpm @Arguments
+  param([Parameter(ValueFromRemainingArguments = $true)][string[]]$PnpmArgs)
+  & pnpm @PnpmArgs
   if ($LASTEXITCODE -ne 0) {
-    throw "pnpm $($Arguments -join ' ') failed with exit code $LASTEXITCODE."
+    throw "pnpm $($PnpmArgs -join ' ') failed with exit code $LASTEXITCODE."
   }
 }
 
@@ -30,22 +30,27 @@ try {
     throw "This release targets pnpm 10.26.1; run 'corepack prepare pnpm@10.26.1 --activate' and retry."
   }
 
-  Invoke-Pnpm install --frozen-lockfile
+  Invoke-Pnpm install --filter '@workspace/api-server...' --filter '@workspace/prism-pre-booking...' --frozen-lockfile
   Invoke-Pnpm run typecheck:libs
-  Invoke-Pnpm --filter @workspace/api-server run typecheck
-  Invoke-Pnpm --filter @workspace/prism-pre-booking run typecheck
-  Invoke-Pnpm --filter @workspace/api-server run test
-  Invoke-Pnpm --filter @workspace/api-server run build
-
+  Invoke-Pnpm --filter '@workspace/api-server' run typecheck
+  Invoke-Pnpm --filter '@workspace/prism-pre-booking' run typecheck
+  Invoke-Pnpm --filter '@workspace/api-server' run test
   $env:NODE_ENV = 'production'
+  Invoke-Pnpm --filter '@workspace/api-server' run build
+
   $env:PORT = '5173'
   $env:BASE_PATH = '/'
-  Invoke-Pnpm --filter @workspace/prism-pre-booking run build
+  Invoke-Pnpm --filter '@workspace/prism-pre-booking' run build
 
   $apiOutput = Join-Path $RepositoryRoot 'artifacts\api-server\dist\index.mjs'
   $webOutput = Join-Path $RepositoryRoot 'artifacts\prism-pre-booking\dist\public\index.html'
-  if (-not (Test-Path $apiOutput) -or -not (Test-Path $webOutput)) {
+  $iisConfig = Join-Path $RepositoryRoot 'artifacts\prism-pre-booking\dist\public\web.config'
+  if (-not (Test-Path $apiOutput) -or -not (Test-Path $webOutput) -or -not (Test-Path $iisConfig)) {
     throw 'Build commands finished but expected API or frontend output is missing.'
+  }
+  $apiBundle = Get-Content -Raw $apiOutput
+  if ($apiBundle -match 'prismrelay@|UserKnownHostsFile|SSH local forward') {
+    throw 'The production API bundle unexpectedly contains SSH relay implementation.'
   }
 
   Write-Host 'PRISM build and checks completed. No database migrations were run.'

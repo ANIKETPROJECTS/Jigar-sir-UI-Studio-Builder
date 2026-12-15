@@ -4,7 +4,7 @@ Marketing workspace for managing PRISM clients, contacts, projects, enquiries, c
 
 ## Database boundary
 
-- The application connects to the existing SQL Server database `Prism` through the API server and SSH relay.
+- The application connects to the existing SQL Server database `Prism` through the API server. Windows production uses direct SQL Server TCP; SSH relay is retained only for the managed development workflow.
 - New web-module tables use the separate `mkt.PRB_*` namespace. The application never creates or migrates database objects at startup.
 - An administrator must review and run `artifacts/api-server/migrations/001_prb_schema.sql` and then `002_prb_permissions.sql` in the Prism database before enabling web access.
 - User management additionally requires administrator review and execution of `003_prb_web_users.sql`. Independent web-user client/contact storage requires `004_prb_web_clients.sql`. Granular create/edit/delete permissions and the recoverable Archive require administrator review and execution of `005_prb_permissions_archive.sql`. That migration creates `mkt` tables and grants the application role object-level `DELETE` on selected records solely for API-guarded permanent Archive purges. Migration 003 reads existing desktop identities only to preserve existing web logins.
@@ -26,8 +26,8 @@ Marketing workspace for managing PRISM clients, contacts, projects, enquiries, c
 
 - The web preview uses the managed `artifacts/prism-pre-booking: web` workflow.
 - The SQL relay and JSON API use the managed `artifacts/api-server: API Server` workflow.
-- The API server requires the configured SQL relay and database secrets, `SESSION_SECRET`, and the `PRISM_WEB_BOOTSTRAP_TOKEN` secret for first-admin setup.
-- `PRISM_SQL_DATABASE` and `PRISM_SQL_USER` default to `Prism` and `Aniket`.
+- Windows service installations set `PRISM_CONFIG_DIR` to an external folder containing `database.env` and `application.env`; the API fails startup if either file is missing. Direct SQL uses `PRISM_SQL_HOST`, `PRISM_SQL_PORT`, `PRISM_SQL_DATABASE`, `PRISM_SQL_USER`, and `PRISM_SQL_PASSWORD`. The development workflow may use its configured SSH relay. `SESSION_SECRET` must contain at least 32 bytes; `PRISM_WEB_BOOTSTRAP_TOKEN` is used for first-admin setup.
+- The development SSH relay keeps its existing `Prism`/`Aniket` defaults for preview compatibility. Windows direct SQL requires an explicit host, database user, and password; it has no customer-login fallback.
 - Regenerate API clients and schemas with `pnpm --filter @workspace/api-spec run codegen`.
 - Check generated libraries with `pnpm run typecheck:libs`.
 - Check the API with `pnpm --filter @workspace/api-server run typecheck`.
@@ -35,7 +35,7 @@ Marketing workspace for managing PRISM clients, contacts, projects, enquiries, c
 
 ## Stack and locations
 
-- pnpm workspaces, Node.js 24, React, Vite, TypeScript, Express, and SQL Server through an SSH relay.
+- pnpm workspaces, Node.js 24, React, Vite, TypeScript, Express, and SQL Server. Windows production uses direct SQL; the SSH relay exists only for development compatibility.
 - `artifacts/prism-pre-booking/src/` contains the live-data web UI and auth gate.
 - `artifacts/api-server/src/routes/` contains session, PRISM data, and health endpoints.
 - `artifacts/api-server/migrations/` contains the admin-run `mkt.PRB_*` schema and least-privilege grants.
