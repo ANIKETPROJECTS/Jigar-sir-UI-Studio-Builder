@@ -11,7 +11,7 @@
   Stop on any error and investigate; do not rerun against partial state.
 */
 DECLARE @ExpectedDatabase sysname = N'REPLACE_WITH_APPROVED_DATABASE_NAME';
-IF @ExpectedDatabase = N'REPLACE_WITH_APPROVED_DATABASE_NAME'
+IF @ExpectedDatabase = N'REPLACE_' + N'WITH_APPROVED_DATABASE_NAME'
    OR DB_NAME() <> @ExpectedDatabase
 BEGIN
   RAISERROR ('Select the approved target database and set its name in the script.', 16, 1);
