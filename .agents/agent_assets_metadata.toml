@@ -84,3 +84,17 @@ mtime_ms = 1797331911022
 storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:b752427d-869c-4eb7-926c-8a2aa099ba57/93de0c18-0614-4ba8-886f-2e6e480bd09f/1b14dbd7-2c25-470c-a4e7-87c3f538c88d"
 storage_version_token = "1797331938290316"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "bLWNH4X6KBvkF6_yC5dUV"
+uri = "file://generated-artifacts/PRISM-Client-Windows-Installation-Guide.docx"
+type = "word_document"
+title = "PRISM Client Windows Server Installation Guide"
+description = "Detailed application, SQL Server, HTTPS, startup, testing and handover instructions."
+logical_id = "ff3a8b75-68ad-4571-8723-b01d694a36ce"
+content_hash = "sha256:204393a4ac4a714915c8988714c0683146bc5a18a4caf2224d99b7ba3a819416"
+size = 11770
+mtime_ms = 1797334052889
+storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:b752427d-869c-4eb7-926c-8a2aa099ba57/ff3a8b75-68ad-4571-8723-b01d694a36ce/93660e75-2d43-49e1-af1e-b62c0df09a53"
+storage_version_token = "1797334061833028"
+content_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
