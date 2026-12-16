@@ -120,7 +120,7 @@ The application uses an existing SQL Server database named `Prism` with the desk
 
 The clean-install scripts are in `artifacts\api-server\migrations`. Follow the order in the [migration run list](artifacts/api-server/migrations/README.md); the application does not run them automatically. Existing-schema upgrades and do-not-run scripts are kept in separate subfolders. Do not use those extra files as part of this clean install.
 
-Migration `012_prb_company_isolation.sql` requires exactly one row in the existing `dbo.mCompany` table and assigns existing web-module data to that company. If the database has zero or multiple companies, or the DBA cannot confirm the data is correct, stop and ask the PRISM release owner for an approved path.
+Migration `012_prb_company_isolation.sql` assigns existing web-module data to the sole company in `dbo.mCompany`. In demo/test databases only, it inserts a sample Demo Studios row if the table is empty. Do not use that sample in a live client database; have the DBA create the client's real company first. If the table has multiple companies, stop and ask the PRISM release owner for an approved path. Existing company rows are never updated or deleted by this migration.
 
 `001_prb_schema.sql` includes quote fields that the older-schema upgrade scripts `existing-schema-upgrades\009`–`011` add to older installations. The DBA decides whether those scripts are needed. Migration `014_prb_quote_internal_remarks.sql` depends on migration `013`. The complete sequence and prerequisites are in the migration `README.md`; there is no safe “run every SQL file” command.
 

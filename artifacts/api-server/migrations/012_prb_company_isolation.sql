@@ -10,9 +10,10 @@ END;
   Company isolation for PRISM Pre-Booking. An administrator must review and
   execute this script. It assigns all existing web users, records, lookups and
   audit entries to the sole existing company; it refuses to guess if there
-  is not exactly one company. Existing login IDs remain globally unique.
-  This is additive: no legacy dbo table is modified. Take a database backup
-  before running. Existing web sessions must sign in again afterwards.
+  is not exactly one company after the optional empty-table demo seed.
+  Existing dbo.mCompany rows are never updated or deleted. Existing login IDs
+  remain globally unique. Take a database backup before running. Existing web
+  sessions must sign in again afterwards.
 */
 SET XACT_ABORT ON;
 BEGIN TRY
@@ -24,6 +25,27 @@ BEGIN TRY
     RAISERROR ('Install the PRISM web-client schema first.', 16, 1);
   IF OBJECT_ID(N'mkt.PRB_ActionRights', N'U') IS NULL
     RAISERROR ('Install the PRISM action-rights schema first.', 16, 1);
+
+  /*
+    DEMO/TEST ONLY: if dbo.mCompany is completely empty, insert the same
+    example company included in the supplied database snapshot. This is not
+    the actual client's company information. Do not use this seed for a live
+    client that needs its real company details. Existing rows are untouched.
+  */
+  IF NOT EXISTS (
+    SELECT 1 FROM dbo.mCompany WITH (UPDLOCK, HOLDLOCK)
+  )
+  BEGIN
+    INSERT INTO dbo.mCompany
+      (pkCompId, CompName, CompAdd, LocNotes, CompDivision, CompMobileNo,
+       CompTeleOff, CompEMail, CompWebSite, CompPANNo, CompGstNo, Active,
+       fkUserIDO, fkUserID, CrtDt, ModDt)
+    VALUES
+      (1, 'Demo Studios Pvt. Ltd', '83, Clive Road, Fort, Mumbai 400 001',
+       '', 'VcTer', '9876543210', '022-2345678901', 'contact@demo.com',
+       'www.demo.com', 'ABCDE1234F', '27ABCDE1234FQWE', 'Y',
+       1, 1, GETDATE(), GETDATE());
+  END;
 
   IF (SELECT COUNT_BIG(*) FROM dbo.mCompany) <> 1
     RAISERROR ('Company backfill requires exactly one company. Review assignments manually.', 16, 1);

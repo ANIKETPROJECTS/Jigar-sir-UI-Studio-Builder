@@ -158,7 +158,7 @@ For a new web-module schema on a supported existing desktop database, the docume
 5. `005_prb_permissions_archive.sql`
 6. `006_prb_employee.sql`
 7. `007_prb_project_employee.sql`
-8. `012_prb_company_isolation.sql` — only when `dbo.mCompany` contains exactly one company, and only after its prerequisites are present.
+8. `012_prb_company_isolation.sql` — after its prerequisites are present. It backfills to the sole `dbo.mCompany` row; if that table is empty it inserts the Demo Studios example, for demo/test databases only.
 9. `013_prb_employee_company.sql` — after `012` and `006`.
 10. `014_prb_quote_internal_remarks.sql` — after `013`.
 
@@ -166,7 +166,7 @@ Migrations `existing-schema-upgrades\009_prb_quote_line_discounts.sql`, `existin
 
 At the top of each migration, set `@ExpectedDatabase` to the exact target name and select that database in SSMS before running the full file. In `002_prb_permissions.sql`, also set `@PrismSqlUser` to the database user mapped to the application SQL login. The script uses regular T-SQL variables; SQLCMD Mode and `sqlcmd` are not required.
 
-Migration `012` updates web-owned `mkt` company assignments and refuses to continue unless the legacy `dbo.mCompany` table has exactly one company. If the customer database has zero or multiple companies, stop and get an approved migration plan; do not change records to make the script pass.
+Migration `012` backfills web-owned `mkt` company assignments and requires exactly one `dbo.mCompany` row. If the table is empty, it inserts the Demo Studios example row; this is for demo/test databases only. For a live client, the DBA must set up the client's real company through the approved desktop process before running migration 012. If there are multiple company rows, stop and get an approved migration plan. Existing company rows are never updated or deleted by migration 012.
 
 The `do-not-run` subfolder is excluded from normal migration order. The project-specific deletion migration and project-move draft are disabled in the current tree. The original migration files are preserved in `migrations\v1` for reference only; do not run archived files.
 

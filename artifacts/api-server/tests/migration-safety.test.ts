@@ -45,3 +45,11 @@ test("V1 archive preserves the old scripts and destructive one-off is disabled i
   assert.match(activeOneOff, /DISABLED/i);
   assert.doesNotMatch(withoutComments(activeOneOff), /^\s*DELETE\s+/im);
 });
+
+test("company migration inserts the demo company only into an empty table", () => {
+  const sql = withoutComments(readFileSync(join(migrationRoot, "012_prb_company_isolation.sql"), "utf8"));
+  assert.match(sql, /IF NOT EXISTS\s*\(\s*SELECT 1 FROM dbo\.mCompany WITH \(UPDLOCK, HOLDLOCK\)\s*\)\s*BEGIN\s*INSERT INTO dbo\.mCompany/i);
+  assert.match(sql, /Demo Studios Pvt\. Ltd/);
+  assert.doesNotMatch(sql, /^\s*UPDATE\s+dbo\.mCompany/im);
+  assert.doesNotMatch(sql, /^\s*DELETE\s+(?:\w+\s+FROM|FROM)\s+dbo\.mCompany/im);
+});

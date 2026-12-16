@@ -16,10 +16,14 @@ order, and stop at the first error. Do not rerun a failed or partially completed
 script without reviewing the actual database state.
 
 The runnable migrations do not delete, replace, or update existing rows in
-legacy `dbo` tables. Some migrations read existing desktop records and copy
-values into new `mkt` tables; they leave the source rows in `dbo` unchanged.
-Schema additions and migration-owned backfills are limited to the web module's
-`mkt` objects. Migration 010 no longer changes existing quote rows.
+legacy `dbo` tables. Migration 012 has one explicit exception to the
+no-insert rule: in a demo/test database only, it inserts the sample Demo
+Studios row into `dbo.mCompany` if and only if that table is empty. It never
+updates or deletes an existing company row. Do not use that sample row for a
+live client's company. Some migrations read existing desktop records and copy
+values into new `mkt` tables; they leave their source rows in `dbo` unchanged.
+Migration-owned backfills otherwise target the web module's `mkt` objects.
+Migration 010 leaves existing quote rows unchanged.
 
 The source repository keeps an untouched snapshot of the old migration tree in
 `v1/`; it is excluded from client release packages. Do not execute those
@@ -44,8 +48,9 @@ before approving the customer installation:
 6. `006_prb_employee.sql` — creates employee profiles.
 7. `007_prb_project_employee.sql` — creates employee project assignments.
 8. `012_prb_company_isolation.sql` — creates company ownership tables and copies
-   current web records to the sole existing company; stops unless `dbo.mCompany`
-   has exactly one row.
+   current web records to the sole company; inserts the Demo Studios sample
+   only if `dbo.mCompany` is empty (demo/test only), then requires exactly one
+   row.
 9. `013_prb_employee_company.sql` — adds and populates a new company-ID column in
    web employee records; requires migrations 012 and 006.
 10. `014_prb_quote_internal_remarks.sql` — adds staff-only quote remarks.
@@ -75,8 +80,11 @@ used.
 
 - Confirm there is no existing web schema to preserve before starting the
   clean-install sequence.
-- `dbo.mCompany` must contain exactly one row before migration 012. If it has
-  zero or multiple rows, stop and request a customer-specific approved plan.
+- Migration 012 leaves existing `dbo.mCompany` rows unchanged. If it is empty,
+  the script inserts a Demo Studios sample row for demo/test only. Do not use
+  that sample for a live client; the DBA must insert the customer's real
+  company through the approved desktop setup process first. If the table has
+  multiple rows, stop and request a customer-specific approved plan.
 - Run `002` only after migration 001 and after confirming the configured
   database user exists in the selected database.
 - Do not edit customer data to force a migration to pass.
