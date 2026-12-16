@@ -2,17 +2,15 @@
   Add separate web pre-project storage.
   This script does not change or move desktop project records.
 
-  Before running, set @ExpectedDatabase to the exact approved target database
-  and select that same database in the query window. The placeholder prevents
-  accidental execution. No USE or GO statements are used.
+  Set @ExpectedDatabase below to the exact approved target database and select
+  that same database in the query window. No USE, SQLCMD mode or GO is needed.
 
   IMPORTANT: This migration has not been integration-tested against SQL Server.
   Review and test it on a representative isolated database before production.
   Stop on any error and investigate; do not rerun against partial state.
 */
-DECLARE @ExpectedDatabase sysname = N'REPLACE_WITH_APPROVED_DATABASE_NAME';
-IF @ExpectedDatabase = N'REPLACE_' + N'WITH_APPROVED_DATABASE_NAME'
-   OR DB_NAME() <> @ExpectedDatabase
+DECLARE @ExpectedDatabase sysname = N'Prism';
+IF DB_NAME() <> @ExpectedDatabase
 BEGIN
   RAISERROR ('Select the approved target database and set its name in the script.', 16, 1);
   RETURN;

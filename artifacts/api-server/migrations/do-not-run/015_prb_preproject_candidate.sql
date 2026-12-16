@@ -9,9 +9,8 @@
 
   This script does not move, update or delete existing desktop projects.
 */
-DECLARE @ExpectedDatabase sysname = N'REPLACE_WITH_REVIEWED_DATABASE_NAME';
-IF @ExpectedDatabase = N'REPLACE_' + N'WITH_REVIEWED_DATABASE_NAME'
-   OR DB_NAME() <> @ExpectedDatabase
+DECLARE @ExpectedDatabase sysname = N'Prism';
+IF DB_NAME() <> @ExpectedDatabase
 BEGIN
   RAISERROR ('Select the reviewed target database and set the expected name first.', 16, 1);
   RETURN;

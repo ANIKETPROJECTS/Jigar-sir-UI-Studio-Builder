@@ -4,7 +4,7 @@ These files are preserved for historical or administrator review. Do not run the
 
 - `008_prb_preproject_schema.sql` — draft; explicitly stops with an error.
 - `008b_prb_move_discussion_projects_DRAFT.sql` — draft; explicitly stops with an error.
-- `008_admin_prism_project18.sql` — customer-specific one-off; can move and delete legacy project 18.
+- `008_admin_prism_project18.sql` — disabled customer-specific script; its original could delete legacy project 18 and is preserved only in `../v1/`.
 - `015_prb_preproject_candidate.sql` — guarded candidate for additive storage only; not validated on SQL Server and explicitly stops.
 
-Do not move these files back into the clean-install run order without an approved, tested migration plan.
+These files have an editable `@ExpectedDatabase` guard and do not require SQLCMD Mode. Do not run them or move them into the clean-install order. The historical `v1/` copies are for reference only and must never be executed.

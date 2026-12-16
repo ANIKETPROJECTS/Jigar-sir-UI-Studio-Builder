@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { test } from "node:test";
+
+const migrationRoot = fileURLToPath(new URL("../migrations", import.meta.url));
+
+function sqlFiles(directory: string): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const fullPath = join(directory, entry.name);
+    if (entry.isDirectory()) return entry.name === "v1" ? [] : sqlFiles(fullPath);
+    return entry.isFile() && entry.name.toLowerCase().endsWith(".sql") ? [fullPath] : [];
+  });
+}
+
+function withoutComments(sql: string): string {
+  return sql.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*--.*$/gm, "");
+}
+
+test("current migrations target a selected database without SQLCMD or USE", () => {
+  const files = sqlFiles(migrationRoot);
+  assert.ok(files.length >= 15);
+  for (const path of files) {
+    const sql = readFileSync(path, "utf8");
+    assert.match(sql, /DECLARE\s+@ExpectedDatabase\s+sysname/i, `${path} needs an editable database name`);
+    assert.match(sql, /DB_NAME\(\)\s*<>\s*@ExpectedDatabase/i, `${path} needs a selected-database guard`);
+    assert.doesNotMatch(sql, /^\s*:setvar\b/im, `${path} must not require SQLCMD Mode`);
+    assert.doesNotMatch(sql, /\$\([A-Za-z_][A-Za-z0-9_]*\)/, `${path} must not use SQLCMD substitution`);
+    assert.doesNotMatch(sql, /^\s*USE\s+\[/im, `${path} must not switch databases`);
+
+    const executableSql = withoutComments(sql);
+    assert.doesNotMatch(executableSql, /^\s*DELETE\s+(?:[\w]+\s+FROM|FROM)\b/im, `${path} must not delete rows`);
+    assert.doesNotMatch(executableSql, /^\s*TRUNCATE\b/im, `${path} must not truncate data`);
+    assert.doesNotMatch(executableSql, /^\s*DROP\s+(?:TABLE|DATABASE|SCHEMA)\b/im, `${path} must not drop data objects`);
+    assert.doesNotMatch(executableSql, /^\s*UPDATE\s+(?:\[?dbo\]?\.|dbo\.)/im, `${path} must not update legacy dbo rows`);
+  }
+});
+
+test("V1 archive preserves the old scripts and destructive one-off is disabled in active migrations", () => {
+  const original = readFileSync(join(migrationRoot, "v1/do-not-run/008_admin_prism_project18.sql"), "utf8");
+  assert.match(original, /DELETE FROM dbo\.mProject/i);
+  assert.match(readFileSync(join(migrationRoot, "v1/002_prb_permissions.sql"), "utf8"), /^:setvar/m);
+  const activeOneOff = readFileSync(join(migrationRoot, "do-not-run/008_admin_prism_project18.sql"), "utf8");
+  assert.match(activeOneOff, /DISABLED/i);
+  assert.doesNotMatch(withoutComments(activeOneOff), /^\s*DELETE\s+/im);
+});

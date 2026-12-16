@@ -1,5 +1,10 @@
-USE [Prism];
-GO
+-- Set this to the exact target database, then select that database in SSMS.
+DECLARE @ExpectedDatabase sysname = N'Prism';
+IF DB_NAME() <> @ExpectedDatabase
+BEGIN
+  RAISERROR ('Selected database does not match @ExpectedDatabase. No migration was run.', 16, 1);
+  RETURN;
+END;
 
 /*
   Stores quote discounts deferred to a future project and credits applied
@@ -27,15 +32,8 @@ BEGIN TRY
         CONSTRAINT [DF_PRB_QuoteMain_CreditAppliedAmt] DEFAULT (0);
   END;
 
-  -- An unsent draft can adopt the new "defer, do not discount this quote" rule.
-  -- Sent and accepted historical quotes retain their recorded totals.
-  EXEC sys.sp_executesql N'
-    UPDATE [mkt].[PRB_QuoteMain]
-    SET [DiscountDeferredFlg] = ''Y''
-    WHERE [QuoteStatus] = N''Draft''
-      AND [DiscountAdjustFlg] = ''Y''
-      AND [DiscountDeferredFlg] = ''N'';
-  ';
+  -- Existing quote rows are left unchanged. Review any draft-quote conversion
+  -- separately; this schema migration only adds the new columns.
 
   IF OBJECT_ID(N'mkt.PRB_SchemaVersion', N'U') IS NOT NULL
      AND NOT EXISTS (SELECT 1 FROM [mkt].[PRB_SchemaVersion] WHERE [VersionNo] = 10)

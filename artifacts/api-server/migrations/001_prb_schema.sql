@@ -1,5 +1,10 @@
-USE [Prism];
-GO
+-- Set this to the exact target database, then select that database in SSMS.
+DECLARE @ExpectedDatabase sysname = N'Prism';
+IF DB_NAME() <> @ExpectedDatabase
+BEGIN
+  RAISERROR ('Selected database does not match @ExpectedDatabase. No migration was run.', 16, 1);
+  RETURN;
+END;
 
 /*
   PRISM Pre-Booking schema, version 1.
@@ -7,14 +12,14 @@ GO
   This script only creates objects in the new mkt schema; it does not alter
   existing Prism tables or views.
 
-  Review and run this script in the Prism database with an administrative
-  account. The application login does not currently have CREATE SCHEMA rights.
+  Set @ExpectedDatabase at the top, select that database in SSMS, and run the
+  entire file with an administrative account. The application login does not
+  currently have CREATE SCHEMA rights.
 */
 IF SCHEMA_ID(N'mkt') IS NULL
 BEGIN
   EXEC(N'CREATE SCHEMA [mkt] AUTHORIZATION [dbo]');
 END;
-GO
 
 SET XACT_ABORT ON;
 

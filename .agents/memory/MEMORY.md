@@ -1,4 +1,5 @@
 - [PRISM product scope](prism-scope.md) — preserve the desktop schema and `mkt` boundary; customer production installs must run independently on Windows with direct SQL.
+- [PRISM SQL migration safety](prism-migration-safety.md) — use a selected-database guard and standard T-SQL; preserve original migrations as non-runnable V1 references.
 - [Conversation logging only](conversation-log-only.md) — PRISM records conversations; it does not send messages or simulate delivery and read status.
 - [Quote pricing rules](quote-pricing-rules.md) — restart quote numbering per enquiry, use fixed rupee line discounts, and calculate 9% CGST plus 9% SGST.
 - [Filtered workspace installs](filtered-workspace-installs.md) — install only the app and workspace dependencies needed for a focused preview.

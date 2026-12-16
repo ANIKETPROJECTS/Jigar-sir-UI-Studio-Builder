@@ -40,6 +40,10 @@ test("release assembly excludes project source, maps and configuration and refus
     put(join(repo, "artifacts/prism-pre-booking/dist/public/index.html"), "<html></html>");
     put(join(repo, "artifacts/prism-pre-booking/dist/public/web.config"), "<configuration/>");
     for (const name of migrationNames) put(join(repo, "artifacts/api-server/migrations", name), "-- fixture");
+    for (const name of [
+      "009_prb_quote_line_discounts.sql", "010_prb_quote_carryforward_credit.sql",
+      "011_prb_quote_gst_snapshot.sql", "README.md",
+    ]) put(join(repo, "artifacts/api-server/migrations/existing-schema-upgrades", name), "-- upgrade fixture");
     const deploy = join(tmp, "deployed");
     put(join(deploy, "node_modules/mssql/package.json"), '{"name":"mssql"}');
     put(join(deploy, "node_modules/@workspace/db/src/private.ts"), "project source");
@@ -51,6 +55,7 @@ test("release assembly excludes project source, maps and configuration and refus
     assert.ok(existsSync(join(out, "api/dist/index.mjs")));
     assert.ok(existsSync(join(out, "api/node_modules/mssql/package.json")));
     assert.ok(existsSync(join(out, "database/pending-review/015_prb_preproject_storage.sql")));
+    assert.ok(existsSync(join(out, "database/existing-schema-upgrades/009_prb_quote_line_discounts.sql")));
     assert.ok(!existsSync(join(out, "api/dist/index.mjs.map")));
     assert.ok(!existsSync(join(out, "api/node_modules/@workspace")));
     assert.ok(!existsSync(join(out, "api/node_modules/mssql/.env.production")));

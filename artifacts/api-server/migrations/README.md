@@ -1,45 +1,98 @@
-# PRISM migration run order
+# PRISM SQL Server migrations
 
-## For an existing legacy PRISM database with no `mkt` schema
+## Important: target database and data safety
 
-This is the clean-install sequence for the current web module. It assumes the customer already has the correct desktop database named `Prism`, with its existing `dbo` tables and exactly one company in `dbo.mCompany`. These scripts do not create a replacement desktop database.
+The runnable migration files in this folder are regular T-SQL scripts. They do
+not require SSMS SQLCMD Mode. Each script starts with an editable
+`@ExpectedDatabase` variable. Set it to the exact customer database name, then
+select that same database in the SSMS toolbar before executing the entire file.
+The guard and migration body are in the same SQL batch; the guard stops the
+script if the selected database name does not match. These scripts do not use
+`USE [Prism]` and will not switch the query to a different database.
 
-Before running anything, the DBA must take and test a restorable backup, verify the database version, confirm there is no existing `mkt.PRB_*` schema to preserve, and review the scripts against a restored copy. Stop if the target differs from these assumptions. For first installation, run the sequence after the application release is built and checked, while the API service is stopped, and before its first start or user sign-in. For an update, stop the existing API service first and apply only the DBA-approved migrations for that release. The application never runs migrations automatically.
+Before each run, inspect the target database name in SSMS and review the script.
+Take and test a restorable backup. Run scripts one at a time, in the documented
+order, and stop at the first error. Do not rerun a failed or partially completed
+script without reviewing the actual database state.
 
-Run these files **one at a time, in this order**, from this folder:
+The runnable migrations do not delete, replace, or update existing rows in
+legacy `dbo` tables. Some migrations read existing desktop records and copy
+values into new `mkt` tables; they leave the source rows in `dbo` unchanged.
+Schema additions and migration-owned backfills are limited to the web module's
+`mkt` objects. Migration 010 no longer changes existing quote rows.
 
-1. `001_prb_schema.sql` — creates the web module's `mkt.PRB_*` tables and initial fields.
-2. `002_prb_permissions.sql` — creates the least-privilege application role and grants its reviewed rights.
-3. `003_prb_web_users.sql` — sets up web-user records; reads existing desktop identities as documented in the script.
-4. `004_prb_web_clients.sql` — adds separate web client/contact storage.
-5. `005_prb_permissions_archive.sql` — adds action permissions and Archive support.
-6. `006_prb_employee.sql` — adds employee profiles.
-7. `007_prb_project_employee.sql` — adds employee-to-project assignments.
-8. `012_prb_company_isolation.sql` — adds company membership and assigns existing web records. It stops unless `dbo.mCompany` contains exactly one company.
-9. `013_prb_employee_company.sql` — adds employee company membership; requires migrations `012` and `006`.
-10. `014_prb_quote_internal_remarks.sql` — enables private quote remarks; requires migration `013`.
+The source repository keeps an untouched snapshot of the old migration tree in
+`v1/`; it is excluded from client release packages. Do not execute those
+archived files. The archive includes a customer-specific script that deletes a
+legacy project and scripts that require SQLCMD Mode.
 
-After each file, confirm it completed successfully before opening the next. **Stop at the first error** and have the DBA review the error and database state. Do not rerun a failed script without that review.
+## New web schema installation order
 
-### Before running `002_prb_permissions.sql`
+This sequence assumes the customer already has the correct PRISM desktop
+database, no existing `mkt.PRB_*` schema to preserve, and exactly one row in
+`dbo.mCompany`. The migrations add the web module; they do not create or replace
+the desktop database.
 
-The DBA must ensure the SQL login used in `PRISM_SQL_USER` maps to the correct database user in `Prism`. In a reviewed copy of `002_prb_permissions.sql`, change the `PrismSqlUser` SQLCMD variable near the top to the mapped **database user** name. They are usually the same as the login name, but the DBA must verify. In SSMS, enable **Query > SQLCMD Mode** before running the file. This migration has no schema-version row numbered `2`; verify its role membership and grants separately.
+The DBA must rehearse the exact sequence against an isolated restored copy
+before approving the customer installation:
 
-### Preconditions and exclusions
+1. `001_prb_schema.sql` — creates initial `mkt.PRB_*` schema and seed rows.
+2. `002_prb_permissions.sql` — creates the app role and grants reviewed access.
+3. `003_prb_web_users.sql` — creates web-user storage and initializes its counter.
+4. `004_prb_web_clients.sql` — creates separate web client/contact storage.
+5. `005_prb_permissions_archive.sql` — creates action permissions and Archive.
+6. `006_prb_employee.sql` — creates employee profiles.
+7. `007_prb_project_employee.sql` — creates employee project assignments.
+8. `012_prb_company_isolation.sql` — creates company ownership tables and copies
+   current web records to the sole existing company; stops unless `dbo.mCompany`
+   has exactly one row.
+9. `013_prb_employee_company.sql` — adds and populates a new company-ID column in
+   web employee records; requires migrations 012 and 006.
+10. `014_prb_quote_internal_remarks.sql` — adds staff-only quote remarks.
 
-- `dbo.mCompany` must contain exactly one row before migration `012`. If it has zero or multiple rows, stop; do not edit company data to make the migration pass.
-- Do **not** run `009_prb_quote_line_discounts.sql`, `010_prb_quote_carryforward_credit.sql`, or `011_prb_quote_gst_snapshot.sql` for a clean legacy-only database. Their columns are included in migration `001`. They are retained under `existing-schema-upgrades/` for older databases that already have the web schema and are missing those fields.
-- Files under `do-not-run/` are excluded from this installation sequence. Two are drafts; the customer-specific `008_admin_prism_project18.sql` can delete a legacy project row.
-- The scripts contain `USE [Prism]`. For a rehearsal, use a fully isolated SQL Server instance with the test database named `Prism`, or have the DBA make reviewed test copies with the target database name changed. Running these files unchanged on an instance that also has production `Prism` can switch to that production database.
-- `/api/readyz` only checks that SQL can run `SELECT 1`. It does not confirm these migrations or permissions are complete.
+After each file, confirm success before opening the next. Existing-schema
+upgrades 009–011 are not part of the clean-install order. Use them only after
+the DBA inspects the customer's existing web-schema versions and columns.
+Migration 010 adds columns but intentionally leaves all existing quote rows
+unchanged.
 
-This order is based on the script dependencies in the repository. It has not yet been validated against a representative customer database. The DBA must verify the customer-specific schema and test the full sequence on a restored copy before using it in production.
+### Configure migration 002 without SQLCMD Mode
+
+At the top of `002_prb_permissions.sql`, set:
+
+```sql
+DECLARE @ExpectedDatabase sysname = N'Prism';
+DECLARE @PrismSqlUser sysname = N'prism_app';
+```
+
+Change `@ExpectedDatabase` to the exact target database name. Change
+`@PrismSqlUser` to the SQL database USER mapped to the configured SQL login; the
+login and database-user names can differ. Select that database in SSMS and run
+the whole file in normal Query mode. No SQLCMD variables or SQLCMD Mode are
+used.
+
+### Preconditions
+
+- Confirm there is no existing web schema to preserve before starting the
+  clean-install sequence.
+- `dbo.mCompany` must contain exactly one row before migration 012. If it has
+  zero or multiple rows, stop and request a customer-specific approved plan.
+- Run `002` only after migration 001 and after confirming the configured
+  database user exists in the selected database.
+- Do not edit customer data to force a migration to pass.
+- The scripts do not prove that every customer schema matches the expected
+  desktop schema. The DBA must review the exact database version and objects.
 
 ## Pre-project storage candidate
 
-`015_prb_preproject_storage.sql` is an additive, database-name-guarded migration
-for the application's pre-project workflow. It has not been integration-tested
-on SQL Server and is not part of the approved clean-install sequence. It must
-be reviewed and tested on a representative isolated database before production
-use. It does not migrate existing desktop projects. The older files in
-`do-not-run/` remain excluded.
+`015_prb_preproject_storage.sql` is a candidate schema addition for the
+application's pre-project workflow. It has an editable `@ExpectedDatabase`
+guard and does not move or delete desktop project rows, but has not been
+integration-tested against SQL Server. It is not an approved standard
+migration. The DBA must review it and test it on a representative isolated
+restored database before any customer production use.
+
+The files in `do-not-run/` are not part of the installation sequence or client
+release package. The project-specific deletion migration and project-move
+draft are replaced by blocked stubs in the active tree. Their original
+contents are only in the archived `v1/` folder in the source repository.

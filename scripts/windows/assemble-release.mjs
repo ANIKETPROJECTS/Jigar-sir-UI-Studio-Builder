@@ -60,6 +60,17 @@ try {
   ];
   const migrationRoot = join(repository, "artifacts/api-server/migrations");
   for (const name of migrationNames) cpSync(join(migrationRoot, name), join(output, "database", name));
+  const upgradeNames = [
+    "009_prb_quote_line_discounts.sql",
+    "010_prb_quote_carryforward_credit.sql",
+    "011_prb_quote_gst_snapshot.sql",
+    "README.md",
+  ];
+  const upgradeRoot = join(migrationRoot, "existing-schema-upgrades");
+  mkdirSync(join(output, "database", "existing-schema-upgrades"), { recursive: true });
+  for (const name of upgradeNames) {
+    cpSync(join(upgradeRoot, name), join(output, "database", "existing-schema-upgrades", name));
+  }
   mkdirSync(join(output, "database", "pending-review"));
   const shippedReference = join(repository, "scripts/windows/packaging-resources/015_prb_preproject_storage.sql");
   const preProjectReference = existsSync(shippedReference)

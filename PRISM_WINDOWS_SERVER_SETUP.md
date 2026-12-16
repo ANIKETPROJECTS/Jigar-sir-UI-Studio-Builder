@@ -147,7 +147,7 @@ The application connects directly to the configured host and port. Production de
 
 For an update, stop the running API service before the DBA applies any approved database migration. Apply only the migrations required for that release; do not repeat the clean-install sequence. Start or switch to the new release only after the DBA confirms the migration succeeded.
 
-The application does not create or migrate tables when it starts. The ordered legacy-database install list is in [the migration README](artifacts/api-server/migrations/README.md); scripts target `USE [Prism]`. The dependencies are in the source, but they do not prove that a particular customer database is compatible. The DBA must inspect `mkt.PRB_SchemaVersion`, confirm the desktop schema and data, take a restorable backup, and decide which scripts are missing before running anything.
+The application does not create or migrate tables when it starts. The ordered legacy-database install list is in [the migration README](artifacts/api-server/migrations/README.md). Each current script declares `@ExpectedDatabase` and checks the selected SSMS database; it does not issue `USE [Prism]`. The scripts run in ordinary SSMS Query mode without SQLCMD Mode. The DBA must inspect `mkt.PRB_SchemaVersion`, confirm the desktop schema and data, take a restorable backup, and decide which scripts are missing before running anything.
 
 For a new web-module schema on a supported existing desktop database, the documented dependency order is:
 
@@ -162,13 +162,13 @@ For a new web-module schema on a supported existing desktop database, the docume
 9. `013_prb_employee_company.sql` — after `012` and `006`.
 10. `014_prb_quote_internal_remarks.sql` — after `013`.
 
-Migrations `existing-schema-upgrades\009_prb_quote_line_discounts.sql`, `existing-schema-upgrades\010_prb_quote_carryforward_credit.sql`, and `existing-schema-upgrades\011_prb_quote_gst_snapshot.sql` add fields already present in `001` for new schemas. On an older installation, the DBA must inspect the current columns and apply only the required scripts. Migration `010` also updates eligible draft quotes; the DBA must review that data effect.
+Migrations `existing-schema-upgrades\009_prb_quote_line_discounts.sql`, `existing-schema-upgrades\010_prb_quote_carryforward_credit.sql`, and `existing-schema-upgrades\011_prb_quote_gst_snapshot.sql` add fields already present in `001` for new schemas. On an older installation, the DBA must inspect the current columns and apply only the required scripts. Migration `010` adds columns without updating existing quote rows.
 
-`002_prb_permissions.sql` has a SQLCMD variable named `PrismSqlUser`, initially set to `prism_app`. The DBA must make a reviewed copy with the database user principal name, ensure the SQL login named in `PRISM_SQL_USER` maps to that database user, and run the script with **Query > SQLCMD Mode** enabled in SSMS (or with `sqlcmd`). The login and database-user names are usually the same, but the DBA must confirm the mapping.
+At the top of each migration, set `@ExpectedDatabase` to the exact target name and select that database in SSMS before running the full file. In `002_prb_permissions.sql`, also set `@PrismSqlUser` to the database user mapped to the application SQL login. The script uses regular T-SQL variables; SQLCMD Mode and `sqlcmd` are not required.
 
 Migration `012` updates web-owned `mkt` company assignments and refuses to continue unless the legacy `dbo.mCompany` table has exactly one company. If the customer database has zero or multiple companies, stop and get an approved migration plan; do not change records to make the script pass.
 
-The `do-not-run` subfolder preserves the `008` drafts and customer-specific `008_admin_prism_project18.sql`; do not run them as general migrations.
+The `do-not-run` subfolder is excluded from normal migration order. The project-specific deletion migration and project-move draft are disabled in the current tree. The original migration files are preserved in `migrations\v1` for reference only; do not run archived files.
 
 The DBA must still test the applicable sequence against a representative restored database and obtain business approval. Stop if the customer schema, company count, migration result, or restore readiness is uncertain. No database migrations were run to prepare this guide.
 

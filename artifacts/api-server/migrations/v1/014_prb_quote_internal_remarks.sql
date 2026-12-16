@@ -1,0 +1,45 @@
+USE [Prism];
+GO
+
+/*
+  Add staff-only internal remarks to web quotations.
+  ScopeOfWork remains the client-facing quotation description.
+  This script changes only the web module's mkt schema.
+  Review and run as a Prism database administrator.
+*/
+SET XACT_ABORT ON;
+BEGIN TRY
+  BEGIN TRANSACTION;
+
+  IF OBJECT_ID(N'mkt.PRB_QuoteMain', N'U') IS NULL
+    RAISERROR ('Install migration 001 before this migration.', 16, 1);
+
+  IF OBJECT_ID(N'mkt.PRB_SchemaVersion', N'U') IS NULL
+    RAISERROR ('Install migration 001 before this migration.', 16, 1);
+
+  IF NOT EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo=13)
+    RAISERROR ('Run migration 013 before this migration.', 16, 1);
+
+  IF COL_LENGTH(N'mkt.PRB_QuoteMain', N'InternalRemarks') IS NULL
+  BEGIN
+    ALTER TABLE [mkt].[PRB_QuoteMain]
+      ADD [InternalRemarks] nvarchar(max) NOT NULL
+        CONSTRAINT [DF_PRB_QuoteMain_InternalRemarks] DEFAULT (N'');
+  END;
+
+  IF NOT EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo=14)
+  BEGIN
+    INSERT INTO mkt.PRB_SchemaVersion (VersionNo, Description)
+    VALUES (14, N'Internal remarks on web quotations');
+  END;
+
+  COMMIT TRANSACTION;
+END TRY
+BEGIN CATCH
+  IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+  DECLARE @ErrorMessage nvarchar(4000) = ERROR_MESSAGE();
+  DECLARE @ErrorSeverity int = ERROR_SEVERITY();
+  DECLARE @ErrorState int = ERROR_STATE();
+  RAISERROR (@ErrorMessage, @ErrorSeverity, @ErrorState);
+END CATCH;
+GO

@@ -1,5 +1,10 @@
-USE [Prism];
-GO
+-- Set this to the exact target database, then select that database in SSMS.
+DECLARE @ExpectedDatabase sysname = N'Prism';
+IF DB_NAME() <> @ExpectedDatabase
+BEGIN
+  RAISERROR ('Selected database does not match @ExpectedDatabase. No migration was run.', 16, 1);
+  RETURN;
+END;
 
 /*
   Adds per-service discounts to web quote lines.
