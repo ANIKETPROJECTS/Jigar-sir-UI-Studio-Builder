@@ -151,7 +151,7 @@ The application does not create or migrate tables when it starts. The ordered le
 
 For a new web-module schema on a supported existing desktop database, the documented dependency order is:
 
-1. `001_prb_schema.sql`
+1. `001_prb_schema.sql` — only when the web-module `mkt.PRB_*` schema is not already complete.
 2. `002_prb_permissions.sql`
 3. `003_prb_web_users.sql`
 4. `004_prb_web_clients.sql`
@@ -165,6 +165,8 @@ For a new web-module schema on a supported existing desktop database, the docume
 Migrations `existing-schema-upgrades\009_prb_quote_line_discounts.sql`, `existing-schema-upgrades\010_prb_quote_carryforward_credit.sql`, and `existing-schema-upgrades\011_prb_quote_gst_snapshot.sql` add fields already present in `001` for new schemas. On an older installation, the DBA must inspect the current columns and apply only the required scripts. Migration `010` adds columns without updating existing quote rows.
 
 At the top of each migration, set `@ExpectedDatabase` to the exact target name and select that database in SSMS before running the full file. In `002_prb_permissions.sql`, also set `@PrismSqlUser` to the database user mapped to the application SQL login. The script uses regular T-SQL variables; SQLCMD Mode and `sqlcmd` are not required.
+
+If the database already has every `mkt.PRB_*` table required by `002_prb_permissions.sql`, the DBA may skip `001`; `002` checks the required tables directly and does not require a version-1 marker. The legacy `dbo` Prism tables alone do not satisfy this check: `001` creates the separate web-module schema. Later scripts still enforce their own version and prerequisite checks.
 
 Migration `012` backfills web-owned `mkt` company assignments and requires exactly one `dbo.mCompany` row. If the table is empty, it inserts the Demo Studios example row; this is for demo/test databases only. For a live client, the DBA must set up the client's real company through the approved desktop process before running migration 012. If there are multiple company rows, stop and get an approved migration plan. Existing company rows are never updated or deleted by migration 012.
 

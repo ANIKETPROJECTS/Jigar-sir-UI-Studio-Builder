@@ -9,7 +9,9 @@ END;
 
 /*
   Least-privilege access for PRISM Pre-Booking.
-  Run after 001_prb_schema.sql in the selected target database.
+  For a new web schema, run after 001_prb_schema.sql. A database with the
+  complete existing mkt tables listed below may skip 001; this script checks
+  the required objects directly instead of relying on a version marker.
   This grants no DDL rights on dbo and does not revoke existing desktop grants.
 */
 IF USER_ID(@PrismSqlUser) IS NULL
@@ -18,15 +20,41 @@ BEGIN
   RETURN;
 END;
 
-IF SCHEMA_ID(N'mkt') IS NULL OR OBJECT_ID(N'mkt.PRB_SchemaVersion', N'U') IS NULL
+IF SCHEMA_ID(N'mkt') IS NULL
 BEGIN
-  RAISERROR ('Run 001_prb_schema.sql successfully before granting mkt permissions.', 16, 1);
+  RAISERROR ('The mkt web-module schema is missing. Run 001_prb_schema.sql for a new web schema; existing dbo desktop tables alone are not a replacement.', 16, 1);
   RETURN;
 END;
 
-IF NOT EXISTS (SELECT 1 FROM [mkt].[PRB_SchemaVersion] WHERE [VersionNo] = 1)
+DECLARE @RequiredMktTables TABLE ([TableName] sysname NOT NULL PRIMARY KEY);
+INSERT INTO @RequiredMktTables ([TableName])
+VALUES
+  (N'PRB_Enquiry'),
+  (N'PRB_EnquiryInteraction'),
+  (N'PRB_QuoteMain'),
+  (N'PRB_QuoteDet'),
+  (N'PRB_ProjectMkt'),
+  (N'PRB_StatusMap'),
+  (N'PRB_ProjectEstimate'),
+  (N'PRB_ProjectRole'),
+  (N'PRB_ProjectSocial'),
+  (N'PRB_MessageOut'),
+  (N'PRB_MsgTemplate'),
+  (N'PRB_Lookup'),
+  (N'PRB_Config'),
+  (N'PRB_WebLogin'),
+  (N'PRB_UserRights'),
+  (N'PRB_NumberSeries'),
+  (N'PRB_IdCounter'),
+  (N'PRB_AuditLog');
+
+IF EXISTS (
+  SELECT 1
+  FROM @RequiredMktTables AS requiredTable
+  WHERE OBJECT_ID(N'mkt.' + QUOTENAME(requiredTable.[TableName]), N'U') IS NULL
+)
 BEGIN
-  RAISERROR ('Migration version 1 is not installed. Run 001_prb_schema.sql successfully first.', 16, 1);
+  RAISERROR ('One or more required mkt.PRB tables are missing. Run 001_prb_schema.sql for a new web schema; do not run it over existing application data without DBA review.', 16, 1);
   RETURN;
 END;
 

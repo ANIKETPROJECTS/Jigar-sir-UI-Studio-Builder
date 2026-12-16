@@ -53,3 +53,11 @@ test("company migration inserts the demo company only into an empty table", () =
   assert.doesNotMatch(sql, /^\s*UPDATE\s+dbo\.mCompany/im);
   assert.doesNotMatch(sql, /^\s*DELETE\s+(?:\w+\s+FROM|FROM)\s+dbo\.mCompany/im);
 });
+
+test("permissions migration accepts a complete existing web schema without a version marker", () => {
+  const sql = withoutComments(readFileSync(join(migrationRoot, "002_prb_permissions.sql"), "utf8"));
+  assert.doesNotMatch(sql, /PRB_SchemaVersion|VersionNo/i);
+  assert.match(sql, /DECLARE\s+@RequiredMktTables\s+TABLE/i);
+  assert.match(sql, /OBJECT_ID\(N'mkt\.'\s*\+\s*QUOTENAME\(requiredTable\.\[TableName\]\),\s*N'U'\)/i);
+  assert.match(sql, /PRB_AuditLog/);
+});
