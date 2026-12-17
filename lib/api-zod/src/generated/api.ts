@@ -912,6 +912,82 @@ export const GetPrismActivityResponse = zod.object({
 
 
 /**
+ * @summary Get company-scoped administrator analytics
+ */
+export const GetPrismAnalyticsQueryParams = zod.object({
+  "from": zod.date(),
+  "to": zod.date()
+})
+
+export const GetPrismAnalyticsResponse = zod.object({
+  "from": zod.coerce.date(),
+  "to": zod.coerce.date(),
+  "summary": zod.object({
+  "enquiriesCreated": zod.int(),
+  "openEnquiries": zod.int(),
+  "overdueFollowUps": zod.int(),
+  "loggedInteractions": zod.int(),
+  "activeProjects": zod.int(),
+  "quotesCreated": zod.int()
+}),
+  "stages": zod.array(zod.object({
+  "stage": zod.string(),
+  "count": zod.int(),
+  "expectedValue": zod.number()
+})),
+  "monthlyTrend": zod.array(zod.object({
+  "month": zod.string(),
+  "enquiries": zod.int(),
+  "interactions": zod.int(),
+  "quotes": zod.int()
+})),
+  "quoteStatuses": zod.array(zod.object({
+  "status": zod.string(),
+  "count": zod.int()
+})),
+  "projectStatuses": zod.array(zod.object({
+  "status": zod.string(),
+  "count": zod.int()
+})),
+  "marketingOwners": zod.array(zod.object({
+  "userId": zod.int(),
+  "name": zod.string(),
+  "enquiriesCreated": zod.int(),
+  "openEnquiries": zod.int(),
+  "wonEnquiries": zod.int(),
+  "lostEnquiries": zod.int(),
+  "overdueFollowUps": zod.int(),
+  "expectedPipelineValue": zod.number(),
+  "loggedInteractions": zod.int()
+})),
+  "overdueFollowUps": zod.array(zod.object({
+  "enquiryId": zod.int(),
+  "enquiryNo": zod.string(),
+  "clientName": zod.string(),
+  "stage": zod.string(),
+  "ownerName": zod.string(),
+  "nextFollowUpDate": zod.coerce.date(),
+  "daysOverdue": zod.int(),
+  "expectedValue": zod.number()
+})),
+  "clientJourney": zod.array(zod.object({
+  "enquiryId": zod.int(),
+  "enquiryNo": zod.string(),
+  "clientId": zod.int(),
+  "clientName": zod.string(),
+  "marketingOwner": zod.string(),
+  "enquiryStage": zod.string(),
+  "expectedValue": zod.number(),
+  "nextFollowUpDate": zod.coerce.date().nullable(),
+  "projectId": zod.int().nullable(),
+  "projectName": zod.string().nullable(),
+  "projectStatus": zod.string().nullable(),
+  "projectOwner": zod.string().nullable()
+}))
+})
+
+
+/**
  * @summary Get the current web session
  */
 export const GetAuthSessionResponse = zod.object({

@@ -227,6 +227,35 @@ paths:
           description: Administrator access required
         "503":
           description: PRISM activity table is not installed
+  /prism/analytics:
+    get:
+      operationId: getPrismAnalytics
+      tags: [prism]
+      summary: Get company-scoped administrator analytics
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date }
+      responses:
+        "200":
+          description: Aggregated PRISM marketing and project analytics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrismAnalyticsResponse"
+        "400":
+          description: Invalid date range
+        "401":
+          description: Sign-in required
+        "403":
+          description: Administrator access required
+        "503":
+          description: Required PRISM analytics tables are not installed
   /auth/session:
     get:
       operationId: getAuthSession
@@ -962,6 +991,106 @@ components:
         ArchivedAt: { type: string, format: date-time }
       discriminator:
         propertyName: action
+    PrismAnalyticsSummary:
+      type: object
+      required: [enquiriesCreated, openEnquiries, overdueFollowUps, loggedInteractions, activeProjects, quotesCreated]
+      properties:
+        enquiriesCreated: { type: integer }
+        openEnquiries: { type: integer }
+        overdueFollowUps: { type: integer }
+        loggedInteractions: { type: integer }
+        activeProjects: { type: integer }
+        quotesCreated: { type: integer }
+    PrismAnalyticsStage:
+      type: object
+      required: [stage, count, expectedValue]
+      properties:
+        stage: { type: string }
+        count: { type: integer }
+        expectedValue: { type: number }
+    PrismAnalyticsTrend:
+      type: object
+      required: [month, enquiries, interactions, quotes]
+      properties:
+        month: { type: string }
+        enquiries: { type: integer }
+        interactions: { type: integer }
+        quotes: { type: integer }
+    PrismAnalyticsStatusCount:
+      type: object
+      required: [status, count]
+      properties:
+        status: { type: string }
+        count: { type: integer }
+    PrismAnalyticsMarketingOwner:
+      type: object
+      required: [userId, name, enquiriesCreated, openEnquiries, wonEnquiries, lostEnquiries, overdueFollowUps, expectedPipelineValue, loggedInteractions]
+      properties:
+        userId: { type: integer }
+        name: { type: string }
+        enquiriesCreated: { type: integer }
+        openEnquiries: { type: integer }
+        wonEnquiries: { type: integer }
+        lostEnquiries: { type: integer }
+        overdueFollowUps: { type: integer }
+        expectedPipelineValue: { type: number }
+        loggedInteractions: { type: integer }
+    PrismAnalyticsOverdueFollowUp:
+      type: object
+      required: [enquiryId, enquiryNo, clientName, stage, ownerName, nextFollowUpDate, daysOverdue, expectedValue]
+      properties:
+        enquiryId: { type: integer }
+        enquiryNo: { type: string }
+        clientName: { type: string }
+        stage: { type: string }
+        ownerName: { type: string }
+        nextFollowUpDate: { type: string, format: date }
+        daysOverdue: { type: integer }
+        expectedValue: { type: number }
+    PrismAnalyticsClientJourney:
+      type: object
+      required: [enquiryId, enquiryNo, clientId, clientName, marketingOwner, enquiryStage, expectedValue, nextFollowUpDate, projectId, projectName, projectStatus, projectOwner]
+      properties:
+        enquiryId: { type: integer }
+        enquiryNo: { type: string }
+        clientId: { type: integer }
+        clientName: { type: string }
+        marketingOwner: { type: string }
+        enquiryStage: { type: string }
+        expectedValue: { type: number }
+        nextFollowUpDate: { type: string, format: date, nullable: true }
+        projectId: { type: integer, nullable: true }
+        projectName: { type: string, nullable: true }
+        projectStatus: { type: string, nullable: true }
+        projectOwner: { type: string, nullable: true }
+    PrismAnalyticsResponse:
+      type: object
+      required: [from, to, summary, stages, monthlyTrend, quoteStatuses, projectStatuses, marketingOwners, overdueFollowUps, clientJourney]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        summary: { $ref: "#/components/schemas/PrismAnalyticsSummary" }
+        stages:
+          type: array
+          items: { $ref: "#/components/schemas/PrismAnalyticsStage" }
+        monthlyTrend:
+          type: array
+          items: { $ref: "#/components/schemas/PrismAnalyticsTrend" }
+        quoteStatuses:
+          type: array
+          items: { $ref: "#/components/schemas/PrismAnalyticsStatusCount" }
+        projectStatuses:
+          type: array
+          items: { $ref: "#/components/schemas/PrismAnalyticsStatusCount" }
+        marketingOwners:
+          type: array
+          items: { $ref: "#/components/schemas/PrismAnalyticsMarketingOwner" }
+        overdueFollowUps:
+          type: array
+          items: { $ref: "#/components/schemas/PrismAnalyticsOverdueFollowUp" }
+        clientJourney:
+          type: array
+          items: { $ref: "#/components/schemas/PrismAnalyticsClientJourney" }
     PrismCommandResult:
       type: object
       required: [affectedId, snapshot]

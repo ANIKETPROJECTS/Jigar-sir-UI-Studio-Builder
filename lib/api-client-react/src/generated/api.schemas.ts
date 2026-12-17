@@ -1449,6 +1449,89 @@ export interface ArchiveCommand {
 
 export type PrismCommandInput = ClientCommand | ProjectCommand | EnquiryCommand | InteractionCommand | QuoteCommand | QuoteStatusCommand | DeliveryStatusCommand | NegotiationApprovalCommand | AddLookupCommand | ArchiveCommand;
 
+export interface PrismAnalyticsSummary {
+  enquiriesCreated: number;
+  openEnquiries: number;
+  overdueFollowUps: number;
+  loggedInteractions: number;
+  activeProjects: number;
+  quotesCreated: number;
+}
+
+export interface PrismAnalyticsStage {
+  stage: string;
+  count: number;
+  expectedValue: number;
+}
+
+export interface PrismAnalyticsTrend {
+  month: string;
+  enquiries: number;
+  interactions: number;
+  quotes: number;
+}
+
+export interface PrismAnalyticsStatusCount {
+  status: string;
+  count: number;
+}
+
+export interface PrismAnalyticsMarketingOwner {
+  userId: number;
+  name: string;
+  enquiriesCreated: number;
+  openEnquiries: number;
+  wonEnquiries: number;
+  lostEnquiries: number;
+  overdueFollowUps: number;
+  expectedPipelineValue: number;
+  loggedInteractions: number;
+}
+
+export interface PrismAnalyticsOverdueFollowUp {
+  enquiryId: number;
+  enquiryNo: string;
+  clientName: string;
+  stage: string;
+  ownerName: string;
+  nextFollowUpDate: string;
+  daysOverdue: number;
+  expectedValue: number;
+}
+
+export interface PrismAnalyticsClientJourney {
+  enquiryId: number;
+  enquiryNo: string;
+  clientId: number;
+  clientName: string;
+  marketingOwner: string;
+  enquiryStage: string;
+  expectedValue: number;
+  /** @nullable */
+  nextFollowUpDate: string | null;
+  /** @nullable */
+  projectId: number | null;
+  /** @nullable */
+  projectName: string | null;
+  /** @nullable */
+  projectStatus: string | null;
+  /** @nullable */
+  projectOwner: string | null;
+}
+
+export interface PrismAnalyticsResponse {
+  from: string;
+  to: string;
+  summary: PrismAnalyticsSummary;
+  stages: PrismAnalyticsStage[];
+  monthlyTrend: PrismAnalyticsTrend[];
+  quoteStatuses: PrismAnalyticsStatusCount[];
+  projectStatuses: PrismAnalyticsStatusCount[];
+  marketingOwners: PrismAnalyticsMarketingOwner[];
+  overdueFollowUps: PrismAnalyticsOverdueFollowUp[];
+  clientJourney: PrismAnalyticsClientJourney[];
+}
+
 export interface PrismCommandResult {
   affectedId: number;
   snapshot: PrismBootstrap;
@@ -1532,4 +1615,9 @@ export const GetPrismActivityPageSize = {
   NUMBER_50: 50,
   NUMBER_100: 100,
 } as const;
+
+export type GetPrismAnalyticsParams = {
+from: string;
+to: string;
+};
 

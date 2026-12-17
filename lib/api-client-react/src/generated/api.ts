@@ -30,11 +30,13 @@ import type {
   AuthSession,
   EmployeeArchiveInput,
   GetPrismActivityParams,
+  GetPrismAnalyticsParams,
   GetPrismAttachmentParams,
   HealthStatus,
   ManagedWebUser,
   ManagedWebUserInput,
   PrismActivityPage,
+  PrismAnalyticsResponse,
   PrismBootstrap,
   PrismCommandInput,
   PrismCommandResult,
@@ -942,6 +944,114 @@ export function useGetPrismActivity<TData = Awaited<ReturnType<typeof getPrismAc
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetPrismActivityQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetPrismAnalyticsUrl = (params: GetPrismAnalyticsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/prism/analytics?${stringifiedParams}` : `/api/prism/analytics`
+}
+
+/**
+ * @summary Get company-scoped administrator analytics
+ */
+export const getPrismAnalytics = async (params: GetPrismAnalyticsParams, options?: Parameters<typeof customFetch>[1]): Promise<PrismAnalyticsResponse> => {
+
+  return customFetch<PrismAnalyticsResponse>(getGetPrismAnalyticsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPrismAnalyticsQueryKey = (params?: GetPrismAnalyticsParams,) => {
+    return [
+    `/api/prism/analytics`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetPrismAnalyticsQueryOptions = <TData = Awaited<ReturnType<typeof getPrismAnalytics>>, TError = ErrorType<void>>(params: GetPrismAnalyticsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPrismAnalytics>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPrismAnalyticsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPrismAnalytics>>> = ({ signal }) => getPrismAnalytics(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPrismAnalytics>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetPrismAnalyticsQueryResult = NonNullable<Awaited<ReturnType<typeof getPrismAnalytics>>>
+export type GetPrismAnalyticsQueryError = ErrorType<void>
+
+
+export function useGetPrismAnalytics<TData = Awaited<ReturnType<typeof getPrismAnalytics>>, TError = ErrorType<void>>(
+ params: GetPrismAnalyticsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPrismAnalytics>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPrismAnalytics>>,
+          TError,
+          Awaited<ReturnType<typeof getPrismAnalytics>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPrismAnalytics<TData = Awaited<ReturnType<typeof getPrismAnalytics>>, TError = ErrorType<void>>(
+ params: GetPrismAnalyticsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPrismAnalytics>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPrismAnalytics>>,
+          TError,
+          Awaited<ReturnType<typeof getPrismAnalytics>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPrismAnalytics<TData = Awaited<ReturnType<typeof getPrismAnalytics>>, TError = ErrorType<void>>(
+ params: GetPrismAnalyticsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPrismAnalytics>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get company-scoped administrator analytics
+ */
+
+export function useGetPrismAnalytics<TData = Awaited<ReturnType<typeof getPrismAnalytics>>, TError = ErrorType<void>>(
+ params: GetPrismAnalyticsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPrismAnalytics>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetPrismAnalyticsQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

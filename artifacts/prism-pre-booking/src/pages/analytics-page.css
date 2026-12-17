@@ -1,0 +1,216 @@
+.analytics-page {
+  --analytics-green: #44986d;
+  --analytics-orange: #b87335;
+  --analytics-surface: hsl(var(--card));
+  --analytics-border: hsl(var(--border));
+  --analytics-muted-bg: hsl(var(--muted) / 0.58);
+  background:
+    radial-gradient(ellipse at 8% 0%, hsl(185 29% 83% / 0.22), transparent 31rem),
+    hsl(var(--background));
+}
+
+.analytics-page .analytics-surface {
+  background-color: var(--analytics-surface);
+  border-color: var(--analytics-border);
+  box-shadow: 0 1px 2px hsl(180 30% 20% / 0.025);
+}
+
+.analytics-page .analytics-filter-bar,
+.analytics-page .analytics-footnote {
+  background: var(--analytics-muted-bg);
+  border-color: var(--analytics-border);
+}
+
+.analytics-page .analytics-icon-button {
+  display: inline-flex;
+  height: 2.1rem;
+  width: 2.1rem;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--analytics-border);
+  border-radius: 0.65rem;
+  color: hsl(var(--muted-foreground));
+  transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+
+.analytics-page .analytics-icon-button:hover:not(:disabled) {
+  color: hsl(var(--primary));
+  border-color: hsl(var(--primary) / 0.4);
+  background: hsl(var(--primary) / 0.06);
+  transform: translateY(-1px);
+}
+
+.analytics-page .analytics-icon-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.38;
+}
+
+.analytics-page .analytics-toolbar-button,
+.analytics-page .analytics-toolbar-select {
+  display: inline-flex;
+  min-height: 2.55rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border: 1px solid var(--analytics-border);
+  border-radius: 0.75rem;
+  background: var(--analytics-surface);
+  padding: 0 0.85rem;
+  color: hsl(var(--foreground));
+  font-size: 0.78rem;
+  font-weight: 600;
+  transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+
+.analytics-page .analytics-toolbar-button:hover:not(:disabled),
+.analytics-page .analytics-toolbar-select:hover {
+  border-color: hsl(var(--primary) / 0.42);
+  background: hsl(var(--primary) / 0.055);
+}
+
+.analytics-page .analytics-toolbar-button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.analytics-page .analytics-toolbar-button:disabled {
+  cursor: wait;
+  opacity: 0.62;
+}
+
+.analytics-page .analytics-primary-button {
+  border-color: hsl(var(--primary));
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+
+.analytics-page .analytics-primary-button:hover:not(:disabled) {
+  background: hsl(var(--primary) / 0.91);
+  color: hsl(var(--primary-foreground));
+}
+
+.analytics-page .analytics-toolbar-select select {
+  max-width: 9rem;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+
+.analytics-page .analytics-toolbar-select option {
+  color: hsl(var(--foreground));
+  background: hsl(var(--card));
+}
+
+.analytics-page .analytics-preset {
+  min-height: 2rem;
+  border: 1px solid transparent;
+  border-radius: 0.65rem;
+  padding: 0 0.7rem;
+  color: hsl(var(--muted-foreground));
+  font-size: 0.72rem;
+  font-weight: 600;
+  transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease;
+}
+
+.analytics-page .analytics-preset:hover {
+  color: hsl(var(--foreground));
+  background: hsl(var(--card));
+}
+
+.analytics-page .analytics-preset-active {
+  border-color: hsl(var(--primary) / 0.2);
+  background: hsl(var(--primary) / 0.1);
+  color: hsl(var(--primary));
+}
+
+.analytics-page .analytics-date-field {
+  display: flex;
+  min-width: 8.7rem;
+  flex-direction: column;
+  gap: 0.25rem;
+  color: hsl(var(--muted-foreground));
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.analytics-page .analytics-date-field input {
+  min-height: 2.25rem;
+  min-width: 0;
+  border: 1px solid var(--analytics-border);
+  border-radius: 0.6rem;
+  background: var(--analytics-surface);
+  padding: 0 0.55rem;
+  color: hsl(var(--foreground));
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: normal;
+  color-scheme: light;
+}
+
+.dark .analytics-page .analytics-date-field input {
+  color-scheme: dark;
+}
+
+.analytics-page .analytics-date-field input:focus-visible,
+.analytics-page .analytics-toolbar-button:focus-visible,
+.analytics-page .analytics-toolbar-select:focus-within,
+.analytics-page .analytics-preset:focus-visible,
+.analytics-page .analytics-icon-button:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+
+.analytics-page .analytics-empty-banner {
+  border-color: hsl(39 64% 57% / 0.35);
+  background: hsl(39 74% 52% / 0.075);
+}
+
+.analytics-page .analytics-empty-banner > span {
+  color: var(--analytics-orange);
+  background: hsl(39 74% 52% / 0.12);
+}
+
+.analytics-page .num {
+  font-variant-numeric: tabular-nums;
+}
+
+@media print {
+  body:has(.analytics-page) aside,
+  body:has(.analytics-page) header,
+  body:has(.analytics-page) nav {
+    display: none !important;
+  }
+
+  body:has(.analytics-page) main {
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+
+  .analytics-page {
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+    padding: 0 !important;
+    color: #1f3132 !important;
+  }
+
+  .analytics-page .analytics-surface,
+  .analytics-page .analytics-filter-bar,
+  .analytics-page .analytics-footnote {
+    break-inside: avoid;
+    box-shadow: none;
+    background: #fff !important;
+  }
+
+  .analytics-page .analytics-icon-button,
+  .analytics-page .analytics-toolbar-button,
+  .analytics-page .analytics-toolbar-select {
+    display: none !important;
+  }
+}

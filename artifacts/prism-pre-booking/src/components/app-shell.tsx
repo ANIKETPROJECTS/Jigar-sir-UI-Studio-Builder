@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation } from 'wouter';
-import { Briefcase, Building2, ChevronDown, ContactRound, FilePlus2, FolderPlus, LogOut, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Sun, UserPlus } from 'lucide-react';
+import { Briefcase, Building2, ChartNoAxesCombined, ChevronDown, ContactRound, FilePlus2, FolderPlus, LogOut, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Sun, UserPlus } from 'lucide-react';
 import workspaceIcon from '@/assets/navigation/workspace.png';
 import enquiriesIcon from '@/assets/navigation/enquiries.png';
 import quotesIcon from '@/assets/navigation/quotes.png';
@@ -31,6 +31,7 @@ const NAV = [
   { href: '/projects', label: 'Projects', menu: 'projects', icon: projectsIcon, match: (p: string) => p.startsWith('/projects') },
   { href: '/archive', label: 'Archive', menu: 'archive', icon: archiveIcon, match: (p: string) => p.startsWith('/archive') },
   { href: '/activity', label: 'Activity Log', menu: 'activity', icon: activityIcon, match: (p: string) => p.startsWith('/activity') },
+  { href: '/analytics', label: 'Analytics', menu: 'analytics', icon: null, adminOnly: true, match: (p: string) => p.startsWith('/analytics') },
   { href: '/users', label: 'Users', menu: 'users', icon: usersIcon, match: (p: string) => p.startsWith('/users') },
 ];
 
@@ -38,6 +39,11 @@ const hiddenModules = new Set(['enquiries', 'quotes', 'contacts']);
 
 function NavigationIcon({ src, className }: { src: string; className?: string }) {
   return <span aria-hidden="true" className={cn('inline-block shrink-0 bg-current', className)} style={{ mask: `url("${src}") center / contain no-repeat`, WebkitMask: `url("${src}") center / contain no-repeat` }} />;
+}
+
+function NavigationGlyph({ menu, src, className }: { menu: string; src: string | null; className?: string }) {
+  if (menu === 'analytics') return <ChartNoAxesCombined aria-hidden="true" className={className} />;
+  return <NavigationIcon src={src ?? ''} className={className} />;
 }
 
 export function useGuardedNavigate() {
@@ -75,6 +81,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [ui]);
 
   const custName = (id: number) => db.customers.find((c) => c.CustId === id)?.CustName ?? '';
+  const visibleNav = NAV.filter((item) =>
+    (item.adminOnly ? auth.user?.AdminFlg === 'Y' : db.menus.includes(item.menu)) &&
+    !hiddenModules.has(item.menu),
+  );
 
   return (
     <div className="flex h-[100dvh] w-full overflow-hidden bg-background">
@@ -87,7 +97,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </span>
         </button>
         <nav className="flex flex-col gap-1">
-          {NAV.filter((n) => db.menus.includes(n.menu) && !hiddenModules.has(n.menu)).map((n) => {
+          {visibleNav.map((n) => {
             const active = n.match(loc);
             return (
               <Tooltip key={n.href}>
@@ -101,7 +111,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     )}
                   >
                     {active && <span className="absolute -left-3 top-2.5 h-6 w-1 rounded-r-full bg-primary xl:-left-3" />}
-                    <NavigationIcon src={n.icon} className="h-[19px] w-[19px]" />
+                    <NavigationGlyph menu={n.menu} src={n.icon} className="h-[19px] w-[19px]" />
                     <span className="hidden xl:inline">{n.label}</span>
                   </button>
                 </TooltipTrigger>
@@ -191,10 +201,10 @@ export function AppShell({ children }: { children: ReactNode }) {
         <main className="min-h-0 flex-1 overflow-hidden pb-14 md:pb-0">{children}</main>
 
         {/* Mobile bottom nav */}
-        <nav className="fixed inset-x-0 bottom-0 z-40 flex h-14 border-t bg-card md:hidden">
-          {NAV.filter((n) => db.menus.includes(n.menu) && !hiddenModules.has(n.menu)).map((n) => (
-            <button key={n.href} onClick={() => nav(n.href)} className={cn('flex flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold', n.match(loc) ? 'text-primary' : 'text-muted-foreground')}>
-              <NavigationIcon src={n.icon} className="h-5 w-5" />
+        <nav aria-label="Mobile navigation" className="fixed inset-x-0 bottom-0 z-40 flex h-14 justify-start overflow-x-auto border-t bg-card md:hidden">
+          {visibleNav.map((n) => (
+            <button key={n.href} onClick={() => nav(n.href)} data-testid={`mobile-nav-${n.menu}`} className={cn('flex min-w-[64px] shrink-0 flex-col items-center justify-center gap-0.5 whitespace-nowrap px-1 text-[11px] font-semibold', n.match(loc) ? 'text-primary' : 'text-muted-foreground')}>
+              <NavigationGlyph menu={n.menu} src={n.icon} className="h-5 w-5" />
               {n.label}
             </button>
           ))}

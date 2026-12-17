@@ -21,6 +21,7 @@ import QuotesList from '@/pages/quotes-list';
 import UserManagement from '@/pages/user-management';
 import ArchiveList from '@/pages/archive-list';
 import ActivityLog from '@/pages/activity-log';
+import AnalyticsPage from '@/pages/analytics-page';
 
 const queryClient = new QueryClient();
 
@@ -35,6 +36,7 @@ function Router() {
           <Route path="/users" component={UserManagement} />
           <Route path="/archive" component={ArchiveList} />
           <Route path="/activity" component={ActivityLog} />
+          <Route path="/analytics" component={AnalyticsPage} />
           <Route path="/clients" component={ClientsList} />
           <Route path="/contacts" component={ContactsList} />
           <Route path="/clients/new">{() => <ClientForm key="new" />}</Route>
