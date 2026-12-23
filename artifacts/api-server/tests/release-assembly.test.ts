@@ -12,8 +12,7 @@ const migrationNames = [
   "001_prb_schema.sql", "002_prb_permissions.sql", "003_prb_web_users.sql",
   "004_prb_web_clients.sql", "005_prb_permissions_archive.sql", "006_prb_employee.sql",
   "007_prb_project_employee.sql", "012_prb_company_isolation.sql",
-  "013_prb_employee_company.sql", "014_prb_quote_internal_remarks.sql", "015_prb_preproject_storage.sql",
-  "README.md",
+  "013_prb_employee_company.sql", "014_prb_quote_internal_remarks.sql",
 ];
 
 function put(path: string, contents: string) {
@@ -40,9 +39,10 @@ test("release assembly excludes project source, maps and configuration and refus
     put(join(repo, "artifacts/prism-pre-booking/dist/public/index.html"), "<html></html>");
     put(join(repo, "artifacts/prism-pre-booking/dist/public/web.config"), "<configuration/>");
     for (const name of migrationNames) put(join(repo, "artifacts/api-server/migrations", name), "-- fixture");
+    put(join(repo, "artifacts/api-server/migrations/015_prb_preproject_storage.sql"), "-- candidate fixture");
     for (const name of [
       "009_prb_quote_line_discounts.sql", "010_prb_quote_carryforward_credit.sql",
-      "011_prb_quote_gst_snapshot.sql", "README.md",
+      "011_prb_quote_gst_snapshot.sql",
     ]) put(join(repo, "artifacts/api-server/migrations/existing-schema-upgrades", name), "-- upgrade fixture");
     const deploy = join(tmp, "deployed");
     put(join(deploy, "node_modules/mssql/package.json"), '{"name":"mssql"}');
@@ -55,7 +55,10 @@ test("release assembly excludes project source, maps and configuration and refus
     assert.ok(existsSync(join(out, "api/dist/index.mjs")));
     assert.ok(existsSync(join(out, "api/node_modules/mssql/package.json")));
     assert.ok(existsSync(join(out, "database/pending-review/015_prb_preproject_storage.sql")));
-    assert.ok(existsSync(join(out, "database/existing-schema-upgrades/009_prb_quote_line_discounts.sql")));
+    assert.ok(existsSync(join(out, "database/README.md")));
+    assert.ok(!existsSync(join(out, "database/existing-schema-upgrades")));
+    assert.ok(!existsSync(join(out, "database/009_prb_quote_line_discounts.sql")));
+    for (const name of migrationNames) assert.ok(existsSync(join(out, "database", name)));
     assert.ok(!existsSync(join(out, "api/dist/index.mjs.map")));
     assert.ok(!existsSync(join(out, "api/node_modules/@workspace")));
     assert.ok(!existsSync(join(out, "api/node_modules/mssql/.env.production")));

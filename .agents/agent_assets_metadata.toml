@@ -126,3 +126,17 @@ mtime_ms = 1797996177706
 storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:b752427d-869c-4eb7-926c-8a2aa099ba57/53c93443-f780-4116-b47e-97e0123ef3a5/ae598941-71af-47dc-acf9-10d5b5329c08"
 storage_version_token = "1797996200650268"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "3TU4aqt2gU_cbn30SYtT0"
+uri = "file://generated-artifacts/PRISM-1.1.1.zip"
+type = "unspecified"
+title = "PRISM 1.1.1 deployment ZIP"
+description = "Repacked with only SQL scripts 001–007, 012–014, and 015. The 009–011 upgrade scripts are excluded. Script 015 remains in pending-review because it has not been integration-tested against SQL Server."
+logical_id = "6c71cdb4-8c4e-4d3f-9c1d-179c2d3232fb"
+content_hash = "sha256:5b2c703a56f1c7b034fa61d24d328b3608f7630d205013ad440248fad8eab5db"
+size = 15520479
+mtime_ms = 1797996598199
+storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:b752427d-869c-4eb7-926c-8a2aa099ba57/6c71cdb4-8c4e-4d3f-9c1d-179c2d3232fb/acc599ed-1244-4d77-aea8-84ee7993ed54"
+storage_version_token = "1797996618959681"
+content_type = "application/octet-stream"

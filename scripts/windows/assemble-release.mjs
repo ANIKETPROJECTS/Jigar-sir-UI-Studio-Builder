@@ -56,27 +56,38 @@ try {
     "004_prb_web_clients.sql", "005_prb_permissions_archive.sql",
     "006_prb_employee.sql", "007_prb_project_employee.sql",
     "012_prb_company_isolation.sql", "013_prb_employee_company.sql",
-    "014_prb_quote_internal_remarks.sql", "README.md",
+    "014_prb_quote_internal_remarks.sql",
   ];
   const migrationRoot = join(repository, "artifacts/api-server/migrations");
   for (const name of migrationNames) cpSync(join(migrationRoot, name), join(output, "database", name));
-  const upgradeNames = [
-    "009_prb_quote_line_discounts.sql",
-    "010_prb_quote_carryforward_credit.sql",
-    "011_prb_quote_gst_snapshot.sql",
-    "README.md",
-  ];
-  const upgradeRoot = join(migrationRoot, "existing-schema-upgrades");
-  mkdirSync(join(output, "database", "existing-schema-upgrades"), { recursive: true });
-  for (const name of upgradeNames) {
-    cpSync(join(upgradeRoot, name), join(output, "database", "existing-schema-upgrades", name));
-  }
   mkdirSync(join(output, "database", "pending-review"));
   const shippedReference = join(repository, "scripts/windows/packaging-resources/015_prb_preproject_storage.sql");
   const preProjectReference = existsSync(shippedReference)
     ? shippedReference
     : join(migrationRoot, "015_prb_preproject_storage.sql");
   cpSync(preProjectReference, join(output, "database", "pending-review", "015_prb_preproject_storage.sql"));
+  writeFileSync(join(output, "database", "README.md"), [
+    "PRISM database scripts included in this release",
+    "",
+    "The package contains only these requested SQL files:",
+    "001_prb_schema.sql, 002_prb_permissions.sql, 003_prb_web_users.sql,",
+    "004_prb_web_clients.sql, 005_prb_permissions_archive.sql,",
+    "006_prb_employee.sql, 007_prb_project_employee.sql,",
+    "012_prb_company_isolation.sql, 013_prb_employee_company.sql,",
+    "014_prb_quote_internal_remarks.sql, and pending-review/015_prb_preproject_storage.sql.",
+    "",
+    "For a new web-module schema, use 001, 002, 003, 004, 005, 006, 007,",
+    "012, 013, then 014. Review prerequisites and the target database before",
+    "each run. Set each script's ExpectedDatabase value to the approved database",
+    "name and select that database in SSMS. Never run these scripts automatically.",
+    "",
+    "015 is included separately for DBA review and isolated testing. Its SQL file",
+    "states that it has not been integration-tested against SQL Server. Do not",
+    "run it in production until a DBA has reviewed and approved it.",
+    "",
+    "Existing-schema upgrade scripts 009-011 are intentionally not included.",
+    "",
+  ].join("\r\n"));
   writeFileSync(join(output, "Start-PRISM.cmd"), [
     "@echo off",
     'set "PRISM_CONFIG_DIR=D:\\PRISM\\ServerConfig"',
@@ -98,8 +109,8 @@ try {
     "Start-PRISM.cmd is an example; use a dedicated account for automatic startup.",
     "A DBA must review the scripts in database before applying any migration.",
     "Set each runnable migration's ExpectedDatabase value and select that database before execution.",
-    "database\\pending-review\\015 is NOT an approved standard migration.",
-    "It has not been integration-tested against a representative SQL Server.",
+    "database\\pending-review\\015 is included for review and isolated testing only.",
+    "It has not been integration-tested against a representative SQL Server; do not run it in production until approved.",
     "Do not run database scripts automatically or include customer credentials.",
     "Inspect built website assets before release for customer-specific content.",
     "This package has not yet been qualified on a clean Windows Server.",
