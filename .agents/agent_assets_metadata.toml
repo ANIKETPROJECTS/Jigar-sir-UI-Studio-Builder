@@ -112,3 +112,17 @@ mtime_ms = 1797344466220
 storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:b752427d-869c-4eb7-926c-8a2aa099ba57/49f5c36f-42f2-45d5-a928-fa7a39270e92/4580bbc9-a194-4f50-bd81-5d425546b6ad"
 storage_version_token = "1797344473555221"
 content_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+[[outputs]]
+id = "-H3FQe7gBTl0xO34Xz8wW"
+uri = "file://generated-artifacts/PRISM-1.1.zip"
+type = "unspecified"
+title = "PRISM 1.1 deployment ZIP"
+description = "Updated Windows deployment package with the latest application build and admin analytics. The SQL scripts are included for DBA review and are not run automatically; clean Windows Server qualification is still required."
+logical_id = "53c93443-f780-4116-b47e-97e0123ef3a5"
+content_hash = "sha256:c8f2e97f431264c573d3213e9b751884e5e465da23c76d142157d677b4377f72"
+size = 15526221
+mtime_ms = 1797996177706
+storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:b752427d-869c-4eb7-926c-8a2aa099ba57/53c93443-f780-4116-b47e-97e0123ef3a5/ae598941-71af-47dc-acf9-10d5b5329c08"
+storage_version_token = "1797996200650268"
+content_type = "application/octet-stream"

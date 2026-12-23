@@ -97,7 +97,7 @@ try {
     "Point IIS to the website folder, not to the release root or configuration.",
     "Start-PRISM.cmd is an example; use a dedicated account for automatic startup.",
     "A DBA must review the scripts in database before applying any migration.",
-    "Scripts with USE [Prism] must be reviewed and changed for a different target.",
+    "Set each runnable migration's ExpectedDatabase value and select that database before execution.",
     "database\\pending-review\\015 is NOT an approved standard migration.",
     "It has not been integration-tested against a representative SQL Server.",
     "Do not run database scripts automatically or include customer credentials.",
