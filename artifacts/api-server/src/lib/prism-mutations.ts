@@ -28,6 +28,7 @@ import {
 } from "./prism-employees";
 import { preProjectStorageInstalled, requirePreProjectStorage, validateProjectPersistence } from "./prism-preprojects";
 import { assertCompanyMember, assertCompanyRecord, companyIsolationInstalled, registerCompanyChildren, registerCompanyRecord } from "./prism-company";
+import { clientRecordStore, isNewIndependentWebClientId } from "./prism-record-store";
 
 type SqlRow = Record<string, unknown>;
 
@@ -169,7 +170,7 @@ async function saveWebClient(
     throw new ApiError(400, "Choose no more than one default contact.");
   }
 
-  const isNew = input.CustId === 0;
+  const isNew = isNewIndependentWebClientId(input.CustId);
   const clientId = isNew ? await nextWebId(transaction, "WebClient") : input.CustId;
   if (clientId >= -1) {
     throw new ApiError(400, "The independent web client ID is invalid.");
@@ -449,7 +450,7 @@ async function saveClient(
   input: ClientInput,
   isAdmin: boolean,
 ): Promise<number> {
-  if (actorId < 0 || input.CustId < 0) {
+  if (clientRecordStore(actorId, input.CustId) === "independent-web") {
     return saveWebClient(transaction, actorId, input, isAdmin);
   }
   if (input.contacts.filter((contact) => contact.DefaultFlg === "Y").length > 1) {
@@ -1543,16 +1544,22 @@ async function saveEnquiry(
       .input("CustId", sql.BigInt, input.fkCustId)
       .input("ContId", sql.BigInt, input.fkContId)
       .query<{ ContactId: number }>(webContactId ? `
-        SELECT [fkWebContactId] AS [ContactId]
-        FROM [mkt].[PRB_WebClientContact]
-        WHERE [fkWebClientId] = @CustId AND [fkWebContactId] = @ContId
+        SELECT contact.[WebContactId] AS [ContactId]
+        FROM [mkt].[PRB_WebClientContact] AS link
+        INNER JOIN [mkt].[PRB_WebContact] AS contact
+          ON contact.[WebContactId] = link.[fkWebContactId]
+        WHERE link.[fkWebClientId] = @CustId AND link.[fkWebContactId] = @ContId
+          AND contact.[Active] = 'Y'
       ` : `
-        SELECT [fkContId] AS [ContactId]
-        FROM [dbo].[mCustomer_Contact]
-        WHERE [cpkCustId] = @CustId AND [fkContId] = @ContId
+        SELECT contact.[pkContID] AS [ContactId]
+        FROM [dbo].[mCustomer_Contact] AS link
+        INNER JOIN [dbo].[mContact] AS contact
+          ON contact.[pkContID] = link.[fkContId]
+        WHERE link.[cpkCustId] = @CustId AND link.[fkContId] = @ContId
+          AND contact.[Active] = 'Y'
       `);
     if (!contact.recordset[0]) {
-      throw new ApiError(400, "The selected contact is not linked to this client.");
+      throw new ApiError(400, "Select an active contact linked to the selected client.");
     }
   }
   if (input.fkProjId !== null) await requirePreProjectStorage(transaction);
@@ -1647,8 +1654,9 @@ async function saveEnquiry(
       .input("OwnerUserId", sql.BigInt, input.fkOwnerUserId)
       .input("IsAdmin", sql.Char(1), isAdmin ? "Y" : "N")
       .input("EnquiryId", sql.BigInt, enquiryId)
-      .query<{ ProjectId: number; AssignedEmployeeUserId: number | null }>(`
-        SELECT project.ProjectId, assignment.fkEmployeeWebUserId AS AssignedEmployeeUserId
+      .query<{ ProjectId: number; ProjectContactId: number; AssignedEmployeeUserId: number | null }>(`
+        SELECT project.ProjectId, project.fkContId AS ProjectContactId,
+               assignment.fkEmployeeWebUserId AS AssignedEmployeeUserId
         FROM mkt.PRB_PreProject AS project WITH (UPDLOCK, HOLDLOCK)
         INNER JOIN mkt.PRB_ProjectMkt AS marketing WITH (UPDLOCK, HOLDLOCK)
           ON marketing.fkProjId=project.ProjectId
@@ -1706,6 +1714,9 @@ async function saveEnquiry(
       `);
     if (!selectedProject.recordset.length) {
       throw new ApiError(400, "Select an available pre-project for this customer.");
+    }
+    if (Number(selectedProject.recordset[0].ProjectContactId) !== input.fkContId) {
+      throw new ApiError(400, "Select the active contact assigned to this project.");
     }
     needsProjectEmployeeAssignment = selectedProject.recordset[0].AssignedEmployeeUserId === null;
     if (needsProjectEmployeeAssignment && !isAdmin) {
@@ -2603,9 +2614,11 @@ export async function assertCompanyCommand(
       const member = (id: number | null | undefined) => assertCompanyMember(transaction, companyId, id);
       switch (command.action) {
         case "saveClient":
-          if (command.client.CustId !== 0) await record("client", command.client.CustId);
+          if (command.client.CustId !== 0 && command.client.CustId !== -1) {
+            await record("client", command.client.CustId);
+          }
           for (const contact of command.client.contacts) {
-            const isWeb = user.UserId < 0 || command.client.CustId < 0;
+            const isWeb = clientRecordStore(user.UserId, command.client.CustId) === "independent-web";
             const isNew = isWeb ? contact.ContId === 0 || contact.ContId === -1 || contact.ContId <= WEB_CONTACT_TEMP_ID_CUTOFF : contact.ContId <= 0;
             if (!isNew) await record("contact", contact.ContId);
           }

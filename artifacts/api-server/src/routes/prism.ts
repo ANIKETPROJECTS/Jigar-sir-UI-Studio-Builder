@@ -25,6 +25,7 @@ import {
 } from "../lib/prism-employees";
 import { preProjectStorageInstalled } from "../lib/prism-preprojects";
 import { actionRightsInstalled, assertActionRight } from "../lib/prism-action-rights";
+import { clientRecordStore } from "../lib/prism-record-store";
 import { archiveSection } from "../lib/prism-archive";
 import {
   communicationDocumentContentType,
@@ -182,7 +183,7 @@ async function assertRecordScope(
   const pool = requirePrismPool();
 
   if (command.action === "saveClient") {
-    if (command.client.CustId === 0) return;
+    if (command.client.CustId === 0 || command.client.CustId === -1) return;
     if (command.client.CustId < 0) {
       if (!(await webClientStorageInstalled())) {
         throw new ApiError(503, "Independent web-user client storage is not installed.");
@@ -575,7 +576,7 @@ router.post("/prism/commands", async (request, response) => {
     }
     if (command.action === "saveClient" && await actionRightsInstalled()) {
       const contacts = command.client.contacts;
-      const web = user.UserId < 0 || command.client.CustId < 0;
+      const web = clientRecordStore(user.UserId, command.client.CustId) === "independent-web";
       const isNewContact = (id: number) => web ? id === 0 || id === -1 || id <= -1_000_000_000_000 : id <= 0;
       const newContacts = contacts.filter(contact => isNewContact(contact.ContId));
       if (newContacts.length)

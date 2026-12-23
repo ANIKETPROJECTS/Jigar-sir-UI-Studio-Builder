@@ -45,6 +45,10 @@ export function NewEnquiryDialog() {
       && project.fkEnquiryId === null)
     .filter((project) => !currentUserIsEmployee || project.fkProjectInChargeUserId === authUser?.UserId)
     .sort((a, b) => a.ProjName.localeCompare(b.ProjName));
+  const selectedProject = availableProjects.find((project) => project.ProjId === f.fkProjId);
+  const projectContact = selectedProject
+    ? contacts.find((contact) => contact.ContId === selectedProject.fkContId)
+    : undefined;
   const employeeOptions = db.users.filter((employee) =>
     employee.EmployeeId != null && employee.OwnerAdminUserId === CURRENT_USER_ID,
   );
@@ -52,7 +56,6 @@ export function NewEnquiryDialog() {
     const def = service.getContacts(id).find((c) => c.DefaultFlg === 'Y');
     setF((p) => ({ ...p, fkCustId: id, fkContId: def?.ContId ?? -1, fkProjId: null, fkProjectEmployeeUserId: null }));
   };
-  const selectedProject = availableProjects.find((project) => project.ProjId === f.fkProjId);
   const assignedEmployeeUserId = selectedProject?.fkProjectInChargeUserId ?? f.fkProjectEmployeeUserId;
   const selectedEmployee = selectedProject
     ? db.users.find((user) => user.UserId === assignedEmployeeUserId)
@@ -64,6 +67,11 @@ export function NewEnquiryDialog() {
   const errs = {
     cust: !f.fkCustId ? 'Select a customer' : '',
     project: !selectedProject ? 'Select a project' : '',
+    contact: selectedProject && !projectContact
+      ? 'The selected project does not have an active contact linked to this client.'
+      : selectedProject && f.fkContId !== selectedProject.fkContId
+        ? 'Select the contact assigned to this project.'
+        : '',
     employee: selectedProject && !assignedEmployeeUserId
       ? 'Assign a Project In-charge employee'
       : selectedProject && !selectedEmployee
@@ -72,7 +80,7 @@ export function NewEnquiryDialog() {
   };
   const save = async () => {
     setTried(true);
-    if (errs.cust || errs.project || errs.employee || !selectedProject || !assignedEmployeeUserId) return;
+    if (errs.cust || errs.project || errs.contact || errs.employee || !selectedProject || !assignedEmployeeUserId) return;
     const now = new Date().toISOString();
     try {
       const e = await service.saveEnquiry({
@@ -135,19 +143,39 @@ export function NewEnquiryDialog() {
               {tried && errs.cust && <p className="text-xs text-destructive">{errs.cust}</p>}
             </div>
             <div className="space-y-1.5">
-              <FieldLabel>Contact Person</FieldLabel>
-              <NativeSelect value={f.fkContId} onChange={(v) => setF({ ...f, fkContId: Number(v) })} testid="select-enquiry-contact">
-                <option value={-1}>— None —</option>
-                {contacts.map((c) => (
+              <FieldLabel required={!!selectedProject}>Contact Person</FieldLabel>
+              <NativeSelect
+                value={f.fkContId}
+                disabled={!!selectedProject}
+                onChange={(v) => setF({ ...f, fkContId: Number(v) })}
+                testid="select-enquiry-contact"
+              >
+                {!selectedProject && <option value={-1}>— None —</option>}
+                {selectedProject && !projectContact && <option value={f.fkContId}>No active project contact</option>}
+                {(selectedProject && projectContact ? [projectContact] : selectedProject ? [] : contacts).map((c) => (
                   <option key={c.ContId} value={c.ContId}>
                     {c.ContPerson} ({c.ContType})
                   </option>
                 ))}
               </NativeSelect>
+              {tried && errs.contact && <p className="text-xs text-destructive">{errs.contact}</p>}
             </div>
             <div className="space-y-1.5 sm:col-span-2">
               <FieldLabel required>Project Selection</FieldLabel>
-              <NativeSelect value={f.fkProjId ?? ''} onChange={(v) => setF({ ...f, fkProjId: v ? Number(v) : null, fkProjectEmployeeUserId: null })} testid="select-enquiry-project">
+              <NativeSelect
+                value={f.fkProjId ?? ''}
+                onChange={(v) => {
+                  const project = availableProjects.find((candidate) => candidate.ProjId === Number(v));
+                  const contact = project ? contacts.find((candidate) => candidate.ContId === project.fkContId) : undefined;
+                  setF((current) => ({
+                    ...current,
+                    fkProjId: v ? Number(v) : null,
+                    fkProjectEmployeeUserId: null,
+                    fkContId: contact?.ContId ?? (project ? -1 : current.fkContId),
+                  }));
+                }}
+                testid="select-enquiry-project"
+              >
                 <option value="">Choose a project</option>
                 {availableProjects.map((project) => (
                   <option key={project.ProjId} value={project.ProjId}>
