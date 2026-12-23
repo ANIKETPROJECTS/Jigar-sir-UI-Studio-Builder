@@ -154,3 +154,17 @@ mtime_ms = 1798013108999
 storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:b752427d-869c-4eb7-926c-8a2aa099ba57/d0777070-a5f8-46c8-bea6-549600f9424f/49154cc1-cc75-4871-99b2-57d28ecac9ef"
 storage_version_token = "1798013141042533"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "POaoBWPM91gBvc4jN6ArN"
+uri = "file://generated-artifacts/PRISM-1.1.3.zip"
+type = "unspecified"
+title = "PRISM 1.1.3 Windows deployment ZIP"
+description = "Updated app with employee project creation and same-team assignment. Includes SQL scripts 001–007, 012–014, and 015 in pending-review."
+logical_id = "85ba5c96-6707-4119-b862-897220630030"
+content_hash = "sha256:1ba36d3283c3db2b2cadc70eb1ca816d20204af4c47e05b016e7bbcb15465380"
+size = 15522296
+mtime_ms = 1798014860574
+storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:b752427d-869c-4eb7-926c-8a2aa099ba57/85ba5c96-6707-4119-b862-897220630030/9571e2a7-be06-468f-b967-7e5bea4fdff7"
+storage_version_token = "1798014897275037"
+content_type = "application/octet-stream"
