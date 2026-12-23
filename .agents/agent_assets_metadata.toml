@@ -168,3 +168,17 @@ mtime_ms = 1798014860574
 storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:b752427d-869c-4eb7-926c-8a2aa099ba57/85ba5c96-6707-4119-b862-897220630030/9571e2a7-be06-468f-b967-7e5bea4fdff7"
 storage_version_token = "1798014897275037"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "9y7Gx-SybBAa57SI6TkVP"
+uri = "file://generated-artifacts/PRISM-1.1.4.zip"
+type = "unspecified"
+title = "PRISM 1.1.4 Windows deployment ZIP"
+description = "Includes IIS missing-asset handling, detailed browser diagnostics, a SHA-256 website manifest, and the requested 11 SQL scripts."
+logical_id = "ec94e166-9f0c-4acc-b41f-b2ac754f10df"
+content_hash = "sha256:ae65d713af9dea7199b60acd89bb96dae5906b64f5aeb3108f31469aae948835"
+size = 15526065
+mtime_ms = 1798015818031
+storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:b752427d-869c-4eb7-926c-8a2aa099ba57/ec94e166-9f0c-4acc-b41f-b2ac754f10df/58487696-ea46-4d84-80ae-d84178442562"
+storage_version_token = "1798017205785769"
+content_type = "application/octet-stream"

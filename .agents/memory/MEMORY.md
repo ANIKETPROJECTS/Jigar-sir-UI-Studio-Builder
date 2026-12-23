@@ -7,3 +7,4 @@
 - [Windows-to-Replit SSH keys](windows-replit-ssh.md) — PowerShell can drop empty ssh-keygen arguments; store multiline private keys as single-line Base64 secrets.
 - [Windows setup pacing](windows-setup-pacing.md) — during the PRISM server walkthrough, give about three focused steps and don't repeat completed backup reminders.
 - [Table presentation](table-presentation.md) — present row-and-column structures directly on white, without surrounding cards.
+- [PRISM IIS static asset releases](prism-iis-assets.md) — prevent stale or missing hashed bundles from being rewritten to the SPA HTML page.
