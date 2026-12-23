@@ -10,6 +10,8 @@ import { toast } from "@/hooks/use-toast";
 import { canPerformAction, mutateArchiveRecord } from "@/mock/live-data";
 import { useAuth, useDb } from "@/mock/store";
 import { cn } from "@/lib/utils";
+import { ListPagination } from "@/components/list-pagination";
+import { useListPagination } from "@/hooks/use-list-pagination";
 
 const TYPE_LABEL: Record<string, string> = {
   client: "Client",
@@ -35,6 +37,8 @@ export default function ArchiveList() {
   const archivedEmployees = (employeesQuery.data ?? []).filter((employee) =>
     employee.employeeArchived &&
     (!query.trim() || `${employee.name} ${employee.loginId} ${employee.employeeId}`.toLowerCase().includes(query.trim().toLowerCase())));
+  const recordsPagination = useListPagination(items, query);
+  const employeesPagination = useListPagination(archivedEmployees, query, [10, 25, 50]);
 
   function restoreEmployee(id: number, name: string) {
     employeeArchive.mutate({ data: { id, operation: "restore" } }, {
@@ -87,10 +91,21 @@ export default function ArchiveList() {
           <h2 className="text-base font-semibold">Archived employees</h2>
           <p className="mt-1 text-xs text-muted-foreground">Only employees you created are shown. Restoring returns their previous sign-in status; permanent deletion is unavailable to protect account history.</p>
           <div className="mt-3 divide-y">
-            {archivedEmployees.map((employee) => <div key={employee.id} className="flex items-center justify-between gap-3 py-3">
+            {employeesPagination.rows.map((employee) => <div key={employee.id} className="flex items-center justify-between gap-3 py-3">
               <div><div className="text-sm font-semibold">{employee.name}</div><div className="text-xs text-muted-foreground">Employee ID {employee.employeeId} · {employee.loginId}</div></div>
               <Button type="button" variant="outline" size="sm" disabled={employeeArchive.isPending} onClick={() => restoreEmployee(employee.id, employee.name)}><RotateCcw className="mr-1 h-3.5 w-3.5" /> Restore</Button>
             </div>)}
+            <ListPagination
+              label="archived employees"
+              page={employeesPagination.page}
+              pageSize={employeesPagination.pageSize}
+              pageSizeOptions={employeesPagination.pageSizeOptions}
+              totalCount={employeesPagination.totalCount}
+              totalPages={employeesPagination.totalPages}
+              onPageChange={employeesPagination.setPage}
+              onPageSizeChange={employeesPagination.setPageSize}
+              testId="archive-employees"
+            />
           </div>
         </section>}
         <div>
@@ -113,7 +128,7 @@ export default function ArchiveList() {
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {items.map((item) => {
+                  {recordsPagination.rows.map((item) => {
                     const key = `${item.EntityType}:${item.EntityId}`;
                     const restoring = busyKey === key;
                     const canRestore = canPerformAction(item.Section, "edit");
@@ -149,6 +164,17 @@ export default function ArchiveList() {
               </table>
             </div>
           )}
+          <ListPagination
+            label="archived records"
+            page={recordsPagination.page}
+            pageSize={recordsPagination.pageSize}
+            pageSizeOptions={recordsPagination.pageSizeOptions}
+            totalCount={recordsPagination.totalCount}
+            totalPages={recordsPagination.totalPages}
+            onPageChange={recordsPagination.setPage}
+            onPageSizeChange={recordsPagination.setPageSize}
+            testId="archive-records"
+          />
         </div>
       </div>
       <AlertDialog open={!!purgeTarget} onOpenChange={(open) => !busyKey && !open && setPurgeTarget(null)}>

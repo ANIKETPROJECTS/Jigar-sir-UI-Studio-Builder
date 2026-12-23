@@ -15,6 +15,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/mock/store';
+import { ListPagination } from '@/components/list-pagination';
+import { useListPagination } from '@/hooks/use-list-pagination';
 
 const SECTIONS = [
   { key: 'workspace', label: 'Workspace' },
@@ -73,6 +75,7 @@ export default function UserManagement() {
     const t = query.trim().toLowerCase();
     return (data ?? []).filter((u) => !u.employeeArchived && (!t || u.name.toLowerCase().includes(t) || u.loginId.toLowerCase().includes(t))).sort((a, b) => a.name.localeCompare(b.name));
   }, [data, query]);
+  const pagination = useListPagination(rows, query);
 
   const migrationMissing = (data ?? []).some((u) => !u.permissions);
   const open = (u?: ManagedWebUser) => {
@@ -218,14 +221,15 @@ export default function UserManagement() {
             action={!query ? <button onClick={() => open()} className="rounded-lg bg-primary px-3 py-1.5 text-sm font-semibold text-primary-foreground">New user</button> : undefined}
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <caption className="sr-only">Web users and section access</caption>
-              <thead className="hidden border-b text-left text-xs uppercase tracking-wider text-muted-foreground md:table-header-group">
-                <tr><th className="px-4 py-2.5 font-semibold">User</th><th className="px-4 py-2.5 font-semibold">Role</th><th className="px-4 py-2.5 font-semibold">Sections</th><th className="px-4 py-2.5 font-semibold">Status</th><th className="px-4 py-2.5 text-right font-semibold">Actions</th></tr>
-              </thead>
-              <tbody className="divide-y">
-                {rows.map((u) => (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <caption className="sr-only">Web users and section access</caption>
+                <thead className="hidden border-b text-left text-xs uppercase tracking-wider text-muted-foreground md:table-header-group">
+                  <tr><th className="px-4 py-2.5 font-semibold">User</th><th className="px-4 py-2.5 font-semibold">Role</th><th className="px-4 py-2.5 font-semibold">Sections</th><th className="px-4 py-2.5 font-semibold">Status</th><th className="px-4 py-2.5 text-right font-semibold">Actions</th></tr>
+                </thead>
+                <tbody className="divide-y">
+                  {pagination.rows.map((u) => (
                   <tr key={u.id} className="entry-in flex flex-col gap-2 p-4 transition-colors hover:bg-accent/50 md:table-row md:p-0" data-testid={`row-user-${u.id}`}>
                     <td className="md:px-4 md:py-3">
                       <div className="font-semibold" data-testid={`text-user-name-${u.id}`}>{u.name}</div>
@@ -246,10 +250,22 @@ export default function UserManagement() {
                       {u.employeeId != null && <button type="button" disabled={archive.isPending} onClick={() => archiveEmployee(u)} aria-label={`Delete ${u.name}`} title="Delete" className="inline-flex h-9 w-9 items-center justify-center rounded-lg hover:bg-destructive/10 disabled:opacity-60" data-testid={`button-delete-employee-${u.id}`}><img src={deleteIcon} className="h-4 w-4" alt="" /></button>}
                     </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <ListPagination
+              label="users"
+              page={pagination.page}
+              pageSize={pagination.pageSize}
+              pageSizeOptions={pagination.pageSizeOptions}
+              totalCount={pagination.totalCount}
+              totalPages={pagination.totalPages}
+              onPageChange={pagination.setPage}
+              onPageSizeChange={pagination.setPageSize}
+              testId="users"
+            />
+          </>
         )}
       </div>
 

@@ -10,8 +10,10 @@ import { fmtDate, fmtINR } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { effectiveStatus } from "@/components/workspace/helpers";
 import { ArchiveRecordButton } from "@/components/archive-record-button";
+import { ListPagination } from "@/components/list-pagination";
 import { canPerformAction, isArchivedRecord, quoteTotals } from "@/mock/live-data";
 import { NativeSelect } from "@/components/common";
+import { useListPagination } from "@/hooks/use-list-pagination";
 
 export default function QuotesList() {
   const db = useDb();
@@ -37,6 +39,7 @@ export default function QuotesList() {
       })
       .sort((a, b) => b.QuoteDate.localeCompare(a.QuoteDate) || b.VersionNo - a.VersionNo);
   }, [db, query]);
+  const pagination = useListPagination(rows, query);
 
   return (
     <div className="clients-page h-full overflow-y-auto bg-white text-slate-900">
@@ -88,7 +91,7 @@ export default function QuotesList() {
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {rows.map((quote) => {
+                  {pagination.rows.map((quote) => {
                     const enquiry = db.enquiries.find((item) => item.EnquiryId === quote.fkEnquiryId);
                     const client = enquiry
                       ? db.customers.find((item) => item.CustId === enquiry.fkCustId)
@@ -123,6 +126,17 @@ export default function QuotesList() {
               </table>
             </div>
           )}
+          <ListPagination
+            label="quote versions"
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            pageSizeOptions={pagination.pageSizeOptions}
+            totalCount={pagination.totalCount}
+            totalPages={pagination.totalPages}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+            testId="quotes"
+          />
         </div>
       </div>
       <Dialog open={newOpen} onOpenChange={setNewOpen}>

@@ -7,7 +7,9 @@ import { useDb, useUi } from "@/mock/store";
 import { fmtDateTime, fmtINR } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ArchiveRecordButton } from "@/components/archive-record-button";
+import { ListPagination } from "@/components/list-pagination";
 import { canPerformAction, isArchivedRecord } from "@/mock/live-data";
+import { useListPagination } from "@/hooks/use-list-pagination";
 
 export default function EnquiriesList() {
   const db = useDb();
@@ -39,6 +41,7 @@ export default function EnquiriesList() {
       })
       .sort((a, b) => b.LastActivityDate.localeCompare(a.LastActivityDate));
   }, [db, query, stage]);
+  const pagination = useListPagination(rows, JSON.stringify([query, stage]));
 
   return (
     <div className="clients-page h-full overflow-y-auto bg-white text-slate-900">
@@ -101,7 +104,7 @@ export default function EnquiriesList() {
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {rows.map((enquiry) => {
+                  {pagination.rows.map((enquiry) => {
                     const client = db.customers.find((item) => item.CustId === enquiry.fkCustId);
                     const contact = db.contacts.find((item) => item.ContId === enquiry.fkContId);
                     const owner = db.users.find((item) => item.UserId === enquiry.fkOwnerUserId);
@@ -137,6 +140,17 @@ export default function EnquiriesList() {
               </table>
             </div>
           )}
+          <ListPagination
+            label="enquiries"
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            pageSizeOptions={pagination.pageSizeOptions}
+            totalCount={pagination.totalCount}
+            totalPages={pagination.totalPages}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+            testId="enquiries"
+          />
         </div>
       </div>
     </div>

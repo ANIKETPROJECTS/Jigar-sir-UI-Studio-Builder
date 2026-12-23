@@ -7,7 +7,9 @@ import { useDb } from '@/mock/store';
 import { MKT_STATUSES, type MktStatus } from '@/mock/live-data';
 import { cn } from '@/lib/utils';
 import { ArchiveRecordButton } from '@/components/archive-record-button';
+import { ListPagination } from '@/components/list-pagination';
 import { canPerformAction, isArchivedRecord } from '@/mock/live-data';
+import { useListPagination } from '@/hooks/use-list-pagination';
 import editIcon from '@/assets/client-actions/edit.png';
 import viewIcon from '@/assets/client-actions/view.png';
 
@@ -37,6 +39,7 @@ export default function ProjectsList() {
       ),
     [db.projects, q, cust, type, status, active],
   );
+  const pagination = useListPagination(rows, JSON.stringify([q, cust, type, status, active]));
 
   return (
     <div className="clients-page h-full overflow-y-auto bg-white text-slate-900">
@@ -90,7 +93,7 @@ export default function ProjectsList() {
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((p) => (
+                  {pagination.rows.map((p) => (
                     <tr key={p.ProjId} onClick={() => navigate(`/projects/${p.ProjId}/view`)} className="cursor-pointer border-b transition-colors last:border-0 hover:bg-accent/50" data-testid={`row-project-${p.ProjId}`}>
                       <td className="px-3 py-3">
                         <div className="font-semibold">{p.ProjName}</div>
@@ -120,6 +123,17 @@ export default function ProjectsList() {
               </table>
             </div>
           )}
+          <ListPagination
+            label="projects"
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            pageSizeOptions={pagination.pageSizeOptions}
+            totalCount={pagination.totalCount}
+            totalPages={pagination.totalPages}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+            testId="projects"
+          />
         </div>
       </div>
     </div>

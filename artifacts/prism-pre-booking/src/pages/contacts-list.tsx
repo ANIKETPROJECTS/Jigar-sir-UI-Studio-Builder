@@ -8,7 +8,9 @@ import { Chip, EmptyState, inputCls } from '@/components/common';
 import { useDb } from '@/mock/store';
 import { cn } from '@/lib/utils';
 import { ArchiveRecordButton } from '@/components/archive-record-button';
+import { ListPagination } from '@/components/list-pagination';
 import { canPerformAction, isArchivedRecord } from '@/mock/live-data';
+import { useListPagination } from '@/hooks/use-list-pagination';
 
 type StatusFilter = 'Active' | 'Inactive' | 'All';
 
@@ -55,6 +57,7 @@ export default function ContactsList() {
       })
       .sort((a, b) => a.ContPerson.localeCompare(b.ContPerson));
   }, [db.contacts, db.customers, db.enquiries, db.archivedKeys, filter, enquiryFilter, query]);
+  const pagination = useListPagination(rows, JSON.stringify([query, filter, enquiryFilter]));
 
   return (
     <div className="clients-page h-full overflow-y-auto bg-white text-slate-900">
@@ -120,7 +123,7 @@ export default function ContactsList() {
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((contact) => {
+                  {pagination.rows.map((contact) => {
                     const client = db.customers.find((item) => item.CustId === contact.fkCustId);
                     return (
                       <tr key={contact.ContId} className="border-b last:border-0 hover:bg-accent/40" data-testid={`row-contact-${contact.ContId}`}>
@@ -143,6 +146,17 @@ export default function ContactsList() {
               </table>
             </div>
           )}
+          <ListPagination
+            label="contacts"
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            pageSizeOptions={pagination.pageSizeOptions}
+            totalCount={pagination.totalCount}
+            totalPages={pagination.totalPages}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+            testId="contacts"
+          />
         </div>
       </div>
       <Dialog open={addOpen} onOpenChange={setAddOpen}>

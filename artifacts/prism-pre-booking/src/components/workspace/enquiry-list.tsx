@@ -6,6 +6,8 @@ import { useDb, useUi } from '@/mock/store';
 import { canPerformAction, CURRENT_USER_ID, isArchivedRecord, STAGES } from '@/mock/live-data';
 import { fmtINR, isOverdue, relTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { ListPagination } from '@/components/list-pagination';
+import { COMPACT_LIST_PAGE_SIZES, useListPagination } from '@/hooks/use-list-pagination';
 
 export function EnquiryList({ selectedId, onSelect }: { selectedId: number | null; onSelect: (id: number) => void }) {
   const db = useDb();
@@ -18,9 +20,9 @@ export function EnquiryList({ selectedId, onSelect }: { selectedId: number | nul
   const [overdue, setOverdue] = useState(false);
   const [person, setPerson] = useState('all');
 
-  const groups = useMemo(() => {
+  const filteredEnquiries = useMemo(() => {
     const s = q.toLowerCase();
-    const list = db.enquiries
+    return db.enquiries
       .filter((e) => !isArchivedRecord('enquiry', e.EnquiryId))
       .filter((e) => (isBoss ? person === 'all' || e.fkOwnerUserId === Number(person) : !mine || e.fkOwnerUserId === CURRENT_USER_ID))
       .filter((e) => stage === 'all' || e.Stage === stage)
@@ -31,10 +33,19 @@ export function EnquiryList({ selectedId, onSelect }: { selectedId: number | nul
         return `${e.EnqNo} ${e.Requirement} ${c?.CustName} ${c?.CustAlias}`.toLowerCase().includes(s);
       })
       .sort((a, b) => b.LastActivityDate.localeCompare(a.LastActivityDate));
-    const map = new Map<number, typeof list>();
-    list.forEach((e) => map.set(e.fkCustId, [...(map.get(e.fkCustId) ?? []), e]));
+  }, [db.enquiries, db.customers, db.archivedKeys, q, mine, stage, overdue, person, isBoss]);
+
+  const pagination = useListPagination(
+    filteredEnquiries,
+    JSON.stringify([q, mine, stage, overdue, person, isBoss]),
+    COMPACT_LIST_PAGE_SIZES,
+  );
+
+  const groups = useMemo(() => {
+    const map = new Map<number, typeof filteredEnquiries>();
+    pagination.rows.forEach((e) => map.set(e.fkCustId, [...(map.get(e.fkCustId) ?? []), e]));
     return [...map.entries()].map(([cid, items]) => ({ cust: db.customers.find((c) => c.CustId === cid), items }));
-  }, [db, q, mine, stage, overdue, person, isBoss]);
+  }, [pagination.rows, db.customers]);
 
   const chip = (on: boolean) => cn('rounded-full border px-2.5 py-1 text-[11.5px] font-semibold transition', on ? 'border-primary bg-primary text-primary-foreground' : 'bg-card text-muted-foreground hover:text-foreground');
 
@@ -112,6 +123,18 @@ export function EnquiryList({ selectedId, onSelect }: { selectedId: number | nul
           ))
         )}
       </div>
+      <ListPagination
+        label="enquiries"
+        page={pagination.page}
+        pageSize={pagination.pageSize}
+        pageSizeOptions={pagination.pageSizeOptions}
+        totalCount={pagination.totalCount}
+        totalPages={pagination.totalPages}
+        onPageChange={pagination.setPage}
+        onPageSizeChange={pagination.setPageSize}
+        testId="workspace-enquiries"
+        compact
+      />
     </div>
   );
 }

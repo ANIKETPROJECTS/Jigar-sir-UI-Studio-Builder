@@ -7,7 +7,9 @@ import { useDb } from '@/mock/store';
 import type { Customer } from '@/mock/live-data';
 import { cn } from '@/lib/utils';
 import { ArchiveRecordButton } from '@/components/archive-record-button';
+import { ListPagination } from '@/components/list-pagination';
 import { canPerformAction, isArchivedRecord } from '@/mock/live-data';
+import { useListPagination } from '@/hooks/use-list-pagination';
 import viewIcon from '@/assets/client-actions/view.png';
 import editIcon from '@/assets/client-actions/edit.png';
 
@@ -39,6 +41,7 @@ export default function ClientsList() {
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [db, q, filter, enquiryFilter, sort]);
+  const pagination = useListPagination(rows, JSON.stringify([q, filter, enquiryFilter, sort.k, sort.dir]));
 
   const Th = ({ k, children, className }: { k: SortKey; children: string; className?: string }) => (
     <th className={cn('px-3 py-2.5 text-left', className)}>
@@ -98,7 +101,7 @@ export default function ClientsList() {
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((c) => (
+                  {pagination.rows.map((c) => (
                     <tr key={c.CustId} onClick={() => navigate(`/clients/${c.CustId}/view`)} className="cursor-pointer border-b transition-colors last:border-0 hover:bg-accent/50" data-testid={`row-client-${c.CustId}`}>
                       <td className="px-3 py-3 font-semibold">
                         <button type="button" className="break-words text-left hover:text-primary" onClick={(e) => { e.stopPropagation(); navigate(`/clients/${c.CustId}/view`); }}>{c.CustName}</button>
@@ -123,6 +126,17 @@ export default function ClientsList() {
               </table>
             </div>
           )}
+          <ListPagination
+            label="clients"
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            pageSizeOptions={pagination.pageSizeOptions}
+            totalCount={pagination.totalCount}
+            totalPages={pagination.totalPages}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+            testId="clients"
+          />
         </div>
       </div>
     </div>
