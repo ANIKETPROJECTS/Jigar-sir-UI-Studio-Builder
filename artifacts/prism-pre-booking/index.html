@@ -16,6 +16,108 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+      (() => {
+        const manifestUrl = new URL('/prism-release-manifest.json', window.location.origin);
+        const roundTiming = (entry) => entry ? {
+          durationMs: Math.round(entry.duration * 10) / 10,
+          transferBytes: entry.transferSize || null,
+          responseStatus: entry.responseStatus ?? null,
+        } : null;
+
+        async function inspectManifest(assetUrl) {
+          try {
+            const response = await fetch(manifestUrl, { cache: 'no-store' });
+            const contentType = response.headers.get('content-type') || '';
+            if (!response.ok || !contentType.includes('json')) {
+              return {
+                available: false,
+                status: response.status,
+                contentType,
+                finalUrl: response.url,
+                redirected: response.redirected,
+              };
+            }
+            const manifest = await response.json();
+            const pathname = new URL(assetUrl).pathname;
+            const asset = manifest.files?.find((file) => `/${file.path}` === pathname) ?? null;
+            return {
+              available: true,
+              releaseId: manifest.releaseId ?? null,
+              listed: Boolean(asset),
+              asset,
+            };
+          } catch (error) {
+            return { available: false, error: String(error) };
+          }
+        }
+
+        async function inspectFailedAsset(element) {
+          const assetUrl = element instanceof HTMLScriptElement ? element.src : element.href;
+          if (!assetUrl || new URL(assetUrl).origin !== window.location.origin) return;
+
+          const timingEntry = performance.getEntriesByName(assetUrl).at(-1);
+          const [manifest, response] = await Promise.all([
+            inspectManifest(assetUrl),
+            fetch(assetUrl, { method: 'HEAD', cache: 'no-store' })
+              .then((result) => ({
+                status: result.status,
+                statusText: result.statusText,
+                contentType: result.headers.get('content-type'),
+                contentLength: result.headers.get('content-length'),
+                finalUrl: result.url,
+                redirected: result.redirected,
+              }))
+              .catch((error) => ({ networkError: String(error) })),
+          ]);
+
+          let likelyCause = 'The asset request failed; use the status, content type, and release manifest details below.';
+          if (!manifest.available) {
+            likelyCause = 'The release manifest is missing or was returned as HTML. The deployed website folder may be incomplete or IIS may point to the wrong folder.';
+          } else if (!manifest.listed) {
+            likelyCause = 'This asset is not in the deployed release manifest. The index page and assets likely came from different releases, or the browser is using a stale index page.';
+          } else if (response.status >= 400) {
+            likelyCause = 'The asset is in the release manifest but IIS could not serve it. Check the website folder permissions and IIS physical path.';
+          } else if (response.contentType?.includes('text/html')) {
+            likelyCause = 'The package contains this asset, but IIS returned HTML for its URL. Check the IIS website physical path, static-file access, and URL Rewrite rules.';
+          } else if (response.networkError) {
+            likelyCause = 'The browser could not complete a diagnostic request for this asset. Check browser Network details, IIS reachability, and any proxy or antivirus filter.';
+          }
+
+          console.groupCollapsed('[PRISM asset load diagnostic] A local app asset failed');
+          console.error({
+            requestedAsset: assetUrl,
+            pageUrl: window.location.href,
+            pageOrigin: window.location.origin,
+            baseUrl: document.baseURI,
+            moduleType: element instanceof HTMLScriptElement ? element.type : null,
+            response,
+            releaseManifest: manifest,
+            resourceTiming: roundTiming(timingEntry),
+            likelyCause,
+            nextChecks: [
+              'Make sure IIS points to the website folder from one complete ZIP release.',
+              'Do not combine index.html or assets from different releases.',
+              'Open the requested asset URL directly; it should return JavaScript or CSS, not HTML.',
+            ],
+          });
+          console.groupEnd();
+        }
+
+        window.addEventListener('error', (event) => {
+          const element = event.target;
+          if (element instanceof HTMLScriptElement && element.type === 'module') {
+            void inspectFailedAsset(element);
+          } else if (
+            element instanceof HTMLLinkElement
+            && element.rel === 'stylesheet'
+            && new URL(element.href).pathname.startsWith('/assets/')
+          ) {
+            void inspectFailedAsset(element);
+          }
+        }, true);
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

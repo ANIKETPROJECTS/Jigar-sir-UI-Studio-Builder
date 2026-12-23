@@ -1,4 +1,5 @@
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -45,11 +46,66 @@ function copyTree(source, destination, root) {
   cpSync(source, destination);
 }
 
+function listFiles(root, current = root) {
+  const files = [];
+  for (const entry of readdirSync(current)) {
+    const path = join(current, entry);
+    if (lstatSync(path).isDirectory()) files.push(...listFiles(root, path));
+    else if (lstatSync(path).isFile()) files.push(path);
+  }
+  return files;
+}
+
+function createWebsiteManifest(websiteRoot) {
+  const html = readFileSync(join(websiteRoot, "index.html"), "utf8");
+  const referencedFiles = new Set();
+  for (const [, reference] of html.matchAll(/(?:src|href)\s*=\s*["']([^"']+)["']/gi)) {
+    let assetUrl;
+    try {
+      assetUrl = new URL(reference, "https://prism-release.invalid/");
+    } catch {
+      continue;
+    }
+    if (assetUrl.origin !== "https://prism-release.invalid" || assetUrl.pathname === "/") continue;
+    const relativePath = decodeURIComponent(assetUrl.pathname).replace(/^\/+/, "");
+    if (relativePath.startsWith("api/")) continue;
+    const path = resolve(websiteRoot, relativePath);
+    if (!path.startsWith(websiteRoot + sep) || !existsSync(path) || !lstatSync(path).isFile()) {
+      throw new Error(`Built website index references a missing local file: ${relativePath}`);
+    }
+    if (lstatSync(path).size === 0) {
+      throw new Error(`Built website index references an empty local file: ${relativePath}`);
+    }
+    referencedFiles.add(relativePath);
+  }
+
+  const files = listFiles(websiteRoot)
+    .map((path) => {
+      const bytes = readFileSync(path);
+      return {
+        path: relative(websiteRoot, path).split(sep).join("/"),
+        size: bytes.length,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+      };
+    })
+    .sort((left, right) => left.path.localeCompare(right.path));
+  const referenced = [...referencedFiles].sort();
+  const releaseId = createHash("sha256")
+    .update(JSON.stringify(files))
+    .digest("hex")
+    .slice(0, 16);
+  const manifest = { app: "PRISM Pre-Booking", releaseId, referencedFiles: referenced, files };
+  writeFileSync(join(websiteRoot, "prism-release-manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+  return manifest;
+}
+
 try {
   mkdirSync(output, { recursive: true });
   copyTree(apiDist, join(output, "api", "dist"), apiDist);
   copyTree(modules, join(output, "api", "node_modules"), modules);
-  copyTree(webDist, join(output, "website"), webDist);
+  const websiteRoot = join(output, "website");
+  copyTree(webDist, websiteRoot, webDist);
+  createWebsiteManifest(websiteRoot);
   mkdirSync(join(output, "database"), { recursive: true });
   const migrationNames = [
     "001_prb_schema.sql", "002_prb_permissions.sql", "003_prb_web_users.sql",
@@ -104,6 +160,7 @@ try {
     "The application is built JavaScript, not an opaque binary; it can be inspected.",
     "Requires Node.js 24 x64, IIS with URL Rewrite and ARR, and SQL Server access.",
     "Keep customer settings, database files, uploads and logs outside this release.",
+    "For upgrades, extract into a new versioned folder and point IIS to that folder; do not overlay one release on another.",
     "Configure D:\\PRISM\\ServerConfig\\database.env and application.env privately.",
     "Point IIS to the website folder, not to the release root or configuration.",
     "Start-PRISM.cmd is an example; use a dedicated account for automatic startup.",
@@ -113,6 +170,8 @@ try {
     "It has not been integration-tested against a representative SQL Server; do not run it in production until approved.",
     "Do not run database scripts automatically or include customer credentials.",
     "Inspect built website assets before release for customer-specific content.",
+    "The website includes prism-release-manifest.json with file hashes and a browser-console diagnostic for missing JavaScript/CSS assets.",
+    "If an asset fails, open the browser console and look for [PRISM asset load diagnostic]. Keep index.html and assets from the same release together.",
     "This package has not yet been qualified on a clean Windows Server.",
     "",
   ].join("\r\n"));

@@ -8,6 +8,8 @@ import { test } from "node:test";
 
 const assembler = fileURLToPath(new URL("../../../scripts/windows/assemble-release.mjs", import.meta.url));
 const launcher = fileURLToPath(new URL("../../../scripts/windows/package-prism.ps1", import.meta.url));
+const websiteConfig = fileURLToPath(new URL("../../../artifacts/prism-pre-booking/public/web.config", import.meta.url));
+const websiteIndex = fileURLToPath(new URL("../../../artifacts/prism-pre-booking/index.html", import.meta.url));
 const migrationNames = [
   "001_prb_schema.sql", "002_prb_permissions.sql", "003_prb_web_users.sql",
   "004_prb_web_clients.sql", "005_prb_permissions_archive.sql", "006_prb_employee.sql",
@@ -27,6 +29,20 @@ test("Windows launcher stages dependencies by relative path on the repository dr
   assert.match(source, /Remove-Item -LiteralPath \$TemporaryRoot/);
 });
 
+test("IIS returns 404 for missing assets and the bootstrap logs module failures", () => {
+  const config = readFileSync(websiteConfig, "utf8");
+  const missingAssetsRule = config.indexOf('name="PRISM missing static asset or release manifest"');
+  const historyFallback = config.indexOf('name="PRISM frontend history fallback"');
+  assert.ok(missingAssetsRule >= 0 && missingAssetsRule < historyFallback);
+  assert.match(config, /statusCode="404"/);
+
+  const html = readFileSync(websiteIndex, "utf8");
+  assert.match(html, /addEventListener\('error'/);
+  assert.match(html, /\[PRISM asset load diagnostic\]/);
+  assert.match(html, /method: 'HEAD'/);
+  assert.match(html, /prism-release-manifest\.json/);
+});
+
 test("release assembly excludes project source, maps and configuration and refuses overwrite", () => {
   const tmp = mkdtempSync(join(tmpdir(), "prism-release-test-"));
   try {
@@ -36,7 +52,12 @@ test("release assembly excludes project source, maps and configuration and refus
     copyFileSync(assembler, script);
     put(join(repo, "artifacts/api-server/dist/index.mjs"), "console.log('bundled api');");
     put(join(repo, "artifacts/api-server/dist/index.mjs.map"), "private source map");
-    put(join(repo, "artifacts/prism-pre-booking/dist/public/index.html"), "<html></html>");
+    put(join(repo, "artifacts/prism-pre-booking/dist/public/index.html"), [
+      '<html><head><script type="module" src="/assets/index-test.js"></script>',
+      '<link rel="stylesheet" href="/assets/index-test.css"></head></html>',
+    ].join(""));
+    put(join(repo, "artifacts/prism-pre-booking/dist/public/assets/index-test.js"), "console.log('release fixture');");
+    put(join(repo, "artifacts/prism-pre-booking/dist/public/assets/index-test.css"), "body { color: black; }");
     put(join(repo, "artifacts/prism-pre-booking/dist/public/web.config"), "<configuration/>");
     for (const name of migrationNames) put(join(repo, "artifacts/api-server/migrations", name), "-- fixture");
     put(join(repo, "artifacts/api-server/migrations/015_prb_preproject_storage.sql"), "-- candidate fixture");
@@ -54,8 +75,14 @@ test("release assembly excludes project source, maps and configuration and refus
     assert.equal(first.status, 0, first.stderr);
     assert.ok(existsSync(join(out, "api/dist/index.mjs")));
     assert.ok(existsSync(join(out, "api/node_modules/mssql/package.json")));
+    assert.ok(existsSync(join(out, "website/assets/index-test.js")));
+    assert.ok(existsSync(join(out, "website/assets/index-test.css")));
     assert.ok(existsSync(join(out, "database/pending-review/015_prb_preproject_storage.sql")));
     assert.ok(existsSync(join(out, "database/README.md")));
+    const websiteManifest = JSON.parse(readFileSync(join(out, "website/prism-release-manifest.json"), "utf8"));
+    assert.ok(websiteManifest.releaseId);
+    assert.deepEqual(websiteManifest.referencedFiles, ["assets/index-test.css", "assets/index-test.js"]);
+    assert.ok(websiteManifest.files.some((file: { path: string }) => file.path === "assets/index-test.js"));
     assert.ok(!existsSync(join(out, "database/existing-schema-upgrades")));
     assert.ok(!existsSync(join(out, "database/009_prb_quote_line_discounts.sql")));
     for (const name of migrationNames) assert.ok(existsSync(join(out, "database", name)));
@@ -66,6 +93,16 @@ test("release assembly excludes project source, maps and configuration and refus
     const second = spawnSync(process.execPath, [script, deploy, out], { encoding: "utf8" });
     assert.notEqual(second.status, 0);
     assert.ok(existsSync(join(out, "api/dist/index.mjs")));
+
+    put(
+      join(repo, "artifacts/prism-pre-booking/dist/public/index.html"),
+      '<html><script type="module" src="/assets/index-missing.js"></script></html>',
+    );
+    const incompleteOut = join(tmp, "incomplete-release");
+    const incomplete = spawnSync(process.execPath, [script, deploy, incompleteOut], { encoding: "utf8" });
+    assert.notEqual(incomplete.status, 0);
+    assert.match(incomplete.stderr, /index-missing\.js/);
+    assert.ok(!existsSync(incompleteOut));
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
