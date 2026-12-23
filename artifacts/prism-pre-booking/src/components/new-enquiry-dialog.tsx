@@ -34,12 +34,16 @@ export function NewEnquiryDialog() {
     }
   }, [newEnquiryOpen]);
   const contacts = db.contacts.filter((c) => c.fkCustId === f.fkCustId && c.Active === 'Y');
+  const currentUserIsEmployee = db.users.some((user) =>
+    user.UserId === authUser?.UserId && user.EmployeeId != null,
+  );
   const availableProjects = db.projects
     .filter((project) => project.fkCustId === f.fkCustId
       && project.isPreProject
       && project.MktStatus === 'Discussion'
       && project.Active === 'Y'
       && project.fkEnquiryId === null)
+    .filter((project) => !currentUserIsEmployee || project.fkProjectInChargeUserId === authUser?.UserId)
     .sort((a, b) => a.ProjName.localeCompare(b.ProjName));
   const employeeOptions = db.users.filter((employee) =>
     employee.EmployeeId != null && employee.OwnerAdminUserId === CURRENT_USER_ID,
@@ -153,7 +157,11 @@ export function NewEnquiryDialog() {
               </NativeSelect>
               {tried && errs.project && <p className="text-xs text-destructive">{errs.project}</p>}
               {f.fkCustId !== 0 && availableProjects.length === 0 && (
-                <p className="text-xs text-muted-foreground">This customer has no available web pre-projects.</p>
+                <p className="text-xs text-muted-foreground">
+                  {currentUserIsEmployee
+                    ? 'No unassigned web pre-projects are assigned to you yet. Claim one from Projects first.'
+                    : 'This customer has no available web pre-projects.'}
+                </p>
               )}
             </div>
             <TextField label="Initiate Date" type="date" value={f.ExpectedStartDate} onChange={(v) => setF({ ...f, ExpectedStartDate: v })} testid="input-enquiry-start" />

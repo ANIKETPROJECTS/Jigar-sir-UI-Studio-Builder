@@ -1,5 +1,13 @@
 import sql from "mssql";
-import { canAccessProject, canEmployeeAccessAssignedProject, employeeStorageInstalled, projectEmployeeAssignmentsInstalled } from "./prism-employees";
+import {
+  activeEmployeeProfile,
+  canAccessProject,
+  canEmployeeAccessAssignedProject,
+  employeeOwnsWorkspaceEnquiry,
+  employeeStorageInstalled,
+  projectEmployeeAssignmentsInstalled,
+  resolveEmployeeMenuScope,
+} from "./prism-employees";
 import { preProjectStorageInstalled } from "./prism-preprojects";
 import type {
   Contact,
@@ -105,7 +113,10 @@ export async function getPrismMenuScope(
     ? stringValue(result.recordset[0], "ScopeFlg", "own").toLowerCase()
     : null;
   if (!scope) return null;
-  return user.AdminFlg === "Y" ? "all" : "own";
+  const employee = user.AdminFlg === "Y" || !["clients", "contacts", "projects"].includes(menuCode)
+    ? null
+    : await activeEmployeeProfile(user.UserId);
+  return resolveEmployeeMenuScope(user.AdminFlg === "Y", employee !== null, menuCode);
 }
 
 export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap> {
@@ -428,12 +439,18 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
                pm.[FullProjName], pm.[MktStatus], pm.[fkEnquiryId],
                pm.[fkInChargeUserId], pm.[PackageFlg], pm.[DiscountGiven],
                ${projectAssignmentsReady ? `CASE
-                 WHEN (webUser.AdminFlg='Y' AND projectEmployee.fkAssignedByAdminUserId=@CurrentUserId)
+                  WHEN (webUser.AdminFlg='Y' AND (
+                    projectEmployee.fkAssignedByAdminUserId=@CurrentUserId
+                    OR assignedEmployee.OwnerAdminUserId=@CurrentUserId
+                  ))
                    OR (webUser.AdminFlg<>'Y' AND projectEmployee.fkEmployeeWebUserId=@CurrentUserId)
                  THEN projectEmployee.fkEmployeeWebUserId ELSE NULL END` : "CAST(NULL AS bigint)"} AS [fkProjectInChargeUserId],
                ${projectAssignmentsReady ? `CASE
                  WHEN projectEmployee.fkProjId IS NOT NULL
-                   AND NOT ((webUser.AdminFlg='Y' AND projectEmployee.fkAssignedByAdminUserId=@CurrentUserId)
+                    AND NOT ((webUser.AdminFlg='Y' AND (
+                      projectEmployee.fkAssignedByAdminUserId=@CurrentUserId
+                      OR assignedEmployee.OwnerAdminUserId=@CurrentUserId
+                    ))
                      OR (webUser.AdminFlg<>'Y' AND projectEmployee.fkEmployeeWebUserId=@CurrentUserId))
                  THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END` : "CAST(0 AS bit)"} AS [projectEmployeeAssignmentRestricted],
                pm.[DiscountToAdjust], pm.[DiscountAdjusted], pm.[Credits],
@@ -456,6 +473,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
           SELECT fkProjId, fkEmployeeWebUserId, fkAssignedByAdminUserId FROM mkt.PRB_ProjectEmployee
           ${preProjectsReady ? "UNION ALL SELECT fkProjId, fkEmployeeWebUserId, fkAssignedByAdminUserId FROM mkt.PRB_PreProjectEmployee" : ""}
         ) AS projectEmployee ON projectEmployee.[fkProjId]=p.[pkProjId]` : ""}
+        ${projectAssignmentsReady ? "LEFT JOIN [mkt].[Employee] AS assignedEmployee ON assignedEmployee.WebUserId=projectEmployee.fkEmployeeWebUserId" : ""}
         ${projectAssignmentsReady ? "LEFT JOIN [mkt].[PRB_WebUser] AS webUser ON webUser.WebUserId=@CurrentUserId" : ""}
         LEFT JOIN [mkt].[PRB_StatusMap] AS sm
           ON sm.[ClientCode] = N'DEFAULT' AND sm.[MktStatus] = pm.[MktStatus]
@@ -834,10 +852,11 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
     if (workspaceScope === "own") {
       const ownEnquiryIds = new Set(
         enquiries
-          .filter((enquiry) =>
-            enquiry.fkUserIDO === user.UserId
-            || enquiry.fkOwnerUserId === user.UserId
-            || (enquiry.fkProjId !== null && assignedProjectIds.has(enquiry.fkProjId)),
+          .filter((enquiry) => currentUserIsEmployee
+            ? employeeOwnsWorkspaceEnquiry(user.UserId, enquiry.fkOwnerUserId)
+            : enquiry.fkUserIDO === user.UserId
+              || enquiry.fkOwnerUserId === user.UserId
+              || (enquiry.fkProjId !== null && assignedProjectIds.has(enquiry.fkProjId)),
           )
           .map((enquiry) => enquiry.EnquiryId),
       );

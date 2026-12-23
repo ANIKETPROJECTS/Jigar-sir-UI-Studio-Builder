@@ -3,7 +3,7 @@ import { useLocation } from 'wouter';
 import { Clapperboard, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Chip, EmptyState, NativeSelect, inputCls } from '@/components/common';
-import { useDb } from '@/mock/store';
+import { useAuth, useDb } from '@/mock/store';
 import { MKT_STATUSES, type MktStatus } from '@/mock/live-data';
 import { cn } from '@/lib/utils';
 import { ArchiveRecordButton } from '@/components/archive-record-button';
@@ -15,13 +15,16 @@ export const mktTone = (s: MktStatus) => (({ Discussion: 'muted', 'Project Appro
 
 export default function ProjectsList() {
   const db = useDb();
+  const { user: authUser } = useAuth();
   const [, navigate] = useLocation();
   const [q, setQ] = useState('');
   const [cust, setCust] = useState('all');
   const [type, setType] = useState('all');
   const [status, setStatus] = useState('all');
   const [active, setActive] = useState('Y');
-  const canCreate = canPerformAction('projects', 'create');
+  const signedInUser = db.users.find((user) => user.UserId === authUser?.UserId);
+  const isEmployee = authUser?.AdminFlg !== 'Y' && signedInUser?.EmployeeId != null;
+  const canCreate = canPerformAction('projects', 'create') && !isEmployee;
   const canEdit = canPerformAction('projects', 'edit');
   const custName = (id: number) => db.customers.find((c) => c.CustId === id)?.CustName ?? '—';
   const rows = useMemo(

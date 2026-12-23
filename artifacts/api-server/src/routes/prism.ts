@@ -17,7 +17,12 @@ import { assertCompanyCommand, executePrismCommand } from "../lib/prism-mutation
 import { loadCurrentWebUser } from "../lib/prism-web-users";
 import { companyIsolationInstalled } from "../lib/prism-company";
 import { webClientStorageInstalled } from "../lib/prism-web-clients";
-import { employeeStorageInstalled, projectEmployeeAssignmentsInstalled } from "../lib/prism-employees";
+import {
+  activeEmployeeProfile,
+  employeeOwnsWorkspaceEnquiry,
+  employeeStorageInstalled,
+  projectEmployeeAssignmentsInstalled,
+} from "../lib/prism-employees";
 import { preProjectStorageInstalled } from "../lib/prism-preprojects";
 import { actionRightsInstalled, assertActionRight } from "../lib/prism-action-rights";
 import { archiveSection } from "../lib/prism-archive";
@@ -162,6 +167,14 @@ async function assertRecordScope(
     if (user.AdminFlg !== "Y") throw new ApiError(403, "Only a Prism Management user (Admin) can add shared lookup values.");
     return;
   }
+  const needsEmployeeCheck = scope === "own"
+    || command.action === "saveProject" && command.project.ProjId <= 0;
+  const employeeProfile = needsEmployeeCheck && user.AdminFlg !== "Y"
+    ? await activeEmployeeProfile(user.UserId)
+    : null;
+  if (command.action === "saveProject" && command.project.ProjId <= 0 && employeeProfile) {
+    throw new ApiError(403, "Management must create new projects; employees can claim unassigned projects.");
+  }
   if (scope === "all") return;
   const pool = requirePrismPool();
 
@@ -257,7 +270,17 @@ async function assertRecordScope(
 
   let enquiryId: number | null = null;
   if (command.action === "saveEnquiry") {
+    if (employeeProfile && command.enquiry.fkOwnerUserId !== user.UserId) {
+      throw new ApiError(403, "Employees can create Workspace enquiries only for themselves.");
+    }
     if (command.enquiry.EnquiryId <= 0) {
+      if (employeeProfile) {
+        if (command.enquiry.fkProjId !== null
+            && !(await employeeHasAssignedProject(user.UserId, command.enquiry.fkProjId))) {
+          throw new ApiError(403, "Claim the unassigned project before starting its Workspace enquiry.");
+        }
+        return;
+      }
       const ownerIsAssignedEmployee = command.enquiry.fkProjId !== null
         && await employeeHasAssignedProject(command.enquiry.fkOwnerUserId, command.enquiry.fkProjId);
       if (command.enquiry.fkOwnerUserId !== user.UserId
@@ -321,12 +344,15 @@ async function assertRecordScope(
   const createdBy = ownerResult.recordset[0]?.CreatedBy;
   const ownerUserId = ownerResult.recordset[0]?.OwnerUserId;
   const projectId = ownerResult.recordset[0]?.ProjectId;
+  if (employeeProfile && !employeeOwnsWorkspaceEnquiry(user.UserId, Number(ownerUserId))) {
+    throw new ApiError(403, "Employees can access Workspace records only when they own the enquiry.");
+  }
   const assignedProjectAccess = projectId != null
     && await employeeHasAssignedProject(user.UserId, Number(projectId));
-  if (createdBy === undefined ||
+  if (!employeeProfile && (createdBy === undefined ||
       (Number(createdBy) !== user.UserId
         && Number(ownerUserId) !== user.UserId
-        && !assignedProjectAccess)) {
+        && !assignedProjectAccess))) {
     logger.warn(
       {
         action: command.action,

@@ -1,4 +1,35 @@
+import sql from "mssql";
 import { ApiError, requirePrismPool } from "./prism-database";
+
+const sharedEmployeeMenus = new Set(["clients", "contacts", "projects"]);
+
+export type EmployeeMenuScope = "own" | "all";
+
+export function resolveEmployeeMenuScope(
+  isAdmin: boolean,
+  isEmployee: boolean,
+  menuCode: string,
+): EmployeeMenuScope {
+  return isAdmin || (isEmployee && sharedEmployeeMenus.has(menuCode)) ? "all" : "own";
+}
+
+export function canEmployeeSelfAssignProject(
+  userId: number,
+  currentAssigneeId: number | null,
+  requestedAssigneeId: number | null,
+  projectStatus: string,
+): boolean {
+  return currentAssigneeId === null
+    && requestedAssigneeId === userId
+    && ["Discussion", "Project Approved", "Work In Progress"].includes(projectStatus);
+}
+
+export function employeeOwnsWorkspaceEnquiry(
+  userId: number,
+  enquiryOwnerUserId: number,
+): boolean {
+  return enquiryOwnerUserId === userId;
+}
 
 export function assertEmployeeOwner(ownerId: number, actorId: number): void {
   if (ownerId !== actorId) {
@@ -6,6 +37,8 @@ export function assertEmployeeOwner(ownerId: number, actorId: number): void {
   }
 }
 
+// Used only by own-scoped non-employee records; active employees receive
+// company-wide client/project menu scope and are filtered by company instead.
 export function canAccessProject(
   userId: number,
   isAdmin: boolean,
@@ -15,6 +48,8 @@ export function canAccessProject(
   return isAdmin || creatorUserId === userId || assignedEmployeeUserId === userId;
 }
 
+// This is an assignment check for Workspace ownership and related workflows,
+// not the employee's project-list visibility rule.
 export function canEmployeeAccessAssignedProject(
   userId: number,
   assignedEmployeeUserId: number | null,
@@ -27,10 +62,11 @@ export function canManageProjectEmployeeAssignment(
   isAdmin: boolean,
   assignedByAdminUserId: number,
   assignedEmployeeUserId: number,
+  employeeOwnerAdminUserId?: number | null,
 ): boolean {
   return isAdmin
-    ? assignedByAdminUserId === userId
-    : assignedEmployeeUserId === userId;
+    ? assignedByAdminUserId === userId || employeeOwnerAdminUserId === userId
+    : false;
 }
 
 export async function employeeStorageInstalled(): Promise<boolean> {
@@ -43,6 +79,21 @@ export async function employeeStorageInstalled(): Promise<boolean> {
     throw new ApiError(503, "Employee storage is incomplete. A database administrator must repair migration 006 before continuing.");
   }
   return state?.tableReady === 1;
+}
+
+export async function activeEmployeeProfile(
+  userId: number,
+): Promise<{ ownerAdminUserId: number } | null> {
+  if (!(await employeeStorageInstalled())) return null;
+  const result = await requirePrismPool().request()
+    .input("UserId", sql.BigInt, userId)
+    .query<{ OwnerAdminUserId: number }>(`
+      SELECT OwnerAdminUserId
+      FROM mkt.Employee
+      WHERE WebUserId=@UserId AND ArchivedFlg='N'
+    `);
+  const row = result.recordset[0];
+  return row ? { ownerAdminUserId: Number(row.OwnerAdminUserId) } : null;
 }
 
 export async function projectEmployeeAssignmentsInstalled(): Promise<boolean> {

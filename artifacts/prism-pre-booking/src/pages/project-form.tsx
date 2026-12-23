@@ -31,11 +31,14 @@ export default function ProjectForm() {
   const studioAdminIdsKey = studioAdmins.map((user) => user.UserId).join(',');
   const employeeOptions = db.users.filter((user) => user.EmployeeId != null);
   const signedInUser = db.users.find((user) => user.UserId === authUser?.UserId);
+  const isEmployee = authUser?.AdminFlg !== 'Y' && signedInUser?.EmployeeId != null;
   const defaultStudioInCharge = authUser?.AdminFlg === 'Y'
     ? authUser.UserId
     : signedInUser?.OwnerAdminUserId ?? studioAdmins[0]?.UserId ?? authUser?.UserId ?? 0;
   const blockedByArchive = !isNew && isArchivedRecord('project', id);
-  const canSave = canPerformAction('projects', isNew ? 'create' : 'edit') && !blockedByArchive;
+  const canSave = canPerformAction('projects', isNew ? 'create' : 'edit')
+    && !blockedByArchive
+    && !(isNew && isEmployee);
   const start = existing ?? blankProject(Number(search.get('cust')) || 0, defaultStudioInCharge);
   const [p, setP] = useState<Project>(start);
   const initial = useRef(JSON.stringify(start));
@@ -121,6 +124,11 @@ export default function ProjectForm() {
   );
   const tabIdx = TABS.indexOf(tab);
 
+  if (isNew && isEmployee) return <EmptyState
+    icon={<Info className="h-5 w-5" />}
+    title="Projects are created by Management"
+    action={<Button onClick={() => navigate('/projects')}>Back to Projects</Button>}
+  />;
   if (!isNew && !existing) return <EmptyState icon={<Info className="h-5 w-5" />} title="Project not found" action={<Button onClick={() => navigate('/projects')}>Back to Projects</Button>} />;
 
   return (
@@ -246,7 +254,12 @@ export default function ProjectForm() {
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     <div className="space-y-1.5">
                       <FieldLabel>Studio In Charge</FieldLabel>
-                      <NativeSelect value={p.fkInChargeUserId} onChange={(v) => set('fkInChargeUserId', Number(v))} testid="select-incharge">
+                      <NativeSelect
+                        value={p.fkInChargeUserId}
+                        disabled={authUser?.AdminFlg !== 'Y'}
+                        onChange={(v) => set('fkInChargeUserId', Number(v))}
+                        testid="select-incharge"
+                      >
                         {!studioAdmins.some((admin) => admin.UserId === p.fkInChargeUserId) && (
                           <option value={p.fkInChargeUserId} disabled>Existing non-management assignment</option>
                         )}
@@ -278,36 +291,67 @@ export default function ProjectForm() {
                         <span className="text-muted-foreground">Not linked</span>
                       </div>}
                     </div>
-                    <div className="space-y-1.5 md:col-span-2">
-                      <FieldLabel>Project In-charge</FieldLabel>
-                      <NativeSelect
-                        value={p.projectEmployeeAssignmentRestricted ? '__restricted__' : p.fkProjectInChargeUserId ?? ''}
-                        disabled={!db.employeeAssignmentsReady || authUser?.AdminFlg !== 'Y' || p.projectEmployeeAssignmentRestricted}
-                        onChange={(v) => set('fkProjectInChargeUserId', v === '' ? null : Number(v))}
-                        testid="select-project-incharge"
-                      >
-                        {p.projectEmployeeAssignmentRestricted
-                          ? <option value="__restricted__" disabled>Assigned by another Management user</option>
-                          : <>
-                              <option value="">Unassigned</option>
-                              {p.fkProjectInChargeUserId != null && !employeeOptions.some((employee) => employee.UserId === p.fkProjectInChargeUserId) && (
-                                <option value={p.fkProjectInChargeUserId} disabled>Assigned employee unavailable</option>
-                              )}
-                              {employeeOptions.map((employee) => <option key={employee.UserId} value={employee.UserId}>{employee.UserName}</option>)}
-                            </>}
-                      </NativeSelect>
-                      <p className="text-xs text-muted-foreground">
-                        {p.projectEmployeeAssignmentRestricted
-                          ? 'This employee assignment belongs to another Management user and is hidden.'
-                          : !db.employeeAssignmentsReady
-                            ? 'Run migration 007 before assigning employees to projects.'
-                            : authUser?.AdminFlg !== 'Y'
-                              ? 'Only Management (Admin) can assign or change the project employee.'
-                              : 'Assign an employee you created. They can access this project and its client, not the client’s other projects.'}
-                      </p>
-                    </div>
                   </div>
                   </fieldset>
+                  <div className="mt-4 space-y-1.5">
+                    <FieldLabel>Project In-charge</FieldLabel>
+                    {isEmployee ? (
+                      <div className="flex flex-wrap items-center gap-3">
+                        {p.projectEmployeeAssignmentRestricted ? (
+                          <span className={cn(inputCls, 'text-muted-foreground')}>Assigned to another employee</span>
+                        ) : p.fkProjectInChargeUserId === authUser?.UserId ? (
+                          <span className={cn(inputCls, 'text-muted-foreground')}>Assigned to you</span>
+                        ) : !db.employeeAssignmentsReady ? (
+                          <span className={cn(inputCls, 'text-muted-foreground')}>Run migration 007 before claiming projects.</span>
+                        ) : ['Work Done', 'Closed'].includes(p.MktStatus) ? (
+                          <span className={cn(inputCls, 'text-muted-foreground')}>Completed or closed projects cannot be claimed.</span>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={!canSave || p.fkProjectInChargeUserId !== null}
+                            onClick={() => authUser && set('fkProjectInChargeUserId', authUser.UserId)}
+                            data-testid="button-self-assign-project"
+                          >
+                            Assign this project to me
+                          </Button>
+                        )}
+                      </div>
+                    ) : (
+                      <>
+                        <NativeSelect
+                          value={p.projectEmployeeAssignmentRestricted ? '__restricted__' : p.fkProjectInChargeUserId ?? ''}
+                          disabled={!db.employeeAssignmentsReady || authUser?.AdminFlg !== 'Y' || p.projectEmployeeAssignmentRestricted || locked}
+                          onChange={(v) => set('fkProjectInChargeUserId', v === '' ? null : Number(v))}
+                          testid="select-project-incharge"
+                        >
+                          {p.projectEmployeeAssignmentRestricted
+                            ? <option value="__restricted__" disabled>Assigned by another Management user</option>
+                            : <>
+                                <option value="">Unassigned</option>
+                                {p.fkProjectInChargeUserId != null && !employeeOptions.some((employee) => employee.UserId === p.fkProjectInChargeUserId) && (
+                                  <option value={p.fkProjectInChargeUserId} disabled>Assigned employee unavailable</option>
+                                )}
+                                {employeeOptions.map((employee) => <option key={employee.UserId} value={employee.UserId}>{employee.UserName}</option>)}
+                              </>}
+                        </NativeSelect>
+                        <p className="text-xs text-muted-foreground">
+                          {p.projectEmployeeAssignmentRestricted
+                            ? 'This employee assignment belongs to another Management user and is hidden.'
+                            : !db.employeeAssignmentsReady
+                              ? 'Run migration 007 before assigning employees to projects.'
+                              : authUser?.AdminFlg !== 'Y'
+                                ? 'Only Management (Admin) can assign or change the project employee.'
+                                : locked
+                                  ? 'Management assignments remain locked after project approval.'
+                                  : 'Assign an employee you created. They can access this project and its client.'}
+                        </p>
+                      </>
+                    )}
+                    <p className="text-xs text-muted-foreground">
+                      Employees can claim an unassigned project. A project can have one employee at a time; Work Done and Closed projects cannot be claimed.
+                    </p>
+                  </div>
                 </div>
               </SectionCard>
             )}

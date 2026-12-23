@@ -36,10 +36,10 @@ New employees are users with separate employee profiles, visible and manageable 
 **Why:** The user specified separate employee storage and per-administrator ownership, and chose to apply it only to new employees.
 **How to apply:** Preserve existing user logins and permissions; enforce employee ownership on every employee-management operation and user-facing employee list.
 
-Only active administrators can be selected as Studio In Charge. Project In-charge is a separate assignment to an employee profile created by that administrator. An employee can access only the project assigned to them and that project's client record, not the client's other projects.
+Only active administrators can be selected as Studio In Charge. Project In-charge is a separate assignment to an employee profile. Employees in one company share customer, contact, and project records and may edit them subject to section permissions and project locks. An employee may claim an unassigned project for themselves; only one employee can hold a project, and they cannot take one assigned to someone else. Employees can claim Discussion, Project Approved, and Work In Progress projects, but not Work Done or Closed projects. Workspace enquiries and related records are visible only to their owner. Management must create projects; employees claim existing ones.
 
-**Why:** The user specified the two distinct project roles and confirmed the employee's access must stay limited to the assigned project.
-**How to apply:** Keep assignments in new `mkt` tables and enforce project, client, contact, and assignment visibility in the API as well as the UI. Preserve project action permissions and project locking.
+**Why:** The user clarified the employee sharing, editing, self-assignment, single-assignee, and Workspace privacy rules.
+**How to apply:** Enforce shared record access only within the employee's company. Keep Studio In Charge admin-only, allow self-claim only for unassigned projects, preserve existing project locks and action permissions, and enforce Workspace owner checks in the API and UI.
 
 Web pre-projects must remain separate from `dbo.mProject` until a won project is submitted for conversion. The conversion form should contain only the fields shown in the desktop Project Master.
 
