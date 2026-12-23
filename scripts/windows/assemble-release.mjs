@@ -161,6 +161,8 @@ try {
     "Requires Node.js 24 x64, IIS with URL Rewrite and ARR, and SQL Server access.",
     "Keep customer settings, database files, uploads and logs outside this release.",
     "For upgrades, extract into a new versioned folder and point IIS to that folder; do not overlay one release on another.",
+    "Existing positive-ID Prism clients and contacts use dbo.mCustomer, dbo.mContact, and dbo.mCustomer_Contact.",
+    "mkt.PRB_WebClient and its contact tables hold only independent web records; zero rows there is normal when none were created.",
     "Configure D:\\PRISM\\ServerConfig\\database.env and application.env privately.",
     "Point IIS to the website folder, not to the release root or configuration.",
     "Start-PRISM.cmd is an example; use a dedicated account for automatic startup.",

@@ -1715,7 +1715,8 @@ async function saveEnquiry(
     if (!selectedProject.recordset.length) {
       throw new ApiError(400, "Select an available pre-project for this customer.");
     }
-    if (Number(selectedProject.recordset[0].ProjectContactId) !== input.fkContId) {
+    const projectContactId = Number(selectedProject.recordset[0].ProjectContactId);
+    if (!projectContactId || projectContactId === -1 || projectContactId !== input.fkContId) {
       throw new ApiError(400, "Select the active contact assigned to this project.");
     }
     needsProjectEmployeeAssignment = selectedProject.recordset[0].AssignedEmployeeUserId === null;

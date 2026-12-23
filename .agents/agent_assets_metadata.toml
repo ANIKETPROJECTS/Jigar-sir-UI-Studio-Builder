@@ -182,3 +182,17 @@ mtime_ms = 1798015818031
 storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:b752427d-869c-4eb7-926c-8a2aa099ba57/ec94e166-9f0c-4acc-b41f-b2ac754f10df/58487696-ea46-4d84-80ae-d84178442562"
 storage_version_token = "1798017205785769"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "KcWcAMV3IgFSg9dEDUCFa"
+uri = "file://generated-artifacts/PRISM-1.1.5.zip"
+type = "unspecified"
+title = "PRISM 1.1.5 Windows deployment ZIP"
+description = "Fixes legacy-client routing and project-contact validation. Includes verified web assets, the release manifest, and the same 11 SQL scripts; 015 remains pending review."
+logical_id = "dba083f9-58b2-4bf4-aaf8-000dbab05ff0"
+content_hash = "sha256:a4db50e7dc1d7b8386606f95ffc6fefb2be872a2b8b74ee51596f5ba7c686645"
+size = 15526656
+mtime_ms = 1798019255902
+storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:b752427d-869c-4eb7-926c-8a2aa099ba57/dba083f9-58b2-4bf4-aaf8-000dbab05ff0/d480ad3a-9daf-4503-9c17-1e8f4a3f7b42"
+storage_version_token = "1798019294947827"
+content_type = "application/octet-stream"
