@@ -173,7 +173,10 @@ async function assertRecordScope(
     ? await activeEmployeeProfile(user.UserId)
     : null;
   if (command.action === "saveProject" && command.project.ProjId <= 0 && employeeProfile) {
-    throw new ApiError(403, "Management must create new projects; employees can claim unassigned projects.");
+    if (command.project.fkInChargeUserId !== employeeProfile.ownerAdminUserId) {
+      throw new ApiError(403, "Studio In Charge must be your Management administrator.");
+    }
+    return;
   }
   if (scope === "all") return;
   const pool = requirePrismPool();

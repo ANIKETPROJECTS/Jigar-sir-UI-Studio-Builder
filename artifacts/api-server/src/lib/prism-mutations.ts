@@ -21,6 +21,7 @@ import { assertWebClientStorageInstalled } from "./prism-web-clients";
 import { applyArchiveOperation } from "./prism-archive";
 import { assertProjectLock, projectStatus } from "./prism-project-lock";
 import {
+  canEmployeeAssignProjectToTeammate,
   canEmployeeSelfAssignProject,
   canManageProjectEmployeeAssignment,
   projectEmployeeAssignmentsInstalled,
@@ -1003,6 +1004,31 @@ async function saveProject(
     requestedAssignment === null ? null : Number(requestedAssignment),
     projectStatus(oldProject ?? {}),
   ) && ["Discussion", "Project Approved", "Work In Progress"].includes(input.MktStatus);
+  const employeeTargetResult = isNew && actorEmployee && assignmentChanged && requestedAssignment !== null
+    ? await transaction.request()
+        .input("EmployeeUserId", sql.BigInt, requestedAssignment)
+        .query<{ OwnerAdminUserId: number }>(`
+          SELECT employee.OwnerAdminUserId
+          FROM mkt.Employee AS employee
+          INNER JOIN mkt.PRB_WebUser AS webUser ON webUser.WebUserId=employee.WebUserId
+          WHERE employee.WebUserId=@EmployeeUserId
+            AND employee.ArchivedFlg='N' AND webUser.ActiveFlg='Y' AND webUser.AdminFlg<>'Y'
+        `)
+    : { recordset: [] as Array<{ OwnerAdminUserId: number }> };
+  const employeeCreationAssignment = actorEmployee !== undefined
+    && isNew
+    && assignmentChanged
+    && requestedAssignment !== null
+    && canEmployeeAssignProjectToTeammate(
+      Number(actorEmployee.OwnerAdminUserId),
+      employeeTargetResult.recordset[0]?.OwnerAdminUserId == null
+        ? null
+        : Number(employeeTargetResult.recordset[0].OwnerAdminUserId),
+      employeeTargetResult.recordset.length > 0,
+    );
+  if (isNew && actorEmployee && requestedAssignment == null) {
+    throw new ApiError(400, "Choose an active Project In-charge employee before creating the project.");
+  }
   if (locked && assignmentChanged && !selfClaim) {
     throw new ApiError(409, "Project assignments are locked after confirmation.");
   }
@@ -1028,12 +1054,12 @@ async function saveProject(
   if (!assignmentMigrationReady && input.fkProjectInChargeUserId !== null) {
     throw new ApiError(503, "Run migration 007 before assigning a project employee.");
   }
-  if (user.AdminFlg !== "Y" && assignmentChanged && !selfClaim) {
-    throw new ApiError(403, "Employees can claim only an unassigned project for themselves.");
+  if (user.AdminFlg !== "Y" && assignmentChanged && !selfClaim && !employeeCreationAssignment) {
+    throw new ApiError(403, "Employees may assign a teammate only when creating a project; existing projects can only be self-claimed.");
   }
   let assignmentOwnerAdminId: number | null = user.AdminFlg === "Y" ? actorId : null;
   if (assignmentChanged && requestedAssignment !== null) {
-    if (selfClaim) {
+    if (selfClaim || employeeCreationAssignment) {
       const ownerAdminId = Number(actorEmployee?.OwnerAdminUserId ?? 0);
       const ownerAdmin = await transaction.request()
         .input("OwnerAdminId", sql.BigInt, ownerAdminId)

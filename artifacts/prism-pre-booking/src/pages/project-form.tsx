@@ -29,17 +29,23 @@ export default function ProjectForm() {
   const existing = db.projects.find((p) => p.ProjId === id);
   const studioAdmins = db.users.filter((user) => user.Role === 'Admin');
   const studioAdminIdsKey = studioAdmins.map((user) => user.UserId).join(',');
-  const employeeOptions = db.users.filter((user) => user.EmployeeId != null);
   const signedInUser = db.users.find((user) => user.UserId === authUser?.UserId);
   const isEmployee = authUser?.AdminFlg !== 'Y' && signedInUser?.EmployeeId != null;
+  const employeeOptions = db.users.filter((user) =>
+    user.EmployeeId != null
+    && (authUser?.AdminFlg === 'Y'
+      ? user.OwnerAdminUserId === authUser.UserId
+      : signedInUser?.OwnerAdminUserId != null && user.OwnerAdminUserId === signedInUser.OwnerAdminUserId),
+  );
   const defaultStudioInCharge = authUser?.AdminFlg === 'Y'
     ? authUser.UserId
     : signedInUser?.OwnerAdminUserId ?? studioAdmins[0]?.UserId ?? authUser?.UserId ?? 0;
   const blockedByArchive = !isNew && isArchivedRecord('project', id);
-  const canSave = canPerformAction('projects', isNew ? 'create' : 'edit')
-    && !blockedByArchive
-    && !(isNew && isEmployee);
-  const start = existing ?? blankProject(Number(search.get('cust')) || 0, defaultStudioInCharge);
+  const canSave = canPerformAction('projects', isNew ? 'create' : 'edit') && !blockedByArchive;
+  const start = existing ?? {
+    ...blankProject(Number(search.get('cust')) || 0, defaultStudioInCharge),
+    fkProjectInChargeUserId: isEmployee ? authUser?.UserId ?? null : null,
+  };
   const [p, setP] = useState<Project>(start);
   const initial = useRef(JSON.stringify(start));
   const [tab, setTab] = useState<Tab>('Basic');
@@ -96,6 +102,12 @@ export default function ProjectForm() {
       toast({ title: 'Please fix the Basic tab', variant: 'destructive' });
       return;
     }
+    if (isNew && isEmployee && p.fkProjectInChargeUserId === null) {
+      setTried(true);
+      setTab('Marketing');
+      toast({ title: 'Choose a Project In-charge employee', variant: 'destructive' });
+      return;
+    }
     try {
       const saved = await service.saveProject({
         ...p,
@@ -124,11 +136,6 @@ export default function ProjectForm() {
   );
   const tabIdx = TABS.indexOf(tab);
 
-  if (isNew && isEmployee) return <EmptyState
-    icon={<Info className="h-5 w-5" />}
-    title="Projects are created by Management"
-    action={<Button onClick={() => navigate('/projects')}>Back to Projects</Button>}
-  />;
   if (!isNew && !existing) return <EmptyState icon={<Info className="h-5 w-5" />} title="Project not found" action={<Button onClick={() => navigate('/projects')}>Back to Projects</Button>} />;
 
   return (
@@ -294,8 +301,28 @@ export default function ProjectForm() {
                   </div>
                   </fieldset>
                   <div className="mt-4 space-y-1.5">
-                    <FieldLabel>Project In-charge</FieldLabel>
-                    {isEmployee ? (
+                    <FieldLabel required={isNew && isEmployee}>Project In-charge</FieldLabel>
+                    {isEmployee && isNew ? (
+                      <>
+                        <NativeSelect
+                          value={p.fkProjectInChargeUserId ?? ''}
+                          disabled={!db.employeeAssignmentsReady || !canSave}
+                          onChange={(value) => set('fkProjectInChargeUserId', value === '' ? null : Number(value))}
+                          testid="select-project-incharge"
+                        >
+                          <option value="">Choose Project In-charge</option>
+                          {employeeOptions.map((employee) => (
+                            <option key={employee.UserId} value={employee.UserId}>{employee.UserName}</option>
+                          ))}
+                        </NativeSelect>
+                        {!db.employeeAssignmentsReady && (
+                          <p className="text-xs text-amber-700">Run migration 007 before assigning project employees.</p>
+                        )}
+                        {tried && p.fkProjectInChargeUserId === null && (
+                          <p className="text-xs text-destructive">Choose an active employee before saving this project.</p>
+                        )}
+                      </>
+                    ) : isEmployee ? (
                       <div className="flex flex-wrap items-center gap-3">
                         {p.projectEmployeeAssignmentRestricted ? (
                           <span className={cn(inputCls, 'text-muted-foreground')}>Assigned to another employee</span>
@@ -349,7 +376,7 @@ export default function ProjectForm() {
                       </>
                     )}
                     <p className="text-xs text-muted-foreground">
-                      Employees can claim an unassigned project. A project can have one employee at a time; Work Done and Closed projects cannot be claimed.
+                      Employees may assign a new project to themselves or an active teammate under the same Management administrator. Existing projects can only be claimed when unassigned; one employee can hold a project at a time.
                     </p>
                   </div>
                 </div>

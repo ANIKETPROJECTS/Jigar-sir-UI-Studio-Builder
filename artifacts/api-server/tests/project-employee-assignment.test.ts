@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  canEmployeeAssignProjectToTeammate,
   canEmployeeSelfAssignProject,
   canAccessProject,
   canEmployeeAccessAssignedProject,
@@ -48,6 +49,13 @@ test("employees may claim only an unassigned open project for themselves", () =>
   assert.equal(canEmployeeSelfAssignProject(-20, null, -20, "Closed"), false);
   assert.equal(canEmployeeSelfAssignProject(-20, -21, -20, "Project Approved"), false);
   assert.equal(canEmployeeSelfAssignProject(-20, null, -21, "Discussion"), false);
+});
+
+test("employee-created projects can be assigned only to active teammates", () => {
+  assert.equal(canEmployeeAssignProjectToTeammate(-10, -10, true), true);
+  assert.equal(canEmployeeAssignProjectToTeammate(-10, -11, true), false);
+  assert.equal(canEmployeeAssignProjectToTeammate(-10, -10, false), false);
+  assert.equal(canEmployeeAssignProjectToTeammate(null, -10, true), false);
 });
 
 test("only the Workspace enquiry owner can see an employee's enquiry", () => {

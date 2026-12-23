@@ -217,16 +217,31 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
   const projectAssignmentsReady = employeesReady && await projectEmployeeAssignmentsInstalled();
   const preProjectsReady = await preProjectStorageInstalled(pool);
   const companiesReady = await companyIsolationInstalled();
+  const employeeOwnerResult = employeesReady && user.AdminFlg !== "Y"
+    ? await pool.request().input("CurrentUserId", sql.BigInt, user.UserId)
+        .query<{ OwnerAdminUserId: number }>(`
+          SELECT OwnerAdminUserId
+          FROM mkt.Employee
+          WHERE WebUserId=@CurrentUserId AND ArchivedFlg='N'
+        `)
+    : { recordset: [] as Array<{ OwnerAdminUserId: number }> };
+  const employeeOwnerAdminId = employeeOwnerResult.recordset[0]?.OwnerAdminUserId == null
+    ? null
+    : Number(employeeOwnerResult.recordset[0].OwnerAdminUserId);
   const [userRows, lookupRows, counterRows] = await Promise.all([
-    pool.request().input("CurrentUserId", sql.BigInt, user.UserId).query<SqlRow>(userManagementInstalled ? `
+    pool.request()
+      .input("CurrentUserId", sql.BigInt, user.UserId)
+      .input("CurrentEmployeeOwnerAdminId", sql.BigInt, employeeOwnerAdminId ?? 0)
+      .query<SqlRow>(userManagementInstalled ? `
       SELECT webUser.WebUserId AS UserId, webUser.DisplayName AS UserName, webUser.AdminFlg,
              ${employeesReady ? "employee.EmployeeId" : "CAST(NULL AS bigint) AS EmployeeId"},
              ${employeesReady ? "employee.OwnerAdminUserId" : "CAST(NULL AS bigint) AS OwnerAdminUserId"}
       FROM mkt.PRB_WebUser AS webUser
       ${employeesReady ? "LEFT JOIN mkt.Employee AS employee ON employee.WebUserId=webUser.WebUserId AND employee.ArchivedFlg='N'" : ""}
       WHERE webUser.ActiveFlg = 'Y'
-        AND (webUser.AdminFlg = 'Y' OR webUser.MarketingFlg = 'Y' OR webUser.WebUserId = @CurrentUserId)
-        ${employeesReady ? "AND (employee.EmployeeId IS NULL OR employee.OwnerAdminUserId=@CurrentUserId OR employee.WebUserId=@CurrentUserId OR webUser.AdminFlg='Y')" : ""}
+        AND (webUser.AdminFlg = 'Y' OR webUser.MarketingFlg = 'Y' OR webUser.WebUserId = @CurrentUserId
+          ${employeesReady ? "OR employee.EmployeeId IS NOT NULL" : ""})
+        ${employeesReady ? "AND (employee.EmployeeId IS NULL OR employee.OwnerAdminUserId=@CurrentUserId OR employee.WebUserId=@CurrentUserId OR webUser.AdminFlg='Y' OR employee.OwnerAdminUserId=@CurrentEmployeeOwnerAdminId)" : ""}
       ORDER BY webUser.DisplayName, webUser.WebUserId
     ` : `
       SELECT [pkUserId] AS [UserId], [UserName], [AdminFlg]
@@ -263,7 +278,13 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
     };
   });
   if (user.AdminFlg !== "Y") {
-    users = users.filter((candidate) => candidate.Role === "Admin" || candidate.UserId === user.UserId);
+    users = users.filter((candidate) =>
+      candidate.Role === "Admin"
+      || candidate.UserId === user.UserId
+      || (employeeOwnerAdminId !== null
+        && candidate.EmployeeId !== null
+        && candidate.OwnerAdminUserId === employeeOwnerAdminId),
+    );
   }
   const currentUserIsEmployee = users.some(candidate =>
     candidate.UserId === user.UserId && candidate.EmployeeId != null

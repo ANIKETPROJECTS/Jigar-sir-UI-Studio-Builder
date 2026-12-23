@@ -24,6 +24,16 @@ export function canEmployeeSelfAssignProject(
     && ["Discussion", "Project Approved", "Work In Progress"].includes(projectStatus);
 }
 
+export function canEmployeeAssignProjectToTeammate(
+  actorOwnerAdminId: number | null,
+  targetOwnerAdminId: number | null,
+  targetIsActive: boolean,
+): boolean {
+  return actorOwnerAdminId !== null
+    && targetIsActive
+    && targetOwnerAdminId === actorOwnerAdminId;
+}
+
 export function employeeOwnsWorkspaceEnquiry(
   userId: number,
   enquiryOwnerUserId: number,
