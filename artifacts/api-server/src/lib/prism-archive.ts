@@ -29,19 +29,9 @@ async function getTarget(
   entityType: EntityType,
   entityId: number,
 ): Promise<Target | undefined> {
-  if (entityType === "client" && entityId < 0) {
-    const result = await transaction.request().input("id", sql.BigInt, entityId)
-      .query<Target>("SELECT fkUserIDO AS CreatorUserId, Active, CustName AS Label FROM mkt.PRB_WebClient WHERE WebClientId=@id");
-    return result.recordset[0];
-  }
   if (entityType === "client") {
     const result = await transaction.request().input("id", sql.BigInt, entityId)
       .query<Target>("SELECT fkUserIDO AS CreatorUserId, Active, CustName AS Label FROM dbo.mCustomer WHERE pkCustID=@id");
-    return result.recordset[0];
-  }
-  if (entityType === "contact" && entityId < 0) {
-    const result = await transaction.request().input("id", sql.BigInt, entityId)
-      .query<Target>("SELECT fkUserIDO AS CreatorUserId, Active, ContPerson AS Label FROM mkt.PRB_WebContact WHERE WebContactId=@id");
     return result.recordset[0];
   }
   if (entityType === "contact") {
@@ -74,9 +64,9 @@ async function getPurgeSnapshot(
 ): Promise<Record<string, unknown>> {
   const projectIsPre = entityType === "project" && await isPreProject(transaction, entityId);
   const definition = entityType === "client"
-    ? entityId < 0 ? ["mkt.PRB_WebClient", "WebClientId"] : ["dbo.mCustomer", "pkCustID"]
+    ? ["dbo.mCustomer", "pkCustID"]
     : entityType === "contact"
-      ? entityId < 0 ? ["mkt.PRB_WebContact", "WebContactId"] : ["dbo.mContact", "pkContID"]
+      ? ["dbo.mContact", "pkContID"]
       : entityType === "project"
         ? projectIsPre ? ["mkt.PRB_PreProject", "ProjectId"] : ["dbo.mProject", "pkProjId"]
         : entityType === "enquiry"
@@ -106,13 +96,7 @@ async function assertPurgeSafe(
   const preReady = await preProjectStorageInstalled(transaction);
   switch (entityType) {
     case "client": {
-      const refs = entityId < 0
-        ? await request.query<{ Count: number }>(`
-            SELECT (SELECT COUNT_BIG(*) FROM mkt.PRB_Enquiry WHERE fkCustId=@id)
-                 ${preReady ? "+ (SELECT COUNT_BIG(*) FROM mkt.PRB_PreProject WHERE fkCustId=@id)" : ""}
-                 + (SELECT COUNT_BIG(*) FROM mkt.PRB_WebClientContact WHERE fkWebClientId=@id) AS [Count]
-          `)
-        : await request.query<{ Count: number }>(`
+      const refs = await request.query<{ Count: number }>(`
             SELECT (SELECT COUNT_BIG(*) FROM mkt.PRB_Enquiry WHERE fkCustId=@id)
                  + (SELECT COUNT_BIG(*) FROM dbo.mProject WHERE fkCustId=@id)
                  ${preReady ? "+ (SELECT COUNT_BIG(*) FROM mkt.PRB_PreProject WHERE fkCustId=@id)" : ""}
@@ -124,14 +108,7 @@ async function assertPurgeSafe(
       break;
     }
     case "contact": {
-      const refs = entityId < 0
-        ? await request.query<{ Count: number }>(`
-            SELECT (SELECT COUNT_BIG(*) FROM mkt.PRB_Enquiry WHERE fkContId=@id)
-                 ${preReady ? "+ (SELECT COUNT_BIG(*) FROM mkt.PRB_PreProject WHERE fkContId=@id)" : ""}
-                 + (SELECT COUNT_BIG(*) FROM mkt.PRB_ProjectRole WHERE fkContId=@id)
-                 + (SELECT COUNT_BIG(*) FROM mkt.PRB_WebClientContact WHERE fkWebContactId=@id) AS [Count]
-          `)
-        : await request.query<{ Count: number }>(`
+      const refs = await request.query<{ Count: number }>(`
             SELECT (SELECT COUNT_BIG(*) FROM mkt.PRB_Enquiry WHERE fkContId=@id)
                  + (SELECT COUNT_BIG(*) FROM dbo.mProject WHERE fkContId=@id)
                  ${preReady ? "+ (SELECT COUNT_BIG(*) FROM mkt.PRB_PreProject WHERE fkContId=@id)" : ""}
@@ -204,15 +181,11 @@ export async function applyArchiveOperation(
     }
     const previousActive = target.Active;
     if (EntityType === "client") {
-      const table = EntityId < 0 ? "mkt.PRB_WebClient" : "dbo.mCustomer";
-      const key = EntityId < 0 ? "WebClientId" : "pkCustID";
       await transaction.request().input("id", sql.BigInt, EntityId)
-        .query(`UPDATE ${table} SET Active='N' WHERE ${key}=@id`);
+        .query("UPDATE dbo.mCustomer SET Active='N' WHERE pkCustID=@id");
     } else if (EntityType === "contact") {
-      const table = EntityId < 0 ? "mkt.PRB_WebContact" : "dbo.mContact";
-      const key = EntityId < 0 ? "WebContactId" : "pkContID";
       await transaction.request().input("id", sql.BigInt, EntityId)
-        .query(`UPDATE ${table} SET Active='N' WHERE ${key}=@id`);
+        .query("UPDATE dbo.mContact SET Active='N' WHERE pkContID=@id");
     } else if (EntityType === "project") {
       const pre = await isPreProject(transaction, EntityId);
       await transaction.request().input("id", sql.BigInt, EntityId)
@@ -252,17 +225,13 @@ export async function applyArchiveOperation(
     const target = await getTarget(transaction, EntityType, EntityId);
     if (!target) throw new ApiError(404, "This archived record no longer exists.");
     if (EntityType === "client" && existing.PreviousActive) {
-      const table = EntityId < 0 ? "mkt.PRB_WebClient" : "dbo.mCustomer";
-      const key = EntityId < 0 ? "WebClientId" : "pkCustID";
       await transaction.request().input("id", sql.BigInt, EntityId)
         .input("active", sql.Char(1), existing.PreviousActive)
-        .query(`UPDATE ${table} SET Active=@active WHERE ${key}=@id`);
+        .query("UPDATE dbo.mCustomer SET Active=@active WHERE pkCustID=@id");
     } else if (EntityType === "contact" && existing.PreviousActive) {
-      const table = EntityId < 0 ? "mkt.PRB_WebContact" : "dbo.mContact";
-      const key = EntityId < 0 ? "WebContactId" : "pkContID";
       await transaction.request().input("id", sql.BigInt, EntityId)
         .input("active", sql.Char(1), existing.PreviousActive)
-        .query(`UPDATE ${table} SET Active=@active WHERE ${key}=@id`);
+        .query("UPDATE dbo.mContact SET Active=@active WHERE pkContID=@id");
     } else if (EntityType === "project" && existing.PreviousActive) {
       const pre = await isPreProject(transaction, EntityId);
       await transaction.request().input("id", sql.BigInt, EntityId)
@@ -291,15 +260,9 @@ export async function applyArchiveOperation(
   await assertPurgeSafe(transaction, EntityType, EntityId);
   const purgeSnapshot = await getPurgeSnapshot(transaction, EntityType, EntityId);
   try {
-    if (EntityType === "client" && EntityId < 0) {
-      await transaction.request().input("id", sql.BigInt, EntityId)
-        .query("DELETE FROM mkt.PRB_WebClient WHERE WebClientId=@id");
-    } else if (EntityType === "client") {
+    if (EntityType === "client") {
       await transaction.request().input("id", sql.BigInt, EntityId)
         .query("DELETE FROM dbo.mCustomer WHERE pkCustID=@id");
-    } else if (EntityType === "contact" && EntityId < 0) {
-      await transaction.request().input("id", sql.BigInt, EntityId)
-        .query("DELETE FROM mkt.PRB_WebContact WHERE WebContactId=@id");
     } else if (EntityType === "contact") {
       await transaction.request().input("id", sql.BigInt, EntityId)
         .query("DELETE FROM dbo.mContact WHERE pkContID=@id");
@@ -357,12 +320,8 @@ export async function listArchiveItems(userId: number, isAdmin: boolean): Promis
         CASE a.EntityType WHEN N'client' THEN N'clients' WHEN N'contact' THEN N'contacts'
           WHEN N'project' THEN N'projects' WHEN N'enquiry' THEN N'enquiries' ELSE N'quotes' END AS Section,
         CASE a.EntityType
-          WHEN N'client' THEN COALESCE(
-            (SELECT CustName FROM dbo.mCustomer WHERE pkCustID=a.EntityId),
-            (SELECT CustName FROM mkt.PRB_WebClient WHERE WebClientId=a.EntityId), N'Client record')
-          WHEN N'contact' THEN COALESCE(
-            (SELECT ContPerson FROM dbo.mContact WHERE pkContID=a.EntityId),
-            (SELECT ContPerson FROM mkt.PRB_WebContact WHERE WebContactId=a.EntityId), N'Contact record')
+          WHEN N'client' THEN COALESCE((SELECT CustName FROM dbo.mCustomer WHERE pkCustID=a.EntityId), N'Client record')
+          WHEN N'contact' THEN COALESCE((SELECT ContPerson FROM dbo.mContact WHERE pkContID=a.EntityId), N'Contact record')
           WHEN N'project' THEN COALESCE((SELECT ProjName FROM dbo.mProject WHERE pkProjId=a.EntityId),
             ${preReady ? "(SELECT ProjName FROM mkt.PRB_PreProject WHERE ProjectId=a.EntityId)," : ""} N'Project record')
           WHEN N'enquiry' THEN COALESCE((SELECT EnqNo FROM mkt.PRB_Enquiry WHERE pkEnquiryId=a.EntityId), N'Enquiry record')

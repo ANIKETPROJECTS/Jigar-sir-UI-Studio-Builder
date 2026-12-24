@@ -1,7 +1,7 @@
 export type ClientRecordStore = "legacy" | "independent-web";
 
-export function clientRecordStore(userId: number, clientId: number): ClientRecordStore {
-  if (clientId < 0 || (clientId === 0 && userId < 0)) return "independent-web";
+// New customer/contact records always belong in the existing Prism tables.
+export function clientRecordStore(_userId: number, _clientId: number): ClientRecordStore {
   return "legacy";
 }
 

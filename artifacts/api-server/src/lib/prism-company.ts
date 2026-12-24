@@ -97,10 +97,6 @@ export async function registerCompanyChildren(transaction: Transaction, companyI
       FROM dbo.mCustomer_Contact AS cc
       INNER JOIN mkt.PRB_CompanyRecord AS parent ON parent.EntityType=N'client' AND parent.EntityId=cc.cpkCustId AND parent.fkCompanyId=@companyId
       UNION
-      SELECT N'contact', cc.fkWebContactId
-      FROM mkt.PRB_WebClientContact AS cc
-      INNER JOIN mkt.PRB_CompanyRecord AS parent ON parent.EntityType=N'client' AND parent.EntityId=cc.fkWebClientId AND parent.fkCompanyId=@companyId
-      UNION
       SELECT N'interaction', i.pkInteractionId
       FROM mkt.PRB_EnquiryInteraction AS i
       INNER JOIN mkt.PRB_CompanyRecord AS parent ON parent.EntityType=N'enquiry' AND parent.EntityId=i.fkEnquiryId AND parent.fkCompanyId=@companyId

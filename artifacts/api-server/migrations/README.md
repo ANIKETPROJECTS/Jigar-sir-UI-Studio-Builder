@@ -23,7 +23,9 @@ updates or deletes an existing company row. Do not use that sample row for a
 live client's company. Some migrations read existing desktop records and copy
 values into new `mkt` tables; they leave their source rows in `dbo` unchanged.
 Migration-owned backfills otherwise target the web module's `mkt` objects.
-Migration 010 leaves existing quote rows unchanged.
+Migration 010 leaves existing quote rows unchanged. Migration 016 removes only
+the retired PRISM web-only client/contact storage in `mkt`; it does not modify
+legacy `dbo` tables and stops if active records still reference negative IDs.
 
 The source repository keeps an untouched snapshot of the old migration tree in
 `v1/`; it is excluded from client release packages. Do not execute those
@@ -65,6 +67,13 @@ before approving the customer installation:
 9. `013_prb_employee_company.sql` — adds and populates a new company-ID column in
    web employee records; requires migrations 012 and 006.
 10. `014_prb_quote_internal_remarks.sql` — adds staff-only quote remarks.
+11. `016_prb_retire_web_client_tables.sql` — retires the separate web-only
+    client/contact tables after the application has switched to the legacy
+    Prism customer and contact tables. It deletes their related negative-ID
+    company/archive metadata and ID counters, but refuses to run if enquiries,
+    pre-projects, desktop projects, or project roles still reference negative
+    client/contact IDs. Resolve those references first. Run this after 015 if
+    pre-project storage is installed.
 
 After each file, confirm success before opening the next. Existing-schema
 upgrades 009–011 are not part of the clean-install order. Use them only after

@@ -16,7 +16,6 @@ import {
 import { assertCompanyCommand, executePrismCommand } from "../lib/prism-mutations";
 import { loadCurrentWebUser } from "../lib/prism-web-users";
 import { companyIsolationInstalled } from "../lib/prism-company";
-import { webClientStorageInstalled } from "../lib/prism-web-clients";
 import {
   activeEmployeeProfile,
   employeeOwnsWorkspaceEnquiry,
@@ -25,7 +24,6 @@ import {
 } from "../lib/prism-employees";
 import { preProjectStorageInstalled } from "../lib/prism-preprojects";
 import { actionRightsInstalled, assertActionRight } from "../lib/prism-action-rights";
-import { clientRecordStore } from "../lib/prism-record-store";
 import { archiveSection } from "../lib/prism-archive";
 import {
   communicationDocumentContentType,
@@ -183,25 +181,7 @@ async function assertRecordScope(
   const pool = requirePrismPool();
 
   if (command.action === "saveClient") {
-    if (command.client.CustId === 0 || command.client.CustId === -1) return;
-    if (command.client.CustId < 0) {
-      if (!(await webClientStorageInstalled())) {
-        throw new ApiError(503, "Independent web-user client storage is not installed.");
-      }
-      const result = await pool
-        .request()
-        .input("CustId", sql.BigInt, command.client.CustId)
-        .query<{ CreatedBy: number }>(`
-          SELECT [fkUserIDO] AS [CreatedBy]
-          FROM [mkt].[PRB_WebClient]
-          WHERE [WebClientId] = @CustId
-        `);
-      if (Number(result.recordset[0]?.CreatedBy) !== user.UserId &&
-          !(await employeeHasProjectForClient(user.UserId, command.client.CustId))) {
-        throw new ApiError(403, "You can edit clients you created or clients linked to an assigned project.");
-      }
-      return;
-    }
+    if (command.client.CustId === 0) return;
     const result = await pool
       .request()
       .input("CustId", sql.BigInt, command.client.CustId)
@@ -576,8 +556,7 @@ router.post("/prism/commands", async (request, response) => {
     }
     if (command.action === "saveClient" && await actionRightsInstalled()) {
       const contacts = command.client.contacts;
-      const web = clientRecordStore(user.UserId, command.client.CustId) === "independent-web";
-      const isNewContact = (id: number) => web ? id === 0 || id === -1 || id <= -1_000_000_000_000 : id <= 0;
+      const isNewContact = (id: number) => id <= 0;
       const newContacts = contacts.filter(contact => isNewContact(contact.ContId));
       if (newContacts.length)
         await assertActionRight(user, "contacts", "create");
@@ -585,14 +564,7 @@ router.post("/prism/commands", async (request, response) => {
         ? { recordset: [] as Array<Record<string, unknown>> }
         : await requirePrismPool().request()
           .input("clientId", sql.BigInt, command.client.CustId)
-          .query<Record<string, unknown>>(web
-            ? `SELECT c.WebContactId AS ContactId, c.ContType, c.ContPerson, c.ContAddress,
-                      c.ContMobile1, c.ContMobile2, c.ContTele1, c.ContTele2,
-                      c.ContMail1, c.ContMail2, c.Notes, c.Active, cc.DefaultFlg
-               FROM mkt.PRB_WebClientContact cc
-               INNER JOIN mkt.PRB_WebContact c ON c.WebContactId=cc.fkWebContactId
-               WHERE cc.fkWebClientId=@clientId`
-            : `SELECT c.pkContID AS ContactId, c.ContType, c.ContPerson, c.ContAddress,
+          .query<Record<string, unknown>>(`SELECT c.pkContID AS ContactId, c.ContType, c.ContPerson, c.ContAddress,
                       c.ContMobile1, c.ContMobile2, c.ContTele1, c.ContTele2,
                       c.ContMail1, c.ContMail2, c.Notes, c.Active, cc.DefaultFlg
                FROM dbo.mCustomer_Contact cc

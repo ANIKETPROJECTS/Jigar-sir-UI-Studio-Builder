@@ -165,6 +165,7 @@ async function saveWebClient(
   input: ClientInput,
   isAdmin: boolean,
 ): Promise<number> {
+  throw new ApiError(410, "Separate web-only client/contact records are retired. Recreate them in the Prism customer master.");
   await assertWebClientStorageInstalled();
   if (input.contacts.filter((contact) => contact.DefaultFlg === "Y").length > 1) {
     throw new ApiError(400, "Choose no more than one default contact.");
@@ -453,11 +454,14 @@ async function saveClient(
   if (clientRecordStore(actorId, input.CustId) === "independent-web") {
     return saveWebClient(transaction, actorId, input, isAdmin);
   }
+  if (input.CustId < 0) {
+    throw new ApiError(404, "This web-only client is no longer supported. Select or recreate the client in Prism.");
+  }
   if (input.contacts.filter((contact) => contact.DefaultFlg === "Y").length > 1) {
     throw new ApiError(400, "Choose no more than one default contact.");
   }
 
-  const isNew = input.CustId <= 0;
+  const isNew = input.CustId === 0;
   const legacyClientColumns = await transaction.request().query<{ hasTelephone: number }>(`
     SELECT CASE WHEN COL_LENGTH(N'dbo.mCustomer', N'CustTele') IS NULL THEN 0 ELSE 1 END AS hasTelephone
   `);
@@ -847,13 +851,13 @@ async function saveProject(
   }
   const dealHrs = isNew ? 0 : input.DealHrs;
   const dealMin = isNew ? 0 : input.DealMin;
+  if (input.fkCustId < 0) {
+    throw new ApiError(404, "This web-only client is no longer supported. Select or recreate the client in Prism.");
+  }
   const customerResult = await transaction
     .request()
     .input("CustId", sql.BigInt, input.fkCustId)
-    .query<{ CustId: number }>(isPreProject && input.fkCustId < 0 ? `
-      SELECT WebClientId AS CustId FROM mkt.PRB_WebClient WITH (UPDLOCK, HOLDLOCK)
-      WHERE WebClientId = @CustId
-    ` : `
+    .query<{ CustId: number }>(`
       SELECT [pkCustID] AS [CustId]
       FROM [dbo].[mCustomer] WITH (UPDLOCK, HOLDLOCK)
       WHERE [pkCustID] = @CustId
@@ -1513,19 +1517,15 @@ async function saveEnquiry(
   isAdmin: boolean,
   companyId: number,
 ): Promise<number> {
-  const webClientId = input.fkCustId < 0;
-  if (webClientId) await assertWebClientStorageInstalled();
+  if (input.fkCustId < 0) {
+    throw new ApiError(400, "Select a client from the Prism customer master.");
+  }
   const customer = await transaction
     .request()
     .input("CustId", sql.BigInt, input.fkCustId)
     .input("ActorId", sql.BigInt, actorId)
     .input("IsAdmin", sql.Char(1), isAdmin ? "Y" : "N")
-    .query<{ CustId: number }>(webClientId ? `
-      SELECT [WebClientId] AS [CustId]
-      FROM [mkt].[PRB_WebClient] WITH (UPDLOCK, HOLDLOCK)
-      WHERE [WebClientId] = @CustId AND [Active] = 'Y'
-        AND (@IsAdmin = 'Y' OR [fkUserIDO] = @ActorId)
-    ` : `
+    .query<{ CustId: number }>(`
       SELECT [pkCustID] AS [CustId]
       FROM [dbo].[mCustomer] WITH (UPDLOCK, HOLDLOCK)
       WHERE [pkCustID] = @CustId AND [Active] = 'Y'
@@ -1534,23 +1534,15 @@ async function saveEnquiry(
   if (!customer.recordset[0]) {
     throw new ApiError(400, "Select an active client for the enquiry.");
   }
-  if (input.fkContId > 0 || input.fkContId <= -2) {
-    const webContactId = input.fkContId < 0;
-    if (webContactId !== webClientId) {
-      throw new ApiError(400, "Select a contact from the same client store.");
-    }
+  if (input.fkContId < -1) {
+    throw new ApiError(400, "Select a contact from the Prism contact master.");
+  }
+  if (input.fkContId > 0) {
     const contact = await transaction
       .request()
       .input("CustId", sql.BigInt, input.fkCustId)
       .input("ContId", sql.BigInt, input.fkContId)
-      .query<{ ContactId: number }>(webContactId ? `
-        SELECT contact.[WebContactId] AS [ContactId]
-        FROM [mkt].[PRB_WebClientContact] AS link
-        INNER JOIN [mkt].[PRB_WebContact] AS contact
-          ON contact.[WebContactId] = link.[fkWebContactId]
-        WHERE link.[fkWebClientId] = @CustId AND link.[fkWebContactId] = @ContId
-          AND contact.[Active] = 'Y'
-      ` : `
+      .query<{ ContactId: number }>(`
         SELECT contact.[pkContID] AS [ContactId]
         FROM [dbo].[mCustomer_Contact] AS link
         INNER JOIN [dbo].[mContact] AS contact
@@ -2165,10 +2157,6 @@ async function saveQuote(
     const clientId = Number(enquiry.recordset[0].CustId);
     let client = await transaction.request().input("CustId", sql.BigInt, clientId)
       .query<{ GstNum: string | null }>("SELECT GstNum FROM dbo.mCustomer WHERE pkCustID = @CustId");
-    if (!client.recordset.length) {
-      client = await transaction.request().input("CustId", sql.BigInt, clientId)
-        .query<{ GstNum: string | null }>("SELECT GstNum FROM mkt.PRB_WebClient WHERE WebClientId = @CustId");
-    }
     if (client.recordset.length !== 1) throw new ApiError(409, "The client's GST details could not be found.");
     const clientGst = String(client.recordset[0].GstNum ?? "").trim().toUpperCase();
     if ((companyGst && !/^\d{2}/.test(companyGst)) || (companyGst && clientGst && !/^\d{2}/.test(clientGst))) {
@@ -2619,8 +2607,7 @@ export async function assertCompanyCommand(
             await record("client", command.client.CustId);
           }
           for (const contact of command.client.contacts) {
-            const isWeb = clientRecordStore(user.UserId, command.client.CustId) === "independent-web";
-            const isNew = isWeb ? contact.ContId === 0 || contact.ContId === -1 || contact.ContId <= WEB_CONTACT_TEMP_ID_CUTOFF : contact.ContId <= 0;
+            const isNew = contact.ContId <= 0;
             if (!isNew) await record("contact", contact.ContId);
           }
           break;
