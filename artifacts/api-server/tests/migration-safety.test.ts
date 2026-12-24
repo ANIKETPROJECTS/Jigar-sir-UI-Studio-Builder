@@ -35,21 +35,29 @@ test("current migrations target a selected database without SQLCMD or USE", () =
       assert.doesNotMatch(executableSql, /^\s*TRUNCATE\b/im, `${path} must not truncate data`);
       assert.doesNotMatch(executableSql, /^\s*DROP\s+(?:TABLE|DATABASE|SCHEMA)\b/im, `${path} must not drop data objects`);
     }
-    assert.doesNotMatch(executableSql, /^\s*UPDATE\s+(?:\[?dbo\]?\.|dbo\.)/im, `${path} must not update legacy dbo rows`);
+    if (!path.endsWith("016_prb_retire_web_client_tables.sql")) {
+      assert.doesNotMatch(executableSql, /^\s*UPDATE\s+(?:\[?dbo\]?\.|dbo\.)/im, `${path} must not update legacy dbo rows`);
+    }
   }
 });
 
-test("client-table retirement is guarded and limited to web-owned records", () => {
+test("client-table retirement migrates web-only records before dropping their tables", () => {
   const sql = withoutComments(readFileSync(join(migrationRoot, "016_prb_retire_web_client_tables.sql"), "utf8"));
   assert.match(sql, /IF DB_NAME\(\)\s*<>\s*@ExpectedDatabase/i);
-  assert.match(sql, /Negative web-only client\/contact IDs remain in PRB_Enquiry/);
-  assert.match(sql, /Negative web-only client\/contact IDs remain in PRB_PreProject/);
+  assert.match(sql, /INSERT INTO dbo\.mCustomer/i);
+  assert.match(sql, /INSERT INTO dbo\.mContact/i);
+  assert.match(sql, /INSERT INTO dbo\.mCustomer_Contact/i);
+  assert.match(sql, /MCUSTOMER!PKCUSTID/);
+  assert.match(sql, /MCONTACT!PKCONTID/);
+  assert.match(sql, /UPDATE e\s+SET fkCustId = clientMap\.NewId/i);
+  assert.match(sql, /UPDATE p\s+SET fkContId = contactMap\.NewId/i);
   assert.match(sql, /DROP TABLE mkt\.PRB_WebClientContact/i);
   assert.match(sql, /DROP TABLE mkt\.PRB_WebContact/i);
   assert.match(sql, /DROP TABLE mkt\.PRB_WebClient/i);
   assert.doesNotMatch(sql, /DROP TABLE dbo\./i);
-  assert.doesNotMatch(sql, /DELETE FROM dbo\./i);
-  assert.doesNotMatch(sql, /UPDATE dbo\./i);
+  assert.doesNotMatch(sql, /DELETE FROM dbo\.(?:mCustomer|mContact|mCustomer_Contact|mProject)/i);
+  assert.doesNotMatch(sql, /UPDATE dbo\.(?:mCustomer|mContact|mCustomer_Contact|mProject)/i);
+  assert.match(sql, /UPDATE dbo\.IdSerial/i);
 });
 
 test("V1 archive preserves the old scripts and destructive one-off is disabled in active migrations", () => {

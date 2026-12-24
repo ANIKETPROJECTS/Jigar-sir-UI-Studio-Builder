@@ -15,17 +15,21 @@ Take and test a restorable backup. Run scripts one at a time, in the documented
 order, and stop at the first error. Do not rerun a failed or partially completed
 script without reviewing the actual database state.
 
-The runnable migrations do not delete, replace, or update existing rows in
-legacy `dbo` tables. Migration 012 has one explicit exception to the
-no-insert rule: in a demo/test database only, it inserts the sample Demo
-Studios row into `dbo.mCompany` if and only if that table is empty. It never
-updates or deletes an existing company row. Do not use that sample row for a
-live client's company. Some migrations read existing desktop records and copy
-values into new `mkt` tables; they leave their source rows in `dbo` unchanged.
-Migration-owned backfills otherwise target the web module's `mkt` objects.
-Migration 010 leaves existing quote rows unchanged. Migration 016 removes only
-the retired PRISM web-only client/contact storage in `mkt`; it does not modify
-legacy `dbo` tables and stops if active records still reference negative IDs.
+The runnable migrations do not delete, replace, or update existing business
+rows in legacy `dbo` tables. Migration 012 has one explicit demo/test-only
+insert: it creates the sample Demo Studios row in `dbo.mCompany` only if that
+table is empty. It never updates or deletes an existing company row. Do not use
+that sample for a live client. Some migrations read existing desktop records
+and copy values into new `mkt` tables; they leave their source rows unchanged.
+Migration 010 leaves existing quote rows unchanged. Migration 016 is the
+approved client/contact consolidation exception: it inserts old web-only
+client, contact, and link rows into the legacy Prism masters and advances the
+two corresponding `dbo.IdSerial` counters, remaps related PRISM module
+references and metadata, then drops the three web-only tables. It does not
+update or delete pre-existing legacy customer, contact, or project rows.
+Review and rehearse it on a restored database before production; it stops and
+rolls back if a negative reference cannot be mapped or a desktop project has
+negative client/contact IDs.
 
 The source repository keeps an untouched snapshot of the old migration tree in
 `v1/`; it is excluded from client release packages. Do not execute those
@@ -67,13 +71,15 @@ before approving the customer installation:
 9. `013_prb_employee_company.sql` — adds and populates a new company-ID column in
    web employee records; requires migrations 012 and 006.
 10. `014_prb_quote_internal_remarks.sql` — adds staff-only quote remarks.
-11. `016_prb_retire_web_client_tables.sql` — retires the separate web-only
-    client/contact tables after the application has switched to the legacy
-    Prism customer and contact tables. It deletes their related negative-ID
-    company/archive metadata and ID counters, but refuses to run if enquiries,
-    pre-projects, desktop projects, or project roles still reference negative
-    client/contact IDs. Resolve those references first. Run this after 015 if
-    pre-project storage is installed.
+11. `016_prb_retire_web_client_tables.sql` — migrates any web-only customers,
+    contacts, and customer-contact links into the legacy Prism master tables,
+    remaps PRISM enquiries, pre-projects, project roles, company ownership,
+    archive rows, and audit IDs, then drops the web-only tables and counters.
+    It advances the legacy customer/contact ID serials but leaves all
+    pre-existing customer/contact/project rows unchanged. Back up and rehearse
+    on an isolated restore; unresolved references or an invalid ID serial
+    abort and roll back the entire migration. Run after 015 if pre-project
+    storage is installed.
 
 After each file, confirm success before opening the next. Existing-schema
 upgrades 009–011 are not part of the clean-install order. Use them only after

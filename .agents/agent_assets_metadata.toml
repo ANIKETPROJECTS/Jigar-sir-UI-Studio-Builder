@@ -196,3 +196,17 @@ mtime_ms = 1798019255902
 storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:b752427d-869c-4eb7-926c-8a2aa099ba57/dba083f9-58b2-4bf4-aaf8-000dbab05ff0/d480ad3a-9daf-4503-9c17-1e8f4a3f7b42"
 storage_version_token = "1798019294947827"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "oBG9UwBQvuxRlN-rGle9g"
+uri = "file://generated-artifacts/PRISM-1.1.6.zip"
+type = "unspecified"
+title = "PRISM 1.1.6 Deployment ZIP"
+description = "Complete deployment package with built application files and migration 016 under pending-review for DBA review."
+logical_id = "65d30d5c-f72a-4cba-b8bc-9783e830114c"
+content_hash = "sha256:63368ede23a858644f14984f92122cc6cd20fcd71dd7be55ef4f000cadf3aeae"
+size = 15531130
+mtime_ms = 1798096773604
+storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:b752427d-869c-4eb7-926c-8a2aa099ba57/65d30d5c-f72a-4cba-b8bc-9783e830114c/580823f5-c136-428a-9ba6-e284710ffed1"
+storage_version_token = "1798096801882464"
+content_type = "application/octet-stream"

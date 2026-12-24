@@ -61,6 +61,7 @@ test("release assembly excludes project source, maps and configuration and refus
     put(join(repo, "artifacts/prism-pre-booking/dist/public/web.config"), "<configuration/>");
     for (const name of migrationNames) put(join(repo, "artifacts/api-server/migrations", name), "-- fixture");
     put(join(repo, "artifacts/api-server/migrations/015_prb_preproject_storage.sql"), "-- candidate fixture");
+    put(join(repo, "artifacts/api-server/migrations/016_prb_retire_web_client_tables.sql"), "-- consolidation fixture");
     for (const name of [
       "009_prb_quote_line_discounts.sql", "010_prb_quote_carryforward_credit.sql",
       "011_prb_quote_gst_snapshot.sql",
@@ -78,7 +79,11 @@ test("release assembly excludes project source, maps and configuration and refus
     assert.ok(existsSync(join(out, "website/assets/index-test.js")));
     assert.ok(existsSync(join(out, "website/assets/index-test.css")));
     assert.ok(existsSync(join(out, "database/pending-review/015_prb_preproject_storage.sql")));
+    assert.ok(existsSync(join(out, "database/pending-review/016_prb_retire_web_client_tables.sql")));
     assert.ok(existsSync(join(out, "database/README.md")));
+    const databaseReadme = readFileSync(join(out, "database/README.md"), "utf8");
+    assert.match(databaseReadme, /016_prb_retire_web_client_tables\.sql/);
+    assert.match(databaseReadme, /Back up and rehearse it on a restored database/i);
     const websiteManifest = JSON.parse(readFileSync(join(out, "website/prism-release-manifest.json"), "utf8"));
     assert.ok(websiteManifest.releaseId);
     assert.deepEqual(websiteManifest.referencedFiles, ["assets/index-test.css", "assets/index-test.js"]);

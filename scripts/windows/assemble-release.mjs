@@ -122,15 +122,20 @@ try {
     ? shippedReference
     : join(migrationRoot, "015_prb_preproject_storage.sql");
   cpSync(preProjectReference, join(output, "database", "pending-review", "015_prb_preproject_storage.sql"));
+  cpSync(
+    join(migrationRoot, "016_prb_retire_web_client_tables.sql"),
+    join(output, "database", "pending-review", "016_prb_retire_web_client_tables.sql"),
+  );
   writeFileSync(join(output, "database", "README.md"), [
     "PRISM database scripts included in this release",
     "",
-    "The package contains only these requested SQL files:",
+    "The package contains these SQL files:",
     "001_prb_schema.sql, 002_prb_permissions.sql, 003_prb_web_users.sql,",
     "004_prb_web_clients.sql, 005_prb_permissions_archive.sql,",
     "006_prb_employee.sql, 007_prb_project_employee.sql,",
     "012_prb_company_isolation.sql, 013_prb_employee_company.sql,",
-    "014_prb_quote_internal_remarks.sql, and pending-review/015_prb_preproject_storage.sql.",
+    "014_prb_quote_internal_remarks.sql, pending-review/015_prb_preproject_storage.sql,",
+    "and pending-review/016_prb_retire_web_client_tables.sql.",
     "",
     "For a new web-module schema, use 001, 002, 003, 004, 005, 006, 007,",
     "012, 013, then 014. Review prerequisites and the target database before",
@@ -140,6 +145,12 @@ try {
     "015 is included separately for DBA review and isolated testing. Its SQL file",
     "states that it has not been integration-tested against SQL Server. Do not",
     "run it in production until a DBA has reviewed and approved it.",
+    "",
+    "016 is a data-migration script for moving existing web-only clients/contacts",
+    "and their links into the legacy Prism masters before dropping those web-only",
+    "tables. It advances the legacy ID serials and remaps related PRISM records.",
+    "Back up and rehearse it on a restored database; run only after DBA review.",
+    "If 015 is installed, apply 016 after 015. The application never runs it.",
     "",
     "Existing-schema upgrade scripts 009-011 are intentionally not included.",
     "",
@@ -162,7 +173,7 @@ try {
     "Keep customer settings, database files, uploads and logs outside this release.",
     "For upgrades, extract into a new versioned folder and point IIS to that folder; do not overlay one release on another.",
     "Existing positive-ID Prism clients and contacts use dbo.mCustomer, dbo.mContact, and dbo.mCustomer_Contact.",
-    "mkt.PRB_WebClient and its contact tables hold only independent web records; zero rows there is normal when none were created.",
+    "Clients and contacts use the existing Prism masters; migration 016 moves any old web-only rows into those masters.",
     "Configure D:\\PRISM\\ServerConfig\\database.env and application.env privately.",
     "Point IIS to the website folder, not to the release root or configuration.",
     "Start-PRISM.cmd is an example; use a dedicated account for automatic startup.",
@@ -170,6 +181,8 @@ try {
     "Set each runnable migration's ExpectedDatabase value and select that database before execution.",
     "database\\pending-review\\015 is included for review and isolated testing only.",
     "It has not been integration-tested against a representative SQL Server; do not run it in production until approved.",
+    "database\\pending-review\\016 migrates old web-only client/contact rows and then drops those web-only tables.",
+    "Back up and rehearse 016 on a restored database; apply it only after DBA review and after 015 if 015 is installed.",
     "Do not run database scripts automatically or include customer credentials.",
     "Inspect built website assets before release for customer-specific content.",
     "The website includes prism-release-manifest.json with file hashes and a browser-console diagnostic for missing JavaScript/CSS assets.",
