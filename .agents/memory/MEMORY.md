@@ -8,3 +8,4 @@
 - [Windows setup pacing](windows-setup-pacing.md) — during the PRISM server walkthrough, give about three focused steps and don't repeat completed backup reminders.
 - [Table presentation](table-presentation.md) — present row-and-column structures directly on white, without surrounding cards.
 - [PRISM IIS static asset releases](prism-iis-assets.md) — prevent stale or missing hashed bundles from being rewritten to the SPA HTML page.
+- [PRISM lookup consolidation](prism-lookup-consolidation.md) — first test reusing `dbo.VCComboData` unchanged; if unsafe, prefer retaining one PRB lookup table over requiring both.
