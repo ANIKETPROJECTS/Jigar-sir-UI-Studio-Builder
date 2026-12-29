@@ -390,7 +390,9 @@ BEGIN TRY
       [RecordId] nvarchar(128) NOT NULL,
       [Action] nvarchar(12) NOT NULL,
       [OldValue] nvarchar(max) NULL,
-      [NewValue] nvarchar(max) NULL
+      [NewValue] nvarchar(max) NULL,
+      [OldValueText] nvarchar(max) NULL,
+      [NewValueText] nvarchar(max) NULL
     );
   END;
 

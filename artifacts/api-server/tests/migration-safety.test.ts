@@ -133,6 +133,29 @@ test("company-audit migration moves ownership into AuditLog before dropping the 
   assert.doesNotMatch(sql, /DROP TABLE mkt\.PRB_AuditLog/i);
 });
 
+test("audit display migration adds plain-text columns without replacing JSON values", () => {
+  const sql = withoutComments(readFileSync(join(migrationRoot, "028_prb_audit_readable_values.sql"), "utf8"));
+  assert.match(sql, /IF DB_NAME\(\)\s*<>\s*@ExpectedDatabase/i);
+  assert.match(sql, /mkt\.PRB_SchemaVersion WHERE VersionNo=27/i);
+  assert.match(sql, /ALTER TABLE mkt\.PRB_AuditLog ADD OldValueText nvarchar\(max\) NULL/i);
+  assert.match(sql, /ALTER TABLE mkt\.PRB_AuditLog ADD NewValueText nvarchar\(max\) NULL/i);
+  assert.match(sql, /GRANT UPDATE ON OBJECT::mkt\.PRB_AuditLog \(OldValueText, NewValueText\)\s+TO prism_app_crud/i);
+  assert.match(sql, /VALUES \(28,\s*N'Add readable audit value columns'/i);
+  assert.doesNotMatch(sql, /DROP TABLE|UPDATE\s+mkt\.PRB_AuditLog/i);
+
+  const createSchema = readFileSync(join(migrationRoot, "001_prb_schema.sql"), "utf8");
+  assert.match(createSchema, /\[OldValueText\] nvarchar\(max\) NULL/);
+  assert.match(createSchema, /\[NewValueText\] nvarchar\(max\) NULL/);
+
+  const databaseSource = readFileSync(
+    join(fileURLToPath(new URL("../src", import.meta.url)), "lib/prism-database.ts"),
+    "utf8",
+  );
+  assert.match(databaseSource, /\[OldValueText\], \[NewValueText\]/);
+  assert.match(databaseSource, /formatAuditValueText\(values\.oldValue\)/);
+  assert.match(databaseSource, /formatAuditValueText\(values\.newValue\)/);
+});
+
 test("company membership retirement validates mappings and drops only the module table", () => {
   const sql = withoutComments(readFileSync(join(migrationRoot, "022_prb_retire_company_membership.sql"), "utf8"));
   assert.match(sql, /DECLARE\s+@ExpectedDatabase\s+sysname/i);

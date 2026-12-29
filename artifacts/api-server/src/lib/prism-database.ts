@@ -1,5 +1,6 @@
 import sql, { type ConnectionPool, type Transaction } from "mssql";
 import { getPrismSqlPool } from "./prism-sql";
+import { formatAuditValueText } from "./prism-audit-display";
 
 export class ApiError extends Error {
   constructor(
@@ -136,16 +137,31 @@ export async function insertPrbAudit(
     return JSON.stringify(payload);
   };
   const logId = await nextPrbId(transaction, "AuditLog");
-  await transaction.request()
-    .input("LogId", sql.BigInt, logId)
-    .input("LogDate", sql.DateTime2(3), new Date())
-    .input("UserId", sql.BigInt, values.userId)
-    .input("TableName", sql.NVarChar(128), values.tableName)
-    .input("RecordId", sql.NVarChar(128), values.recordId)
-    .input("Action", sql.NVarChar(12), values.action)
-    .input("OldValue", sql.NVarChar(sql.MAX), withMetadata(values.oldValue, values.oldRecordLabel))
-    .input("NewValue", sql.NVarChar(sql.MAX), withMetadata(values.newValue, values.recordLabel))
-    .query(`
+  const displayColumns = await transaction.request().query<{ ready: number }>(`
+    SELECT CASE
+      WHEN COL_LENGTH(N'mkt.PRB_AuditLog', N'OldValueText') IS NOT NULL
+       AND COL_LENGTH(N'mkt.PRB_AuditLog', N'NewValueText') IS NOT NULL
+      THEN 1 ELSE 0 END AS ready
+  `);
+  const hasDisplayColumns = displayColumns.recordset[0]?.ready === 1;
+  const insertAuditSql = hasDisplayColumns
+    ? `
+      DECLARE @CompanyId bigint;
+      SELECT @CompanyId=[fkCompId]
+      FROM [dbo].[mUser]
+      WHERE [pkUserId]=@UserId;
+
+      IF @CompanyId IS NULL
+        RAISERROR ('The audit actor does not have a company assignment.', 16, 1);
+
+      INSERT INTO [mkt].[PRB_AuditLog]
+        ([LogId], [LogDate], [fkUserId], [fkCompanyId], [TableName], [RecordId], [Action],
+         [OldValue], [NewValue], [OldValueText], [NewValueText])
+      VALUES
+        (@LogId, @LogDate, @UserId, @CompanyId, @TableName, @RecordId, @Action,
+         @OldValue, @NewValue, @OldValueText, @NewValueText)
+    `
+    : `
       DECLARE @CompanyId bigint;
       SELECT @CompanyId=[fkCompId]
       FROM [dbo].[mUser]
@@ -158,7 +174,19 @@ export async function insertPrbAudit(
         ([LogId], [LogDate], [fkUserId], [fkCompanyId], [TableName], [RecordId], [Action], [OldValue], [NewValue])
       VALUES
         (@LogId, @LogDate, @UserId, @CompanyId, @TableName, @RecordId, @Action, @OldValue, @NewValue)
-  `);
+    `;
+  await transaction.request()
+    .input("LogId", sql.BigInt, logId)
+    .input("LogDate", sql.DateTime2(3), new Date())
+    .input("UserId", sql.BigInt, values.userId)
+    .input("TableName", sql.NVarChar(128), values.tableName)
+    .input("RecordId", sql.NVarChar(128), values.recordId)
+    .input("Action", sql.NVarChar(12), values.action)
+    .input("OldValue", sql.NVarChar(sql.MAX), withMetadata(values.oldValue, values.oldRecordLabel))
+    .input("NewValue", sql.NVarChar(sql.MAX), withMetadata(values.newValue, values.recordLabel))
+    .input("OldValueText", sql.NVarChar(sql.MAX), formatAuditValueText(values.oldValue))
+    .input("NewValueText", sql.NVarChar(sql.MAX), formatAuditValueText(values.newValue))
+    .query(insertAuditSql);
 }
 
 function activityEntityFromTable(tableName: string): string {

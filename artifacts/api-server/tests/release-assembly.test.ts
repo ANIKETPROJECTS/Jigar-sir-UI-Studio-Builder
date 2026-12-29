@@ -51,6 +51,7 @@ test("release assembly excludes project source, maps and configuration and refus
     mkdirSync(dirname(script), { recursive: true });
     copyFileSync(assembler, script);
     put(join(repo, "artifacts/api-server/dist/index.mjs"), "console.log('bundled api');");
+    put(join(repo, "artifacts/api-server/dist/backfill-audit-display.mjs"), "console.log('audit display backfill');");
     put(join(repo, "artifacts/api-server/dist/index.mjs.map"), "private source map");
     put(join(repo, "artifacts/prism-pre-booking/dist/public/index.html"), [
       '<html><head><script type="module" src="/assets/index-test.js"></script>',
@@ -70,6 +71,9 @@ test("release assembly excludes project source, maps and configuration and refus
     put(join(repo, "artifacts/api-server/migrations/023_prb_consolidate_action_rights.sql"), "-- action rights consolidation fixture");
     put(join(repo, "artifacts/api-server/migrations/024_prb_retire_message_tables.sql"), "-- message table retirement fixture");
     put(join(repo, "artifacts/api-server/migrations/025_prb_use_legacy_combo_data.sql"), "-- legacy lookup retirement fixture");
+    put(join(repo, "artifacts/api-server/migrations/026_prb_use_legacy_idserial.sql"), "-- legacy id serial fixture");
+    put(join(repo, "artifacts/api-server/migrations/027_prb_audit_company_in_audit_log.sql"), "-- audit company fixture");
+    put(join(repo, "artifacts/api-server/migrations/028_prb_audit_readable_values.sql"), "-- audit display fixture");
     for (const name of [
       "009_prb_quote_line_discounts.sql", "010_prb_quote_carryforward_credit.sql",
       "011_prb_quote_gst_snapshot.sql",
@@ -83,6 +87,7 @@ test("release assembly excludes project source, maps and configuration and refus
     const first = spawnSync(process.execPath, [script, deploy, out], { encoding: "utf8" });
     assert.equal(first.status, 0, first.stderr);
     assert.ok(existsSync(join(out, "api/dist/index.mjs")));
+    assert.ok(existsSync(join(out, "api/dist/backfill-audit-display.mjs")));
     assert.ok(existsSync(join(out, "api/node_modules/mssql/package.json")));
     assert.ok(existsSync(join(out, "website/assets/index-test.js")));
     assert.ok(existsSync(join(out, "website/assets/index-test.css")));
@@ -96,6 +101,9 @@ test("release assembly excludes project source, maps and configuration and refus
     assert.ok(existsSync(join(out, "database/pending-review/023_prb_consolidate_action_rights.sql")));
     assert.ok(existsSync(join(out, "database/pending-review/024_prb_retire_message_tables.sql")));
     assert.ok(existsSync(join(out, "database/pending-review/025_prb_use_legacy_combo_data.sql")));
+    assert.ok(existsSync(join(out, "database/pending-review/026_prb_use_legacy_idserial.sql")));
+    assert.ok(existsSync(join(out, "database/pending-review/027_prb_audit_company_in_audit_log.sql")));
+    assert.ok(existsSync(join(out, "database/pending-review/028_prb_audit_readable_values.sql")));
     assert.ok(!existsSync(join(out, "database/pending-review/015_prb_preproject_storage.sql")));
     assert.ok(existsSync(join(out, "database/README.md")));
     const databaseReadme = readFileSync(join(out, "database/README.md"), "utf8");
@@ -108,6 +116,7 @@ test("release assembly excludes project source, maps and configuration and refus
     assert.match(databaseReadme, /023 copies create\/edit\/delete permissions into ActionCode rows in/i);
     assert.match(databaseReadme, /024 drops only empty mkt\.PRB_MessageOut and mkt\.PRB_MsgTemplate/i);
     assert.match(databaseReadme, /025 copies company-scoped lookup values into dbo\.VCComboData without changing its columns/i);
+    assert.match(databaseReadme, /028 adds OldValueText and NewValueText while keeping the original audit JSON unchanged/i);
     assert.match(databaseReadme, /Back up and rehearse it on a restored database/i);
     const websiteManifest = JSON.parse(readFileSync(join(out, "website/prism-release-manifest.json"), "utf8"));
     assert.ok(websiteManifest.releaseId);

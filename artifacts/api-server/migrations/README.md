@@ -191,6 +191,17 @@ before approving the customer installation:
     Stop the API, back up and rehearse on a restored database, then run it only
     after DBA review. Start the updated app only after it succeeds; the
     application never runs this script.
+23. `028_prb_audit_readable_values.sql` — adds `OldValueText` and `NewValueText`
+    beside the original JSON columns without changing or deleting stored JSON.
+    Run after migration 027. The updated app remains compatible before this
+    migration, but the new columns are populated only after 028 succeeds. To
+    fill these display columns for existing audit rows, run
+    `pnpm --filter @workspace/api-server run build`, then
+    `pnpm --filter @workspace/api-server run backfill:audit-display` with the
+    same protected SQL configuration used by the API. The backfill updates only
+    the new display columns and can be safely repeated; migration 028 grants
+    the application role UPDATE only on those two columns. The application
+    never runs migration 028 automatically.
 
 After each file, confirm success before opening the next. Existing-schema
 upgrades 009–011 are not part of the clean-install order. Use them only after
