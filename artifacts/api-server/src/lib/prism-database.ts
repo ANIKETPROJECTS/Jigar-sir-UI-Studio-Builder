@@ -46,16 +46,18 @@ export async function assertPrbSchema(pool: ConnectionPool): Promise<void> {
   }
   const requiredStorage = await pool.request().query<{ schemaReady: number }>(`
     SELECT CASE
-      WHEN EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo=26)
+      WHEN EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo=27)
        AND OBJECT_ID(N'dbo.VCComboData', N'U') IS NOT NULL
        AND OBJECT_ID(N'dbo.IdSerial', N'U') IS NOT NULL
        AND OBJECT_ID(N'mkt.PRB_IdCounter', N'U') IS NULL
+       AND OBJECT_ID(N'mkt.PRB_CompanyAudit', N'U') IS NULL
+       AND COL_LENGTH(N'mkt.PRB_AuditLog', N'fkCompanyId') IS NOT NULL
       THEN 1 ELSE 0 END AS [schemaReady]
   `);
   if (requiredStorage.recordset[0]?.schemaReady !== 1) {
     throw new ApiError(
       503,
-      "PRISM database migration 026 must be run by a database administrator before web access is enabled.",
+      "PRISM database migration 027 must be run by a database administrator before web access is enabled.",
     );
   }
 }
@@ -134,8 +136,7 @@ export async function insertPrbAudit(
     return JSON.stringify(payload);
   };
   const logId = await nextPrbId(transaction, "AuditLog");
-  await transaction
-    .request()
+  await transaction.request()
     .input("LogId", sql.BigInt, logId)
     .input("LogDate", sql.DateTime2(3), new Date())
     .input("UserId", sql.BigInt, values.userId)
@@ -145,20 +146,18 @@ export async function insertPrbAudit(
     .input("OldValue", sql.NVarChar(sql.MAX), withMetadata(values.oldValue, values.oldRecordLabel))
     .input("NewValue", sql.NVarChar(sql.MAX), withMetadata(values.newValue, values.recordLabel))
     .query(`
+      DECLARE @CompanyId bigint;
+      SELECT @CompanyId=[fkCompId]
+      FROM [dbo].[mUser]
+      WHERE [pkUserId]=@UserId;
+
+      IF @CompanyId IS NULL
+        RAISERROR ('The audit actor does not have a company assignment.', 16, 1);
+
       INSERT INTO [mkt].[PRB_AuditLog]
-        ([LogId], [LogDate], [fkUserId], [TableName], [RecordId], [Action], [OldValue], [NewValue])
+        ([LogId], [LogDate], [fkUserId], [fkCompanyId], [TableName], [RecordId], [Action], [OldValue], [NewValue])
       VALUES
-        (@LogId, @LogDate, @UserId, @TableName, @RecordId, @Action, @OldValue, @NewValue)
-    `);
-  await transaction.request().input("LogId", sql.BigInt, logId).input("UserId", sql.BigInt, values.userId).query(`
-    IF OBJECT_ID(N'mkt.PRB_CompanyAudit', N'U') IS NOT NULL
-      AND EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo=12)
-      EXEC sys.sp_executesql N'
-        IF NOT EXISTS (SELECT 1 FROM dbo.mUser WHERE pkUserId=@actor)
-          RAISERROR (''The audit actor does not have a company assignment.'', 16, 1);
-        INSERT INTO mkt.PRB_CompanyAudit (LogId, fkCompanyId)
-        SELECT @id, fkCompId FROM dbo.mUser WHERE pkUserId=@actor;
-      ', N'@id bigint, @actor bigint', @id=@LogId, @actor=@UserId;
+        (@LogId, @LogDate, @UserId, @CompanyId, @TableName, @RecordId, @Action, @OldValue, @NewValue)
   `);
 }
 

@@ -161,10 +161,7 @@ router.get("/prism/activity", async (request, response): Promise<void> => {
       FROM [mkt].[PRB_AuditLog] AS a
        LEFT JOIN [dbo].[mUser] AS w ON w.[pkUserId] = a.[fkUserId]
       WHERE 1=1
-      ${companiesReady ? `AND EXISTS (
-        SELECT 1 FROM mkt.PRB_CompanyAudit AS ownership
-        WHERE ownership.LogId=a.LogId AND ownership.fkCompanyId=@companyId
-      )` : ""}
+      ${companiesReady ? "AND a.fkCompanyId=@companyId" : ""}
       ${employeesReady ? `AND NOT EXISTS (
         SELECT 1 FROM mkt.Employee AS employee
         WHERE employee.OwnerAdminUserId <> @actorId

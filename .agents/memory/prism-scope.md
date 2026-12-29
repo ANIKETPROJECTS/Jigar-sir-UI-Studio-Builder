@@ -77,10 +77,14 @@ All project lifecycle stages, including Discussion, must be stored in `dbo.mProj
 Company accounts and business records must be isolated. Use `dbo.mUser.fkCompId` as the source of a credentialed user's company. Keep `mkt.PRB_CompanyRecord` for business-record ownership; the application must not depend on `mkt.PRB_CompanyMembership`.
 Web login IDs must remain globally unique across companies.
 All existing employees belong to the current company. Do not offer company administrator setup on the sign-in page when accounts already exist.
+Store audit-row company ownership directly in `mkt.PRB_AuditLog.fkCompanyId`; do not use a separate `mkt.PRB_CompanyAudit` mapping table.
 
 **Why:** The user requested company isolation, confirmed that `dbo.mUser.fkCompId` already assigns users to companies, and explicitly chose to keep `mkt.PRB_CompanyRecord` while retiring `mkt.PRB_CompanyMembership`.
 
 **How to apply:** Resolve user company access from `dbo.mUser.fkCompId` and enforce record isolation on the server, including direct API access. Keep `mkt.PRB_CompanyRecord` unchanged. Remove the membership table only through a reviewed, data-checked SQL Server migration; do not run database changes from the app-development environment.
+**Why:** The user chose `mkt.PRB_AuditLog` as the only audit-history table and approved retiring `mkt.PRB_CompanyAudit`.
+
+**How to apply:** Keep company ID required on each audit row, backfill it from the existing audit-company mapping before dropping that table, and filter activity directly by the stored company ID. Do not infer historical company ownership from a user's current company.
 
 For the planned PRISM employee/account redesign, the user says all data in the new `mkt` tables can be deleted, so the redesign does not need to backfill or preserve current PRISM module records.
 

@@ -184,6 +184,13 @@ before approving the customer installation:
     columns to the legacy table. Stop the API, back up and rehearse on a restored
     database, then run it only after DBA review. Start the updated app only after
     it succeeds; the application never runs this script.
+22. `027_prb_audit_company_in_audit_log.sql` — copies each audit row's existing
+    company ownership into a new `fkCompanyId` column on `mkt.PRB_AuditLog`,
+    verifies every company and audit mapping, then drops only
+    `mkt.PRB_CompanyAudit`. It adds an index for company-filtered audit history.
+    Stop the API, back up and rehearse on a restored database, then run it only
+    after DBA review. Start the updated app only after it succeeds; the
+    application never runs this script.
 
 After each file, confirm success before opening the next. Existing-schema
 upgrades 009–011 are not part of the clean-install order. Use them only after

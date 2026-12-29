@@ -50,6 +50,7 @@ test("current migrations target a selected database without SQLCMD or USE", () =
       && !path.endsWith("024_prb_retire_message_tables.sql")
       && !path.endsWith("025_prb_use_legacy_combo_data.sql")
       && !path.endsWith("026_prb_use_legacy_idserial.sql")
+      && !path.endsWith("027_prb_audit_company_in_audit_log.sql")
     ) {
       assert.doesNotMatch(executableSql, /^\s*DELETE\s+(?:[\w]+\s+FROM|FROM)\b/im, `${path} must not delete rows`);
       assert.doesNotMatch(executableSql, /^\s*TRUNCATE\b/im, `${path} must not truncate data`);
@@ -75,14 +76,21 @@ test("runtime company scoping no longer depends on PRB_CompanyMembership", () =>
       /\b(?:FROM|UPDATE|INSERT\s+INTO|DELETE\s+FROM)\s+\[?mkt\]?\.\[?PRB_IdCounter/i,
       `${path} must allocate PRISM IDs through dbo.IdSerial`,
     );
+    assert.doesNotMatch(
+      readFileSync(path, "utf8"),
+      /\b(?:FROM|UPDATE|INSERT\s+INTO|DELETE\s+FROM)\s+\[?mkt\]?\.\[?PRB_CompanyAudit/i,
+      `${path} must store audit company ownership in PRB_AuditLog`,
+    );
   }
   const companySource = readFileSync(join(sourceRoot, "lib/prism-company.ts"), "utf8");
-  assert.match(companySource, /VersionNo=22/);
-  assert.match(companySource, /state\.objects === 2/);
+  assert.match(companySource, /VersionNo=27/);
+  assert.match(companySource, /COL_LENGTH\(N'mkt\.PRB_AuditLog', N'fkCompanyId'\)/);
+  assert.match(companySource, /companyAuditRetired/);
   const databaseSource = readFileSync(join(sourceRoot, "lib/prism-database.ts"), "utf8");
   assert.match(databaseSource, /dbo\.VCComboData/);
-  assert.match(databaseSource, /VersionNo=26/);
+  assert.match(databaseSource, /VersionNo=27/);
   assert.match(databaseSource, /dbo\.IdSerial/);
+  assert.match(databaseSource, /fkCompanyId/);
   const rightsSource = readFileSync(join(sourceRoot, "lib/prism-user-rights.ts"), "utf8");
   assert.match(rightsSource, /VersionNo=23/);
   assert.match(rightsSource, /ActionCode/);
@@ -106,6 +114,23 @@ test("ID-serial migration preserves PRB counters before dropping the module tabl
   assert.doesNotMatch(sql, /ALTER TABLE dbo\.IdSerial/i);
   assert.doesNotMatch(sql, /DROP TABLE\s+(?!mkt\.PRB_IdCounter)/i);
   assert.doesNotMatch(sql, /^\s*UPDATE\s+(?:\[?dbo\]?\.|dbo\.)\s*(?!IdSerial)/im);
+});
+
+test("company-audit migration moves ownership into AuditLog before dropping the mapping table", () => {
+  const sql = withoutComments(readFileSync(join(migrationRoot, "027_prb_audit_company_in_audit_log.sql"), "utf8"));
+  assert.match(sql, /IF DB_NAME\(\)\s*<>\s*@ExpectedDatabase/i);
+  assert.match(sql, /mkt\.PRB_SchemaVersion WHERE VersionNo=26/i);
+  assert.match(sql, /ALTER TABLE mkt\.PRB_AuditLog ADD fkCompanyId bigint NULL/i);
+  assert.match(sql, /UPDATE audit\s+SET fkCompanyId=ownership\.fkCompanyId/i);
+  assert.match(sql, /ownership\.LogId=audit\.LogId/i);
+  assert.match(sql, /ownership\.fkCompanyId/i);
+  assert.match(sql, /company\.pkCompId IS NULL/i);
+  assert.match(sql, /ALTER TABLE mkt\.PRB_AuditLog ALTER COLUMN fkCompanyId bigint NOT NULL/i);
+  assert.match(sql, /IX_PRB_AuditLog_Company_LogId/i);
+  assert.match(sql, /DROP TABLE mkt\.PRB_CompanyAudit/i);
+  assert.match(sql, /VALUES \(27,\s*N'Store audit company ownership in PRB_AuditLog'/i);
+  assert.doesNotMatch(sql, /DROP TABLE\s+(?!mkt\.PRB_CompanyAudit)/i);
+  assert.doesNotMatch(sql, /DROP TABLE mkt\.PRB_AuditLog/i);
 });
 
 test("company membership retirement validates mappings and drops only the module table", () => {

@@ -12,15 +12,32 @@ export async function listCompanies(): Promise<Array<{ id: number; name: string 
 }
 
 export async function companyIsolationInstalled(): Promise<boolean> {
-  const result = await requirePrismPool().request().query<{ marker: number; objects: number }>(`
-    SELECT CASE WHEN EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo=22) THEN 1 ELSE 0 END AS marker,
-      CASE WHEN OBJECT_ID(N'mkt.PRB_CompanyRecord', N'U') IS NULL THEN 0 ELSE 1 END
-      + CASE WHEN OBJECT_ID(N'mkt.PRB_CompanyAudit', N'U') IS NULL THEN 0 ELSE 1 END AS objects
+  const result = await requirePrismPool().request().query<{
+    marker: number;
+    companyRecordReady: number;
+    auditCompanyReady: number;
+    companyAuditRetired: number;
+  }>(`
+    SELECT
+      CASE WHEN EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo=27) THEN 1 ELSE 0 END AS marker,
+      CASE WHEN OBJECT_ID(N'mkt.PRB_CompanyRecord', N'U') IS NULL THEN 0 ELSE 1 END AS companyRecordReady,
+      CASE WHEN COL_LENGTH(N'mkt.PRB_AuditLog', N'fkCompanyId') IS NULL THEN 0 ELSE 1 END AS auditCompanyReady,
+      CASE WHEN OBJECT_ID(N'mkt.PRB_CompanyAudit', N'U') IS NULL THEN 1 ELSE 0 END AS companyAuditRetired
   `);
   const state = result.recordset[0];
-  if (state?.marker === 1 && state.objects === 2) return true;
-  if (state?.marker !== 0 || state.objects !== 0)
-    throw new ApiError(503, "Company setup is incomplete. Ask a database administrator to review migrations 012 and 022.");
+  if (
+    state?.marker === 1
+    && state.companyRecordReady === 1
+    && state.auditCompanyReady === 1
+    && state.companyAuditRetired === 1
+  ) return true;
+  if (
+    state?.marker !== 0
+    || state.companyRecordReady !== 0
+    || state.auditCompanyReady !== 0
+    || state.companyAuditRetired !== 1
+  )
+    throw new ApiError(503, "Company setup is incomplete. Ask a database administrator to review migrations 012, 022, and 027.");
   return false;
 }
 

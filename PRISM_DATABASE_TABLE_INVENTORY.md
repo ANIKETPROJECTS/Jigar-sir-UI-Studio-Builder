@@ -227,11 +227,11 @@ This table maintains formatted numbering sequences for records such as enquiries
 
 ### `mkt.PRB_AuditLog` — change history for important records
 
-This table records important create, update, or delete actions with the user, date, affected table and record, and optional old/new value summaries. It provides an administrative history of changes. It is different from `mkt.PRB_EnquiryInteraction`: the audit log describes system data changes, while the interaction table is the business conversation/activity timeline.
+This table records important create, update, or delete actions with the user, date, company, affected table and record, and optional old/new value summaries. The company ID is stored directly on each audit row so the activity feed can filter safely between companies. Migration 027 moves this ownership value out of the separate `mkt.PRB_CompanyAudit` mapping table and retires that table. This is different from `mkt.PRB_EnquiryInteraction`: the audit log describes system data changes, while the interaction table is the business conversation/activity timeline.
 
-| `LogId` | `LogDate` | `fkUserId` | `TableName` | `RecordId` | `Action` |
-|---:|---|---:|---|---|---|
-| 9001 | 2026-12-11 10:00:00 | -101 | mkt.PRB_Enquiry | 2001 | UPDATE |
+| `LogId` | `LogDate` | `fkUserId` | `fkCompanyId` | `TableName` | `RecordId` | `Action` |
+|---:|---|---:|---:|---|---|---|
+| 9001 | 2026-12-11 10:00:00 | -101 | 1 | mkt.PRB_Enquiry | 2001 | UPDATE |
 
 ### `mkt.PRB_WebUser` — independent web accounts and roles
 
