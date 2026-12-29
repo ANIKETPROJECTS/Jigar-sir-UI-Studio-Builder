@@ -74,7 +74,9 @@ test("explicit WebUser retirement drops only the duplicate account table after m
   const sql = withoutComments(readFileSync(join(migrationRoot, "018_prb_drop_webuser.sql"), "utf8"));
   assert.match(sql, /VersionNo\s*=\s*17/i);
   assert.match(sql, /sys\.foreign_keys/i);
-  assert.match(sql, /sys\.sql_expression_dependencies[\s\S]*ModuleName[\s\S]*ModuleType/i);
+  assert.match(sql, /sys\.sql_modules/i);
+  assert.match(sql, /ModuleName/i);
+  assert.match(sql, /ModuleType/i);
   assert.match(sql, /DROP TABLE mkt\.PRB_WebUser/i);
   assert.doesNotMatch(sql, /DROP TABLE\s+(?!mkt\.PRB_WebUser)/i);
   assert.doesNotMatch(sql, /^\s*DELETE\s+/im);

@@ -41,10 +41,19 @@ BEGIN TRY
       FROM sys.sql_expression_dependencies AS dependency
       INNER JOIN sys.objects AS moduleObject
         ON moduleObject.object_id=dependency.referencing_id
+      INNER JOIN sys.sql_modules AS sqlModule
+        ON sqlModule.object_id=moduleObject.object_id
       WHERE dependency.referenced_id=OBJECT_ID(N'mkt.PRB_WebUser')
       ORDER BY SchemaName, ModuleName;
 
-      RAISERROR ('A database module still depends on PRB_WebUser. The result set above identifies it; update that module to dbo.mUser or remove it only if it is obsolete.', 16, 1);
+      IF EXISTS (
+        SELECT 1
+        FROM sys.sql_expression_dependencies AS dependency
+        INNER JOIN sys.sql_modules AS sqlModule
+          ON sqlModule.object_id=dependency.referencing_id
+        WHERE dependency.referenced_id=OBJECT_ID(N'mkt.PRB_WebUser')
+      )
+        RAISERROR ('A view, procedure, function, or trigger still depends on PRB_WebUser. The result set above identifies it; update that module before retrying.', 16, 1);
     END;
 
     DROP TABLE mkt.PRB_WebUser;
