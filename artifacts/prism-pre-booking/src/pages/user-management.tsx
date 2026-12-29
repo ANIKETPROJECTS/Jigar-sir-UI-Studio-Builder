@@ -274,7 +274,7 @@ export default function UserManagement() {
           <div>
             <h1 className="text-2xl font-extrabold tracking-tight">Employees</h1>
             <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-              Every person, including admins, is an employee. Add one with credentials, without credentials, or as an admin.
+              Every person, including admins, is an employee. Choose credentials or no credentials; credentialed employees can be marked as admins.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -308,7 +308,7 @@ export default function UserManagement() {
           <EmptyState
             icon={<UsersRound className="h-6 w-6" />}
             title={query ? 'No employees match your search' : 'No employees yet'}
-            body={query ? 'Try a different employee name or login ID.' : 'Add an employee with credentials, without credentials, or as an admin.'}
+            body={query ? 'Try a different employee name or login ID.' : 'Add an employee with or without credentials. You can mark a credentialed employee as an admin.'}
           />
         ) : (
           <>
@@ -338,8 +338,8 @@ export default function UserManagement() {
                       <td className="md:px-4 md:py-3">
                         <div className="flex flex-wrap gap-1">
                           {row.employeeOnly && <Chip tone="teal">Employee without credentials</Chip>}
-                          {!row.employeeOnly && !row.admin && <Chip tone="teal">Employee with credentials</Chip>}
-                          {!row.employeeOnly && row.admin && <Chip tone="primary">Admin with credentials</Chip>}
+                          {!row.employeeOnly && <Chip tone="teal">Employee with credentials</Chip>}
+                          {row.admin && <Chip tone="primary">Admin</Chip>}
                         </div>
                       </td>
                       <td className="md:px-4 md:py-3">
@@ -390,7 +390,7 @@ export default function UserManagement() {
               {draft
                 ? draft.employeeOnly
                   ? isNew ? 'Add employee' : 'Edit employee'
-                  : createsAccount ? draft.admin ? 'Add admin employee' : 'Add employee with credentials' : needsInitialPassword ? 'Set up PRISM sign-in' : 'Edit employee access'
+                  : createsAccount ? 'Add employee with credentials' : needsInitialPassword ? 'Set up PRISM sign-in' : 'Edit employee access'
                 : 'Employee'}
             </DialogTitle>
             <DialogDescription>
@@ -404,13 +404,12 @@ export default function UserManagement() {
               {isNew && (
                 <fieldset>
                   <legend className="mb-2 text-sm font-semibold">Employee type</legend>
-                  <div className="grid gap-2 sm:grid-cols-3">
+                  <div className="grid gap-2 sm:grid-cols-2">
                     {([
                       { value: 'without_credentials', label: 'Employee without credentials', hint: 'No sign-in account' },
                       { value: 'with_credentials', label: 'Employee with credentials', hint: 'Desktop and PRISM sign-in' },
-                      { value: 'admin', label: 'Admin with credentials', hint: 'Admin status and sign-in' },
                     ] as const).map((option) => {
-                      const selectedType = draft.employeeOnly ? 'without_credentials' : draft.admin ? 'admin' : 'with_credentials';
+                      const selectedType = draft.employeeOnly ? 'without_credentials' : 'with_credentials';
                       const selected = selectedType === option.value;
                       return (
                         <button
@@ -419,8 +418,7 @@ export default function UserManagement() {
                           aria-pressed={selected}
                           onClick={() => set({
                             employeeOnly: option.value === 'without_credentials',
-                            admin: option.value === 'admin',
-                            ...(option.value === 'without_credentials' ? { loginId: '', password: '', confirm: '', sections: [], permissions: [] } : {}),
+                            ...(option.value === 'without_credentials' ? { admin: false, loginId: '', password: '', confirm: '', sections: [], permissions: [] } : {}),
                           })}
                           className={cn('rounded-lg border p-3 text-left transition-colors', selected ? 'border-primary bg-primary/5 ring-1 ring-primary/30' : 'hover:bg-accent/50')}
                           data-testid={`button-employee-type-${option.value}`}
@@ -459,9 +457,23 @@ export default function UserManagement() {
                 </div>
               ) : (
                 <>
+                  {createsAccount && (
+                    <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-4 hover-elevate">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 h-5 w-5 shrink-0 accent-[hsl(var(--primary))]"
+                        checked={draft.admin}
+                        onChange={(event) => set({ admin: event.target.checked })}
+                        data-testid="checkbox-employee-admin"
+                      />
+                      <span className="block text-sm">
+                        <span className="block font-semibold">Is admin</span>
+                        <span className="mt-1 block text-xs text-muted-foreground">This employee can change PRISM passwords. Section access is managed separately below.</span>
+                      </span>
+                    </label>
+                  )}
                   <fieldset className="space-y-2">
                     <legend className="mb-1 text-sm font-medium">Sign-in status</legend>
-                    {draft.admin && <p className="text-xs text-muted-foreground">Admin status allows password changes. The access choices below control what this employee can do in PRISM.</p>}
                     <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-4 hover-elevate">
                       <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-[hsl(var(--primary))]" checked={draft.active} onChange={(event) => set({ active: event.target.checked })} data-testid="checkbox-user-active" />
                       <span className="block text-sm font-semibold">Allow PRISM sign-in</span>
@@ -470,7 +482,7 @@ export default function UserManagement() {
 
                   <fieldset>
                     <legend className="mb-1 flex items-center gap-1.5 text-sm font-medium"><ShieldCheck className="h-4 w-4 text-primary" aria-hidden /> Section permissions</legend>
-                    <p className="mb-2 text-xs text-muted-foreground">Admin status does not add access automatically.</p>
+                    <p className="mb-2 text-xs text-muted-foreground">Section access is managed separately from admin status.</p>
                     <ul className="divide-y overflow-hidden rounded-lg border" role="list">
                       {SECTIONS.map((section) => {
                         const enabled = draft.sections.includes(section.key);

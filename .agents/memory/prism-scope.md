@@ -38,12 +38,12 @@ Project approval and completion lock project details for everyone, including adm
 **Why:** The user specified hardcoded locking rules without new database tables, and confirmed that nobody may change locked details.
 **How to apply:** Enforce locks in the API as well as the UI. Keep credits and links editable subject to ordinary project permissions; coordinate separate desktop booking enforcement independently.
 
-All PRISM users, including admins, are employees. The supported employee types are employees with credentials, employees without credentials, and employees with credentials and admin status. Store account identity in `dbo.mUser` and employee profiles in `mkt.Employee`. Keep employee profiles visible and manageable only to their owning manager, and do not assign existing users to managers automatically.
+All PRISM users, including admins, are employees. Employee creation has two credential choices: with credentials or without credentials. Credentialed employees can be marked as admins with an `Is admin` toggle; admin status does not make them a separate employee type. Store account identity in `dbo.mUser` and employee profiles in `mkt.Employee`. Keep employee profiles visible and manageable only to their owning manager, and do not assign existing users to managers automatically.
 
-**Why:** The user clarified that every PRISM user, including admins, is an employee and explicitly limited the supported employee types to those three.
-**How to apply:** Enforce employee-profile ownership on every employee-management operation and user-facing employee list. Account-required assignments must use active web accounts; reference-only fields may use employee profiles.
+**Why:** The user clarified that every PRISM user, including admins, is an employee and that admin is a status on a credentialed employee, not a separate employee type.
+**How to apply:** Show the two credential choices and an admin toggle only for credentialed employees. Label admin accounts as employees plus an admin marker. Enforce employee-profile ownership on every employee-management operation and user-facing employee list. Account-required assignments must use active web accounts; reference-only fields may use employee profiles.
 
-For new credentialed employees, create the employee profile and `dbo.mUser` row together; set `AdminFlg='Y'` only for the admin type. The user explicitly chose to use the entered password for both desktop PRISM and PRISM web sign-in, with the desktop password stored as entered in `dbo.mUser.UserPwd`.
+For new credentialed employees, create the employee profile and `dbo.mUser` row together; set `AdminFlg='Y'` only when `Is admin` is checked. The user explicitly chose to use the entered password for both desktop PRISM and PRISM web sign-in, with the desktop password stored as entered in `dbo.mUser.UserPwd`.
 
 **Why:** The user confirmed that all credentialed employees need `dbo.mUser` identities and approved the existing desktop system's readable password field for new account creation.
 **How to apply:** Keep the submitted password out of logs, responses, and audit records. Store only a password hash for PRISM web sign-in; write the original value only to the desktop field at account creation. Never read or return the desktop password.
