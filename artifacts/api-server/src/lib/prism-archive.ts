@@ -1,6 +1,11 @@
 import sql, { type Transaction } from "mssql";
 import type { ArchiveRecord, ArchiveCommand } from "@workspace/api-zod";
 import { ApiError, insertPrbAudit, requirePrismPool } from "./prism-database";
+import {
+  hasCrossCompanyPurgeDependencies,
+  hasPreservedDesktopRecords,
+  purgeLinkedRecords,
+} from "./prism-archive-purge";
 
 type EntityType = ArchiveCommand["EntityType"];
 type Operation = ArchiveCommand["Operation"];
@@ -89,7 +94,7 @@ async function assertPurgeSafe(
                  + (SELECT COUNT_BIG(*) FROM dbo.mCustomer_Contact WHERE cpkCustId=@id) AS [Count]
           `);
       if (Number(refs.recordset[0]?.Count ?? 0) > 0) {
-        throw new ApiError(409, "This client still has linked contacts, enquiries, or projects. Keep it archived to preserve those records.");
+        throw new ApiError(409, "Some linked records remain outside the safe deletion scope. Nothing was deleted; the record remains archived.");
       }
       break;
     }
@@ -101,7 +106,7 @@ async function assertPurgeSafe(
                  + (SELECT COUNT_BIG(*) FROM dbo.mCustomer_Contact WHERE fkContId=@id) AS [Count]
           `);
       if (Number(refs.recordset[0]?.Count ?? 0) > 0) {
-        throw new ApiError(409, "This contact is still linked to a client, enquiry, or project. Keep it archived to preserve those records.");
+        throw new ApiError(409, "Some linked records remain outside the safe deletion scope. Nothing was deleted; the record remains archived.");
       }
       break;
     }
@@ -113,7 +118,7 @@ async function assertPurgeSafe(
              + (SELECT COUNT_BIG(*) FROM mkt.PRB_ProjectSocial WHERE fkProjId=@id) AS [Count]
       `);
       if (Number(refs.recordset[0]?.Count ?? 0) > 0) {
-        throw new ApiError(409, "This project has linked enquiries or marketing details. Keep it archived to preserve its history.");
+        throw new ApiError(409, "Some linked records remain outside the safe deletion scope. Nothing was deleted; the record remains archived.");
       }
       break;
     }
@@ -124,7 +129,7 @@ async function assertPurgeSafe(
              + (SELECT COUNT_BIG(*) FROM mkt.PRB_ProjectMkt WHERE fkEnquiryId=@id) AS [Count]
       `);
       if (Number(refs.recordset[0]?.Count ?? 0) > 0) {
-        throw new ApiError(409, "This enquiry has conversation or quote history. It can remain archived, but cannot be permanently deleted.");
+        throw new ApiError(409, "Some linked records remain outside the safe deletion scope. Nothing was deleted; the record remains archived.");
       }
       break;
     }
@@ -133,7 +138,7 @@ async function assertPurgeSafe(
         SELECT COUNT_BIG(*) AS [Count] FROM mkt.PRB_EnquiryInteraction WHERE fkQuoteId=@id
       `);
       if (Number(refs.recordset[0]?.Count ?? 0) > 0) {
-        throw new ApiError(409, "This quote is referenced in conversation history and cannot be permanently deleted.");
+        throw new ApiError(409, "Some linked records remain outside the safe deletion scope. Nothing was deleted; the record remains archived.");
       }
       break;
     }
@@ -145,6 +150,8 @@ export async function applyArchiveOperation(
   actorId: number,
   canManageAll: boolean,
   command: ArchiveCommand,
+  companyId: number,
+  companyIsolation: boolean,
 ): Promise<number> {
   const { EntityType, EntityId, ParentId, Operation } = command;
   const archived = await transaction.request()
@@ -240,9 +247,16 @@ export async function applyArchiveOperation(
 
   const purgeTarget = await getTarget(transaction, EntityType, EntityId);
   if (!purgeTarget) throw new ApiError(404, "This archived record no longer exists.");
-  await assertPurgeSafe(transaction, EntityType, EntityId);
+  if (await hasCrossCompanyPurgeDependencies(transaction, EntityType, EntityId, companyId, companyIsolation)) {
+    throw new ApiError(409, "Some linked records are not registered to this company. Nothing was deleted; keep the record archived until an administrator reviews the company links.");
+  }
+  if (await hasPreservedDesktopRecords(transaction, EntityType, EntityId)) {
+    throw new ApiError(409, "A desktop booking or challan uses this record. It was preserved, and nothing was deleted; the record remains archived.");
+  }
   const purgeSnapshot = await getPurgeSnapshot(transaction, EntityType, EntityId);
   try {
+    purgeSnapshot.cascade = await purgeLinkedRecords(transaction, EntityType, EntityId);
+    await assertPurgeSafe(transaction, EntityType, EntityId);
     if (EntityType === "client") {
       await transaction.request().input("id", sql.BigInt, EntityId)
         .query("DELETE FROM dbo.mCustomer WHERE pkCustID=@id");
@@ -267,7 +281,7 @@ export async function applyArchiveOperation(
     }
   } catch (error) {
     if (typeof error === "object" && error !== null && "number" in error && error.number === 547) {
-      throw new ApiError(409, "Prism found linked data that prevents permanent deletion. The record remains archived.");
+      throw new ApiError(409, "A linked desktop record prevents this deletion. Nothing was deleted; the record remains archived.");
     }
     throw error;
   }

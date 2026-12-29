@@ -21,6 +21,14 @@ const TYPE_LABEL: Record<string, string> = {
   quote: "Quote",
 };
 
+const PURGE_WARNING: Record<string, string> = {
+  client: "This also deletes its linked enquiries, quotes, conversations, projects, and contacts used only by this client. Contacts shared with another client are kept.",
+  contact: "This also deletes linked enquiries, quotes, conversations, project roles, desktop projects, and client-contact links.",
+  project: "This also deletes linked enquiries, quotes, conversations, project assignments, and project details.",
+  enquiry: "This also deletes linked quotes, conversations, and any project connected to this enquiry.",
+  quote: "This also deletes quote lines and conversation entries that reference this quote.",
+};
+
 export default function ArchiveList() {
   const db = useDb();
   const qc = useQueryClient();
@@ -76,7 +84,7 @@ export default function ArchiveList() {
         <div className="mb-5">
           <h1 className="text-2xl font-extrabold tracking-tight">Archive</h1>
           <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-            Archived records leave the active lists but remain recoverable. Restore records to their original section. Permanent deletion is blocked when linked records or conversation history must be preserved.
+            Archived records leave the active lists but remain recoverable. Permanent deletion removes linked PRISM and legacy master records. Desktop bookings, challans, and records assigned to another company are preserved and block the entire deletion.
           </p>
         </div>
         <div className="mb-4 flex flex-wrap items-center gap-3">
@@ -181,7 +189,7 @@ export default function ArchiveList() {
           <AlertDialogHeader>
             <AlertDialogTitle>Permanently delete this record?</AlertDialogTitle>
             <AlertDialogDescription>
-              This permanently removes “{purgeTarget?.Label}” from Prism and cannot be undone. If related records or conversation history exist, Prism will block deletion and keep the record in Archive.
+              This permanently removes “{purgeTarget?.Label}” from Prism and cannot be undone. {purgeTarget ? PURGE_WARNING[purgeTarget.EntityType] : ""} Desktop bookings, challans, and records assigned to another company are not deleted; if any depend on these records, the entire operation is cancelled and everything remains in Archive.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

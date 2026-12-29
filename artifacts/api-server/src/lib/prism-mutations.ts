@@ -2713,6 +2713,8 @@ export async function executePrismCommand(
           user.UserId,
           scope === "all",
           command as ArchiveCommand,
+          companyId,
+          companyIsolation,
         );
     }
     })();

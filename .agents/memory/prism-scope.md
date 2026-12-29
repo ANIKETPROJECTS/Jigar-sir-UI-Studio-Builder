@@ -28,6 +28,11 @@ Deleted records should go to a separate Archive section, where they can be resto
 **Why:** The user asked for an Archive section with restore and permanent-delete options.
 **How to apply:** Make archive operations subject to user permissions and creator-only visibility; protect related records and require confirmation for permanent deletion.
 
+Permanent deletion should cascade through linked PRISM records and legacy masters, preserve desktop bookings and challans, and stop without changes when either exists. Shared contacts must remain if another client still uses them; company-owned records must not cross company boundaries.
+
+**Why:** The user explicitly approved deleting linked legacy records, then chose to preserve bookings and block deletion when booking data exists.
+**How to apply:** Check both current and historical desktop booking tables and client challans before deleting legacy masters. Do not rely on SQL foreign keys, because the legacy booking tables store project/client IDs without defining foreign-key constraints. Keep cascades transactional, preserve shared contacts and cross-company records, and require confirmation in the Archive UI.
+
 Project approval and completion lock project details for everyone, including administrators. Credits and links remain editable.
 
 **Why:** The user specified hardcoded locking rules without new database tables, and confirmed that nobody may change locked details.
