@@ -55,3 +55,9 @@ All existing employees belong to the current company. Do not offer company admin
 **Why:** The user requested company selection at sign-in and explicitly chose separate business records for each company.
 
 **How to apply:** Enforce company membership and record isolation on the server, including direct API access, and preserve existing users and records during any migration. Do not treat a company dropdown alone as isolation.
+
+For the planned PRISM employee/account redesign, the user says all data in the new `mkt` tables can be deleted, so the redesign does not need to backfill or preserve current PRISM module records.
+
+**Why:** The user explicitly said they will delete the data in the new `mkt` tables.
+
+**How to apply:** Treat this only as permission to design without preserving existing `mkt` rows; do not execute deletes or alter legacy `dbo` tables without a separate explicit request.
