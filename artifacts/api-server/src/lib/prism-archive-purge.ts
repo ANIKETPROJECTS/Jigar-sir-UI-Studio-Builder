@@ -346,8 +346,6 @@ const purgeSql: Record<ArchiveEntity, string> = {
        OR (companyRecord.EntityType=N'quote' AND EXISTS (SELECT 1 FROM @Quotes AS quote WHERE quote.Id=companyRecord.EntityId))
        OR (companyRecord.EntityType=N'interaction' AND EXISTS (SELECT 1 FROM @Interactions AS interaction WHERE interaction.Id=companyRecord.EntityId));
 
-    DELETE FROM mkt.PRB_MessageOut
-    WHERE fkEnquiryId IN (SELECT Id FROM @Enquiries);
     DELETE FROM mkt.PRB_EnquiryInteraction
     WHERE fkEnquiryId IN (SELECT Id FROM @Enquiries);
     DELETE FROM mkt.PRB_QuoteDet
@@ -435,8 +433,6 @@ const purgeSql: Record<ArchiveEntity, string> = {
        OR (companyRecord.EntityType=N'quote' AND EXISTS (SELECT 1 FROM @Quotes AS quote WHERE quote.Id=companyRecord.EntityId))
        OR (companyRecord.EntityType=N'interaction' AND EXISTS (SELECT 1 FROM @Interactions AS interaction WHERE interaction.Id=companyRecord.EntityId));
 
-    DELETE FROM mkt.PRB_MessageOut
-    WHERE fkEnquiryId IN (SELECT Id FROM @Enquiries);
     DELETE FROM mkt.PRB_EnquiryInteraction
     WHERE fkEnquiryId IN (SELECT Id FROM @Enquiries);
     DELETE FROM mkt.PRB_QuoteDet
@@ -515,7 +511,6 @@ const purgeSql: Record<ArchiveEntity, string> = {
        OR (companyRecord.EntityType=N'quote' AND EXISTS (SELECT 1 FROM @Quotes AS quote WHERE quote.Id=companyRecord.EntityId))
        OR (companyRecord.EntityType=N'interaction' AND EXISTS (SELECT 1 FROM @Interactions AS interaction WHERE interaction.Id=companyRecord.EntityId));
 
-    DELETE FROM mkt.PRB_MessageOut WHERE fkEnquiryId IN (SELECT Id FROM @Enquiries);
     DELETE FROM mkt.PRB_EnquiryInteraction WHERE fkEnquiryId IN (SELECT Id FROM @Enquiries);
     DELETE FROM mkt.PRB_QuoteDet WHERE fkQuoteId IN (SELECT Id FROM @Quotes);
     DELETE FROM mkt.PRB_QuoteMain WHERE pkQuoteId IN (SELECT Id FROM @Quotes);
@@ -572,7 +567,6 @@ const purgeSql: Record<ArchiveEntity, string> = {
        OR (companyRecord.EntityType=N'quote' AND EXISTS (SELECT 1 FROM @Quotes AS quote WHERE quote.Id=companyRecord.EntityId))
        OR (companyRecord.EntityType=N'interaction' AND EXISTS (SELECT 1 FROM @Interactions AS interaction WHERE interaction.Id=companyRecord.EntityId));
 
-    DELETE FROM mkt.PRB_MessageOut WHERE fkEnquiryId=@id;
     DELETE FROM mkt.PRB_EnquiryInteraction WHERE fkEnquiryId=@id;
     DELETE FROM mkt.PRB_QuoteDet WHERE fkQuoteId IN (SELECT Id FROM @Quotes);
     DELETE FROM mkt.PRB_QuoteMain WHERE pkQuoteId IN (SELECT Id FROM @Quotes);

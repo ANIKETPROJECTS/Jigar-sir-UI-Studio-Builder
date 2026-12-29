@@ -155,6 +155,13 @@ before approving the customer installation:
     stop the API before applying it, and start the updated application only
     after both migrations 022 and 023 succeed. The application never runs this
     script.
+19. `024_prb_retire_message_tables.sql` — retires only
+    `mkt.PRB_MessageOut` and `mkt.PRB_MsgTemplate` after migration 023. It
+    refuses to continue if either table contains rows or has an external
+    foreign-key, module, or synonym dependency. Update the application first so
+    it no longer references these tables, stop the API, back up and rehearse on
+    a restored database, then apply migration 024. Start the updated application
+    only after it succeeds. The script never runs from the application.
 
 After each file, confirm success before opening the next. Existing-schema
 upgrades 009–011 are not part of the clean-install order. Use them only after

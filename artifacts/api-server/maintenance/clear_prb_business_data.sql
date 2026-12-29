@@ -5,13 +5,12 @@
     - dbo legacy masters, including dbo.mProject
     - PRB_SchemaVersion, PRB_Config, PRB_Lookup, PRB_StatusMap
     - PRB_NumberSeries, PRB_IdCounter
-    - PRB_WebLogin, Employee, PRB_UserRights, PRB_ActionRights
-    - company memberships, lookup ownership, legacy client/contact/project
+    - PRB_WebLogin, Employee, PRB_UserRights
+    - company ownership, lookup ownership, legacy client/contact/project
       ownership, and audit history
-    - PRB_MsgTemplate
 
   It clears PRISM enquiries, interactions, quotes, project-side marketing
-  details and assignments, queued messages, and their company ownership links.
+  details and assignments, and their company ownership links.
   Existing dbo.mProject rows remain, but their PRISM marketing sidecar details
   and employee assignments are removed.
 
@@ -59,7 +58,6 @@ VALUES
   (N'PRB_ProjectEstimate'),
   (N'PRB_ProjectRole'),
   (N'PRB_ProjectSocial'),
-  (N'PRB_MessageOut'),
   (N'PRB_CompanyRecord'),
   (N'PRB_Archive');
 
@@ -76,8 +74,6 @@ END;
 -- Preview the exact row counts before any deletion.
 SELECT planned.TableName, planned.RowsToDelete
 FROM (
-  SELECT N'mkt.PRB_MessageOut' AS TableName, COUNT_BIG(*) AS RowsToDelete FROM mkt.PRB_MessageOut
-  UNION ALL
   SELECT N'mkt.PRB_ProjectSocial', COUNT_BIG(*) FROM mkt.PRB_ProjectSocial
   UNION ALL
   SELECT N'mkt.PRB_ProjectRole', COUNT_BIG(*) FROM mkt.PRB_ProjectRole
@@ -128,7 +124,6 @@ BEGIN TRY
   BEGIN TRANSACTION;
 
   -- Delete child/sidecar rows before their parent business rows.
-  DELETE FROM mkt.PRB_MessageOut;
   DELETE FROM mkt.PRB_ProjectSocial;
   DELETE FROM mkt.PRB_ProjectRole;
   DELETE FROM mkt.PRB_ProjectEstimate;

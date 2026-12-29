@@ -129,6 +129,7 @@ try {
     "021_prb_employee_account_creation.sql",
     "022_prb_retire_company_membership.sql",
     "023_prb_consolidate_action_rights.sql",
+    "024_prb_retire_message_tables.sql",
   ]) {
     cpSync(join(migrationRoot, name), join(output, "database", "pending-review", name));
   }
@@ -148,7 +149,8 @@ try {
     "pending-review/020_prb_employee_permanent_delete.sql, and",
     "pending-review/021_prb_employee_account_creation.sql, and",
     "pending-review/022_prb_retire_company_membership.sql, and",
-    "pending-review/023_prb_consolidate_action_rights.sql.",
+    "pending-review/023_prb_consolidate_action_rights.sql, and",
+    "pending-review/024_prb_retire_message_tables.sql.",
     "",
     "For a new web-module schema, use 001, 002, 003, 004, 005, 006, 007,",
     "012, 013, then 014. Review prerequisites and the target database before",
@@ -185,6 +187,9 @@ try {
     "023 copies create/edit/delete permissions into ActionCode rows in",
     "mkt.PRB_UserRights, verifies the copy, then drops only mkt.PRB_ActionRights.",
     "Apply after 022 with the API stopped, after backup and restored-database rehearsal.",
+    "",
+    "024 drops only empty mkt.PRB_MessageOut and mkt.PRB_MsgTemplate after checking dependencies.",
+    "Update the app to remove its cleanup references first; stop the API and apply 024 only after DBA review and rehearsal.",
     "",
     "Existing-schema upgrade scripts 009-011 are intentionally not included.",
     "",
@@ -227,6 +232,8 @@ try {
     "Stop the API before 022; apply after DBA review, backup, and rehearsal. Keep the API stopped until 023 succeeds.",
     "database\\pending-review\\023 merges action permissions into mkt.PRB_UserRights and drops only mkt.PRB_ActionRights.",
     "Stop the API before 023; apply after 022, backup, DBA review, and rehearsal, then start the updated app.",
+    "database\\pending-review\\024 drops only empty mkt.PRB_MessageOut and mkt.PRB_MsgTemplate after checking dependencies.",
+    "Update the app to remove its cleanup references first; stop the API and apply 024 only after DBA review and rehearsal.",
     "Do not run database scripts automatically or include customer credentials.",
     "Inspect built website assets before release for customer-specific content.",
     "The website includes prism-release-manifest.json with file hashes and a browser-console diagnostic for missing JavaScript/CSS assets.",

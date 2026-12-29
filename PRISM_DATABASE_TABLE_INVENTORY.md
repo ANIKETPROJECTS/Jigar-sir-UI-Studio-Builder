@@ -7,6 +7,8 @@
 
 **This is a historical inventory, not the current deletion checklist.** Migrations 016–019 retire the separate web client/contact tables, `mkt.PRB_WebUser`, and the two pre-project tables. Current PRISM projects—including Discussion-stage projects—belong in `dbo.mProject`, with assignments in `mkt.PRB_ProjectEmployee`. Confirm the actual database state and current migration scripts before dropping any object.
 
+Migration 024 retires the unused `mkt.PRB_MessageOut` and `mkt.PRB_MsgTemplate` tables only when both are empty and database dependency checks pass. The active API records conversations in `mkt.PRB_EnquiryInteraction`; it does not send outbound messages or use templates.
+
 This document lists the **7 existing `dbo` tables that the application references** and **all 23 `mkt.PRB_*` tables defined by migrations 001–004**. It is not a complete catalog of every table in the Prism database: I did not query the live database catalog, and the legacy database may contain many other desktop-application tables that this web module does not use.
 
 The `dbo` tables below are existing desktop-system tables. The `mkt.PRB_*` tables belong to the Pre-Booking web module. The migrations create new objects in `mkt`; they do not change the structure of existing `dbo` tables. The web app can still read some legacy data and perform specific legacy CRUD operations when a signed-in user initiates them in the app.
@@ -173,17 +175,17 @@ This table stores social, portfolio, or other web links associated with a projec
 |---:|---:|---|---|
 | 1201 | 1 | Instagram | https://example.invalid/campaign |
 
-### `mkt.PRB_MessageOut` — outbound-message queue/history (prepared)
+### `mkt.PRB_MessageOut` — outbound-message queue/history (prepared, retired by migration 024)
 
-This table is designed to hold messages intended to be sent from the system, including the enquiry, channel, destination, optional template, subject and body, delivery status, provider reference, and timestamps. It is created and permissioned by the migration, but the current API code does not directly read or write it. The messages users log in an enquiry conversation are currently represented by `mkt.PRB_EnquiryInteraction`.
+This table was designed to hold messages intended to be sent from the system, including the enquiry, channel, destination, optional template, subject and body, delivery status, provider reference, and timestamps. The current API does not send messages or use this queue/history table. It previously deleted related rows during permanent enquiry deletion; the current API no longer references it. Migration 024 drops it only if it is empty and has no external database dependencies.
 
 | `pkMsgId` | `fkEnquiryId` | `Channel` | `ToAddress` | `Status` |
 |---:|---:|---|---|---|
 | 5001 | 2001 | email | riya@example.invalid | Queued |
 
-### `mkt.PRB_MsgTemplate` — reusable message templates (prepared)
+### `mkt.PRB_MsgTemplate` — reusable message templates (prepared, retired by migration 024)
 
-This table is designed to store reusable message text by client, template code, and channel, with a subject, body, active flag, and audit fields. It is created by the migration, but the current API code does not directly read or write it. Its presence does not by itself mean that template selection or sending is currently implemented in the UI.
+This table was designed to store reusable message text by client, template code, and channel, with a subject, body, active flag, and audit fields. The current API does not read or write it, and no template-selection or sending UI is implemented. Migration 024 drops it only if it is empty and has no external database dependencies.
 
 | `ClientCode` | `TemplateCode` | `Channel` | `Subject` | `Active` |
 |---|---|---|---|---|

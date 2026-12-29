@@ -47,6 +47,7 @@ test("current migrations target a selected database without SQLCMD or USE", () =
       && !path.endsWith("021_prb_employee_account_creation.sql")
       && !path.endsWith("022_prb_retire_company_membership.sql")
       && !path.endsWith("023_prb_consolidate_action_rights.sql")
+      && !path.endsWith("024_prb_retire_message_tables.sql")
     ) {
       assert.doesNotMatch(executableSql, /^\s*DELETE\s+(?:[\w]+\s+FROM|FROM)\b/im, `${path} must not delete rows`);
       assert.doesNotMatch(executableSql, /^\s*TRUNCATE\b/im, `${path} must not truncate data`);
@@ -102,6 +103,31 @@ test("permissions migration copies action rows into UserRights before dropping A
   assert.doesNotMatch(sql, /DROP TABLE\s+(?!mkt\.PRB_ActionRights)/i);
   assert.doesNotMatch(sql, /DROP TABLE mkt\.PRB_UserRights/i);
   assert.match(sql, /VALUES \(23,\s*N'Keep section and action permissions in PRB_UserRights'/i);
+});
+
+test("message-table retirement requires empty tables and drops only those two tables", () => {
+  const sql = withoutComments(readFileSync(join(migrationRoot, "024_prb_retire_message_tables.sql"), "utf8"));
+  assert.match(sql, /mkt\.PRB_SchemaVersion WHERE VersionNo=23/i);
+  assert.match(sql, /FROM sys\.foreign_keys/i);
+  assert.match(sql, /FROM sys\.sql_expression_dependencies/i);
+  assert.match(sql, /FROM sys\.sql_modules/i);
+  assert.match(sql, /FROM sys\.synonyms/i);
+  assert.match(sql, /IF EXISTS \(SELECT 1 FROM mkt\.PRB_MessageOut\)/i);
+  assert.match(sql, /IF EXISTS \(SELECT 1 FROM mkt\.PRB_MsgTemplate\)/i);
+  const droppedTables = [...sql.matchAll(/DROP TABLE\s+([^\s;]+)/gi)].map((match) => match[1]).sort();
+  assert.deepEqual(droppedTables, ["mkt.PRB_MessageOut", "mkt.PRB_MsgTemplate"]);
+  assert.match(sql, /VALUES \(24,\s*N'Retire unused outbound message tables'/i);
+  assert.doesNotMatch(sql, /DROP TABLE dbo\./i);
+  assert.doesNotMatch(sql, /^\s*DELETE\s+/im);
+});
+
+test("API and maintenance reset no longer reference outbound message tables", () => {
+  const sourceRoot = fileURLToPath(new URL("../src", import.meta.url));
+  for (const path of tsFiles(sourceRoot)) {
+    assert.doesNotMatch(readFileSync(path, "utf8"), /PRB_MessageOut|PRB_MsgTemplate/i, `${path} must not require retired message tables`);
+  }
+  const resetScript = readFileSync(join(migrationRoot, "../maintenance/clear_prb_business_data.sql"), "utf8");
+  assert.doesNotMatch(resetScript, /PRB_MessageOut|PRB_MsgTemplate/i);
 });
 
 test("account migration points runtime identities at dbo.mUser and never alters desktop users", () => {
