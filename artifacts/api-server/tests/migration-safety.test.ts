@@ -46,6 +46,7 @@ test("current migrations target a selected database without SQLCMD or USE", () =
       && !path.endsWith("020_prb_employee_permanent_delete.sql")
       && !path.endsWith("021_prb_employee_account_creation.sql")
       && !path.endsWith("022_prb_retire_company_membership.sql")
+      && !path.endsWith("023_prb_consolidate_action_rights.sql")
     ) {
       assert.doesNotMatch(executableSql, /^\s*DELETE\s+(?:[\w]+\s+FROM|FROM)\b/im, `${path} must not delete rows`);
       assert.doesNotMatch(executableSql, /^\s*TRUNCATE\b/im, `${path} must not truncate data`);
@@ -61,10 +62,14 @@ test("runtime company scoping no longer depends on PRB_CompanyMembership", () =>
   const sourceRoot = fileURLToPath(new URL("../src", import.meta.url));
   for (const path of tsFiles(sourceRoot)) {
     assert.doesNotMatch(readFileSync(path, "utf8"), /PRB_CompanyMembership/, `${path} must use dbo.mUser.fkCompId`);
+    assert.doesNotMatch(readFileSync(path, "utf8"), /PRB_ActionRights/, `${path} must use PRB_UserRights for action access`);
   }
   const companySource = readFileSync(join(sourceRoot, "lib/prism-company.ts"), "utf8");
   assert.match(companySource, /VersionNo=22/);
   assert.match(companySource, /state\.objects === 3/);
+  const rightsSource = readFileSync(join(sourceRoot, "lib/prism-user-rights.ts"), "utf8");
+  assert.match(rightsSource, /VersionNo=23/);
+  assert.match(rightsSource, /ActionCode/);
 });
 
 test("company membership retirement validates mappings and drops only the module table", () => {
@@ -80,6 +85,21 @@ test("company membership retirement validates mappings and drops only the module
   assert.doesNotMatch(sql, /^\s*UPDATE\s+(?:\[?dbo\]?\.|dbo\.)/im);
   assert.doesNotMatch(sql, /^\s*DELETE\s+(?:\w+\s+FROM|FROM)\s+dbo\./im);
   assert.match(sql, /VALUES \(22,\s*N'Retire company membership; use dbo\.mUser\.fkCompId'/i);
+});
+
+test("permissions migration copies action rows into UserRights before dropping ActionRights", () => {
+  const sql = withoutComments(readFileSync(join(migrationRoot, "023_prb_consolidate_action_rights.sql"), "utf8"));
+  assert.match(sql, /mkt\.PRB_SchemaVersion WHERE VersionNo=22/i);
+  assert.match(sql, /ADD ActionCode nvarchar\(16\) NOT NULL/i);
+  assert.match(sql, /PRIMARY KEY \(fkRightsUserId, ClientCode, MenuCode, ActionCode\)/i);
+  assert.match(sql, /INSERT INTO mkt\.PRB_UserRights[\s\S]*FROM mkt\.PRB_ActionRights AS actionRight/i);
+  assert.match(sql, /mergedRight\.AllowFlg<>actionRight\.AllowFlg/i);
+  assert.match(sql, /FROM sys\.sql_modules/i);
+  assert.match(sql, /FROM sys\.synonyms/i);
+  assert.match(sql, /DROP TABLE mkt\.PRB_ActionRights/i);
+  assert.doesNotMatch(sql, /DROP TABLE\s+(?!mkt\.PRB_ActionRights)/i);
+  assert.doesNotMatch(sql, /DROP TABLE mkt\.PRB_UserRights/i);
+  assert.match(sql, /VALUES \(23,\s*N'Keep section and action permissions in PRB_UserRights'/i);
 });
 
 test("account migration points runtime identities at dbo.mUser and never alters desktop users", () => {

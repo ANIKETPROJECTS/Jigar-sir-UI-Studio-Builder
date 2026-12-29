@@ -59,6 +59,11 @@ The user now wants `dbo.mUser` to replace `mkt.PRB_WebUser` as PRISM's account m
 **Why:** The user explicitly chose the legacy user table and described the administrator rule from the business owner.
 **How to apply:** Keep web password hashes and lockout state in `mkt.PRB_WebLogin`; do not use `AdminFlg` as a substitute for section/action rights. Do not change `dbo.mUser.UserPwd` nullability until desktop compatibility is confirmed.
 
+Keep PRISM section, scope, and create/edit/delete permissions in `mkt.PRB_UserRights`; action permissions use rows with `ActionCode` values. The application must not depend on `mkt.PRB_ActionRights`.
+
+**Why:** The user chose to keep one permissions table and retire the separate action-permissions table.
+**How to apply:** Preserve section rows with an empty `ActionCode`; store action rights in additional rows. Migrate and verify existing action permissions before dropping the separate table.
+
 Studio In Charge and Project In-charge assignments require active PRISM accounts; reference-only project-role names may refer to any active employee profile. AdminFlg grants existing-password change authority only, not general application access. Employees in one company share customer, contact, and project records and may edit them subject to section permissions and project locks. An employee may create a project and choose an active employee under the same owning manager as Project In-charge; one employee can hold a project at a time. On existing projects, employees may claim only an unassigned project for themselves. Claims are allowed for Discussion, Project Approved, and Work In Progress, but not Work Done or Closed. Workspace enquiries and related records are visible only to their owner.
 
 **Why:** The user clarified employee sharing and editing, approved self-claims, then allowed employee project creation with an employee assignee from the same owning manager's team.

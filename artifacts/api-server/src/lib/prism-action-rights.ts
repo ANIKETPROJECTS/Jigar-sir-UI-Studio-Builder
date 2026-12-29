@@ -2,13 +2,10 @@ import sql from "mssql";
 import type { AuthUser } from "@workspace/api-zod";
 import { ApiError, requirePrismPool } from "./prism-database";
 import { getPrismMenuScope } from "./prism-repository";
+import { consolidatedUserRightsInstalled } from "./prism-user-rights";
 
 export async function actionRightsInstalled(): Promise<boolean> {
-  const result = await requirePrismPool().request().query<{ installed: number }>(`
-    SELECT CASE WHEN OBJECT_ID(N'mkt.PRB_ActionRights', N'U') IS NULL
-      THEN 0 ELSE 1 END AS installed
-  `);
-  return result.recordset[0]?.installed === 1;
+  return consolidatedUserRightsInstalled();
 }
 
 export async function assertActionRight(
@@ -33,7 +30,7 @@ export async function assertActionRight(
     .input("section", sql.NVarChar(80), section)
     .input("action", sql.NVarChar(16), action)
     .query<{ allowFlg: string | null }>(`
-      SELECT AllowFlg AS allowFlg FROM mkt.PRB_ActionRights
+      SELECT AllowFlg AS allowFlg FROM mkt.PRB_UserRights
       WHERE fkRightsUserId = @userId AND ClientCode = N'DEFAULT'
         AND MenuCode = @section AND ActionCode = @action
     `);

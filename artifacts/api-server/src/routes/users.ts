@@ -6,7 +6,7 @@ import { ApiError, insertPrbAudit, requirePrismPool } from "../lib/prism-databas
 import { getPrismMenuScope } from "../lib/prism-repository";
 import { loadCurrentWebUser, webUserManagementInstalled } from "../lib/prism-web-users";
 import { logger } from "../lib/logger";
-import { assertActionRight } from "../lib/prism-action-rights";
+import { actionRightsInstalled, assertActionRight } from "../lib/prism-action-rights";
 import { assertEmployeeOwner, employeeStorageInstalled, projectEmployeeAssignmentsInstalled } from "../lib/prism-employees";
 import { companyIsolationInstalled } from "../lib/prism-company";
 
@@ -60,9 +60,7 @@ async function authorize(request: Parameters<typeof getSessionUser>[0]) {
 async function listUsers(actorId: number, companyId: number): Promise<ManagedWebUser[]> {
   const pool = requirePrismPool();
   const employeesReady = await employeeStorageInstalled();
-  const actionRightsReady = await pool.request().query<{ ready: number }>(`
-    SELECT CASE WHEN OBJECT_ID(N'mkt.PRB_ActionRights', N'U') IS NOT NULL THEN 1 ELSE 0 END AS ready
-  `);
+  const actionRightsReady = await actionRightsInstalled();
   const [accounts, employeeOnly] = await Promise.all([
     pool.request()
       .input("actorId", sql.BigInt, actorId)
@@ -81,7 +79,7 @@ async function listUsers(actorId: number, companyId: number): Promise<ManagedWeb
         FROM dbo.mUser AS prismUser
         LEFT JOIN mkt.PRB_WebLogin AS webLogin ON webLogin.fkLoginUserId=prismUser.pkUserId
         LEFT JOIN mkt.PRB_UserRights AS rights
-          ON rights.fkRightsUserId=prismUser.pkUserId AND rights.ClientCode=N'DEFAULT' AND rights.AllowFlg='Y'
+          ON rights.fkRightsUserId=prismUser.pkUserId AND rights.ClientCode=N'DEFAULT' AND rights.AllowFlg='Y' AND rights.ActionCode=N''
         ${employeesReady ? "LEFT JOIN mkt.Employee AS employee ON employee.WebUserId=prismUser.pkUserId" : ""}
         WHERE prismUser.fkCompId=@companyId
           ${employeesReady ? "AND (employee.EmployeeId IS NULL OR employee.OwnerAdminUserId=@actorId OR employee.WebUserId=@actorId)" : ""}
@@ -125,7 +123,7 @@ async function listUsers(actorId: number, companyId: number): Promise<ManagedWeb
           contactNumber: row.ContactNumber ?? "",
           employeeArchived: row.ArchivedFlg === "Y",
         } : {}),
-        ...(actionRightsReady.recordset[0]?.ready === 1 && webEnabled ? { permissions: [] } : {}),
+        ...(actionRightsReady && webEnabled ? { permissions: [] } : {}),
       });
     }
     if (row.MenuCode && allowedSections.includes(row.MenuCode)) {
@@ -133,12 +131,12 @@ async function listUsers(actorId: number, companyId: number): Promise<ManagedWeb
     }
   }
 
-  if (actionRightsReady.recordset[0]?.ready === 1) {
+  if (actionRightsReady) {
     const rights = await pool.request().query<{
       fkRightsUserId: number; MenuCode: string; ActionCode: string; AllowFlg: string;
     }>(`
       SELECT fkRightsUserId, MenuCode, ActionCode, AllowFlg
-      FROM mkt.PRB_ActionRights WHERE ClientCode=N'DEFAULT'
+      FROM mkt.PRB_UserRights WHERE ClientCode=N'DEFAULT' AND ActionCode<>N''
     `);
     for (const row of rights.recordset) {
       if (row.AllowFlg === "Y") {
@@ -226,13 +224,11 @@ router.post("/prism/users", async (request, response) => {
       throw new ApiError(503, "Install employee migration 006 and user-account migration 017 before managing employee profiles.");
     }
     const { sections, permissions } = validateSectionAccess(input);
-    const actionRightsReady = await requirePrismPool().request().query<{ ready: number }>(`
-      SELECT CASE WHEN OBJECT_ID(N'mkt.PRB_ActionRights', N'U') IS NOT NULL THEN 1 ELSE 0 END AS ready
-    `);
-    if (input.permissions !== undefined && actionRightsReady.recordset[0]?.ready !== 1) {
+    const actionRightsReady = await actionRightsInstalled();
+    if (input.permissions !== undefined && !actionRightsReady) {
       throw new ApiError(503, "The detailed permissions migration must be installed before setting action permissions.");
     }
-    if (actionRightsReady.recordset[0]?.ready === 1 && input.permissions === undefined && !employeeOnly) {
+    if (actionRightsReady && input.permissions === undefined && !employeeOnly) {
       throw new ApiError(400, "Action permissions are required for account access.");
     }
 
@@ -440,15 +436,15 @@ router.post("/prism/users", async (request, response) => {
     if (oldWebLogin) {
       const rows = await t.request().input("id", sql.BigInt, accountId).query<{ MenuCode: string; ScopeFlg: string }>(`
           SELECT MenuCode, ScopeFlg FROM mkt.PRB_UserRights
-          WHERE fkRightsUserId=@id AND ClientCode=N'DEFAULT' AND AllowFlg='Y'
+          WHERE fkRightsUserId=@id AND ClientCode=N'DEFAULT' AND AllowFlg='Y' AND ActionCode=N''
         `);
       for (const row of rows.recordset) previousScopes.set(row.MenuCode, row.ScopeFlg);
     }
     const previousSections = [...previousScopes.keys()];
-    const previousPermissions = oldWebLogin && actionRightsReady.recordset[0]?.ready === 1
+    const previousPermissions = oldWebLogin && actionRightsReady
       ? (await t.request().input("id", sql.BigInt, accountId).query<{ MenuCode: string; ActionCode: string }>(`
-          SELECT MenuCode, ActionCode FROM mkt.PRB_ActionRights
-          WHERE fkRightsUserId=@id AND ClientCode=N'DEFAULT' AND AllowFlg='Y'
+          SELECT MenuCode, ActionCode FROM mkt.PRB_UserRights
+          WHERE fkRightsUserId=@id AND ClientCode=N'DEFAULT' AND AllowFlg='Y' AND ActionCode<>N''
         `)).recordset.map(row => `${row.MenuCode}:${row.ActionCode}`)
       : [];
 
@@ -521,17 +517,17 @@ router.post("/prism/users", async (request, response) => {
         .input("scope", sql.NVarChar(16), previousScopes.get(section) ?? "own")
         .input("actor", sql.BigInt, actor.UserId)
         .query(`
-          IF EXISTS (SELECT 1 FROM mkt.PRB_UserRights WHERE fkRightsUserId=@id AND ClientCode=N'DEFAULT' AND MenuCode=@menu)
+          IF EXISTS (SELECT 1 FROM mkt.PRB_UserRights WHERE fkRightsUserId=@id AND ClientCode=N'DEFAULT' AND MenuCode=@menu AND ActionCode=N'')
             UPDATE mkt.PRB_UserRights
             SET AllowFlg=@allowed, ScopeFlg=@scope, fkUserID=@actor, ModifiedDate=SYSUTCDATETIME()
-            WHERE fkRightsUserId=@id AND ClientCode=N'DEFAULT' AND MenuCode=@menu;
+            WHERE fkRightsUserId=@id AND ClientCode=N'DEFAULT' AND MenuCode=@menu AND ActionCode=N'';
           ELSE
             INSERT INTO mkt.PRB_UserRights
-              (fkRightsUserId, ClientCode, MenuCode, AllowFlg, ScopeFlg, fkUserIDO, fkUserID, CreateDate, ModifiedDate)
-            VALUES (@id, N'DEFAULT', @menu, @allowed, @scope, @actor, @actor, SYSUTCDATETIME(), SYSUTCDATETIME());
+              (fkRightsUserId, ClientCode, MenuCode, ActionCode, AllowFlg, ScopeFlg, fkUserIDO, fkUserID, CreateDate, ModifiedDate)
+            VALUES (@id, N'DEFAULT', @menu, N'', @allowed, @scope, @actor, @actor, SYSUTCDATETIME(), SYSUTCDATETIME());
         `);
     }
-    if (actionRightsReady.recordset[0]?.ready === 1) {
+    if (actionRightsReady) {
       for (const section of allowedSections) {
         for (const action of ["create", "edit", "delete"]) {
           await t.request().input("id", sql.BigInt, accountId)
@@ -540,14 +536,14 @@ router.post("/prism/users", async (request, response) => {
             .input("allowed", sql.Char(1), permissions.includes(`${section}:${action}`) ? "Y" : "N")
             .input("actor", sql.BigInt, actor.UserId)
             .query(`
-              IF EXISTS (SELECT 1 FROM mkt.PRB_ActionRights
+              IF EXISTS (SELECT 1 FROM mkt.PRB_UserRights
                 WHERE fkRightsUserId=@id AND ClientCode=N'DEFAULT' AND MenuCode=@menu AND ActionCode=@action)
-                UPDATE mkt.PRB_ActionRights SET AllowFlg=@allowed, fkUserID=@actor, ModifiedDate=SYSUTCDATETIME()
+                UPDATE mkt.PRB_UserRights SET AllowFlg=@allowed, fkUserID=@actor, ModifiedDate=SYSUTCDATETIME()
                 WHERE fkRightsUserId=@id AND ClientCode=N'DEFAULT' AND MenuCode=@menu AND ActionCode=@action;
               ELSE
-                INSERT INTO mkt.PRB_ActionRights
-                  (fkRightsUserId, ClientCode, MenuCode, ActionCode, AllowFlg, fkUserIDO, fkUserID, CreateDate, ModifiedDate)
-                VALUES (@id, N'DEFAULT', @menu, @action, @allowed, @actor, @actor, SYSUTCDATETIME(), SYSUTCDATETIME());
+                INSERT INTO mkt.PRB_UserRights
+                  (fkRightsUserId, ClientCode, MenuCode, ActionCode, AllowFlg, ScopeFlg, fkUserIDO, fkUserID, CreateDate, ModifiedDate)
+                VALUES (@id, N'DEFAULT', @menu, @action, @allowed, N'own', @actor, @actor, SYSUTCDATETIME(), SYSUTCDATETIME());
             `);
         }
       }

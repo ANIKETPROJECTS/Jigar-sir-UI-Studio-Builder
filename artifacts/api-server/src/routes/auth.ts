@@ -23,6 +23,7 @@ import {
   insertPrbAudit,
   requirePrismPool,
 } from "../lib/prism-database";
+import { requireConsolidatedUserRights } from "../lib/prism-user-rights";
 import { logger } from "../lib/logger";
 import { loadCurrentWebUser, webUserManagementInstalled } from "../lib/prism-web-users";
 import { companyIsolationInstalled, listCompanies, resolveCompany } from "../lib/prism-company";
@@ -76,6 +77,7 @@ router.get("/auth/session", async (request, response) => {
     if (!(await webUserManagementInstalled())) {
       throw new ApiError(503, "Run the reviewed user-account migration before signing in.");
     }
+    await requireConsolidatedUserRights();
     const companies = await listCompanies();
     const setupResult = await pool
       .request()
@@ -130,6 +132,7 @@ router.post("/auth/bootstrap", async (request, response) => {
     if (!(await webUserManagementInstalled())) {
       throw new ApiError(503, "Run the reviewed user-account migration before setting up sign-in.");
     }
+    await requireConsolidatedUserRights();
     const companies = await listCompanies();
     const companyId = input.CompanyId ?? (companies.length === 1 ? companies[0]?.id : undefined);
     if (!companyId || !companies.some(company => company.id === companyId)) {
@@ -204,17 +207,16 @@ router.post("/auth/bootstrap", async (request, response) => {
              ArchivedFlg, CreatedAt, ModifiedAt)
           SELECT @id, @userName, N'', @id, @companyId, 'N', SYSUTCDATETIME(), SYSUTCDATETIME()
           WHERE NOT EXISTS (SELECT 1 FROM mkt.Employee WHERE WebUserId=@id);
-          INSERT INTO mkt.PRB_UserRights (fkRightsUserId, ClientCode, MenuCode, AllowFlg, ScopeFlg, fkUserIDO, fkUserID, CreateDate, ModifiedDate)
-          SELECT @id, N'DEFAULT', menu.MenuCode, 'Y', N'all', @id, @id, SYSUTCDATETIME(), SYSUTCDATETIME()
+          INSERT INTO mkt.PRB_UserRights (fkRightsUserId, ClientCode, MenuCode, ActionCode, AllowFlg, ScopeFlg, fkUserIDO, fkUserID, CreateDate, ModifiedDate)
+          SELECT @id, N'DEFAULT', menu.MenuCode, N'', 'Y', N'all', @id, @id, SYSUTCDATETIME(), SYSUTCDATETIME()
           FROM (VALUES (N'workspace'),(N'enquiries'),(N'quotes'),(N'clients'),(N'contacts'),(N'projects'),(N'users')) AS menu(MenuCode)
-          WHERE NOT EXISTS (SELECT 1 FROM mkt.PRB_UserRights AS rights WHERE rights.fkRightsUserId=@id AND rights.ClientCode=N'DEFAULT' AND rights.MenuCode=menu.MenuCode);
-          IF OBJECT_ID(N'mkt.PRB_ActionRights', N'U') IS NOT NULL
-            INSERT INTO mkt.PRB_ActionRights (fkRightsUserId, ClientCode, MenuCode, ActionCode, AllowFlg, fkUserIDO, fkUserID, CreateDate, ModifiedDate)
-            SELECT @id, N'DEFAULT', menu.MenuCode, action.ActionCode, 'Y', @id, @id, SYSUTCDATETIME(), SYSUTCDATETIME()
-            FROM (VALUES (N'workspace'),(N'enquiries'),(N'quotes'),(N'clients'),(N'contacts'),(N'projects'),(N'users')) AS menu(MenuCode)
-            CROSS JOIN (VALUES (N'create'),(N'edit'),(N'delete')) AS action(ActionCode)
-            WHERE (action.ActionCode<>N'delete' OR menu.MenuCode NOT IN (N'workspace', N'users'))
-              AND NOT EXISTS (SELECT 1 FROM mkt.PRB_ActionRights AS rights WHERE rights.fkRightsUserId=@id AND rights.ClientCode=N'DEFAULT' AND rights.MenuCode=menu.MenuCode AND rights.ActionCode=action.ActionCode);
+          WHERE NOT EXISTS (SELECT 1 FROM mkt.PRB_UserRights AS rights WHERE rights.fkRightsUserId=@id AND rights.ClientCode=N'DEFAULT' AND rights.MenuCode=menu.MenuCode AND rights.ActionCode=N'');
+          INSERT INTO mkt.PRB_UserRights (fkRightsUserId, ClientCode, MenuCode, ActionCode, AllowFlg, ScopeFlg, fkUserIDO, fkUserID, CreateDate, ModifiedDate)
+          SELECT @id, N'DEFAULT', menu.MenuCode, action.ActionCode, 'Y', N'own', @id, @id, SYSUTCDATETIME(), SYSUTCDATETIME()
+          FROM (VALUES (N'workspace'),(N'enquiries'),(N'quotes'),(N'clients'),(N'contacts'),(N'projects'),(N'users')) AS menu(MenuCode)
+          CROSS JOIN (VALUES (N'create'),(N'edit'),(N'delete')) AS action(ActionCode)
+          WHERE (action.ActionCode<>N'delete' OR menu.MenuCode NOT IN (N'workspace', N'users'))
+            AND NOT EXISTS (SELECT 1 FROM mkt.PRB_UserRights AS rights WHERE rights.fkRightsUserId=@id AND rights.ClientCode=N'DEFAULT' AND rights.MenuCode=menu.MenuCode AND rights.ActionCode=action.ActionCode);
         `);
     }
     await insertPrbAudit(transaction, {
@@ -254,6 +256,7 @@ router.post("/auth/login", async (request, response) => {
     if (!(await webUserManagementInstalled())) {
       throw new ApiError(503, "Run the reviewed user-account migration before signing in.");
     }
+    await requireConsolidatedUserRights();
     const companies = await listCompanies();
     const requestedCompany = CompanyId ?? (companies.length === 1 ? companies[0]?.id : undefined);
     if (!requestedCompany) throw new ApiError(400, "Select a company.");

@@ -143,9 +143,18 @@ before approving the customer installation:
     or writes that table; `mkt.PRB_CompanyRecord` remains in use. This removes
     the membership mapping rows permanently. Back up and rehearse the script on
     a restored database, stop the API, then run it only after DBA review and
-    after checking that its consistency checks pass. Start the updated
-    application only after the migration succeeds. The application never runs
-    this script.
+    after checking that its consistency checks pass. Keep the API stopped and
+    apply migration 023 before starting the updated application. The
+    application never runs this script.
+18. `023_prb_consolidate_action_rights.sql` — adds an `ActionCode` dimension to
+    `mkt.PRB_UserRights`, copies every create/edit/delete permission from
+    `mkt.PRB_ActionRights`, verifies the copied permissions, then drops only
+    `mkt.PRB_ActionRights`. Empty `ActionCode` rows continue to hold section
+    access and scope. This permanently removes the old action table after its
+    permission rows are copied. Back up and rehearse on a restored database;
+    stop the API before applying it, and start the updated application only
+    after both migrations 022 and 023 succeed. The application never runs this
+    script.
 
 After each file, confirm success before opening the next. Existing-schema
 upgrades 009–011 are not part of the clean-install order. Use them only after

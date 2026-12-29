@@ -19,11 +19,12 @@ import type {
   Quote,
 } from "@workspace/api-zod";
 import type { AuthUser } from "@workspace/api-zod";
-import { assertPrbSchema, requirePrismPool } from "./prism-database";
+import { ApiError, assertPrbSchema, requirePrismPool } from "./prism-database";
 import { webUserManagementInstalled } from "./prism-web-users";
 import { listArchiveItems, listArchivedKeys } from "./prism-archive";
 import { companyIsolationInstalled } from "./prism-company";
 import { filterCompanySnapshot } from "./prism-company-policy";
+import { consolidatedUserRightsInstalled, requireConsolidatedUserRights } from "./prism-user-rights";
 
 type SqlRow = Record<string, unknown>;
 
@@ -90,8 +91,13 @@ export async function getPrismMenuScope(
   user: AuthUser,
   menuCode: string,
   usersInstalled?: boolean,
+  rightsSchemaInstalled?: boolean,
 ): Promise<MenuScope | null> {
   const pool = requirePrismPool();
+  const combinedRightsReady = rightsSchemaInstalled ?? (await consolidatedUserRightsInstalled());
+  if (!combinedRightsReady) {
+    throw new ApiError(503, "Run permissions migration 023 before using this application version.");
+  }
   const managedUsers = usersInstalled ?? (await webUserManagementInstalled());
   if (!managedUsers && menuCode === "users") return null;
   const result = await pool
@@ -105,6 +111,7 @@ export async function getPrismMenuScope(
         AND [ClientCode] = N'DEFAULT'
         AND [AllowFlg] = 'Y'
         AND [MenuCode] = @MenuCode
+        AND [ActionCode] = N''
     `);
   const scope = result.recordset[0]
     ? stringValue(result.recordset[0], "ScopeFlg", "own").toLowerCase()
@@ -155,28 +162,27 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
   }
 
   const userManagementInstalled = await webUserManagementInstalled();
+  const combinedRightsReady = await consolidatedUserRightsInstalled();
+  if (!combinedRightsReady) await requireConsolidatedUserRights();
   const menus = new Map<string, MenuScope | null>();
   for (const menu of ["clients", "contacts", "projects", "workspace", "enquiries", "quotes", "users"]) {
-    menus.set(menu, await getPrismMenuScope(user, menu, userManagementInstalled));
+    menus.set(menu, await getPrismMenuScope(user, menu, userManagementInstalled, combinedRightsReady));
   }
   const userManagementScope = menus.get("users") ?? null;
   menus.set("activity", userManagementScope ? "all" : null);
   menus.set("analytics", userManagementScope ? "all" : null);
-  const actionRightsReady = await pool.request().query<{ installed: number }>(`
-    SELECT CASE WHEN OBJECT_ID(N'mkt.PRB_ActionRights', N'U') IS NULL THEN 0 ELSE 1 END AS installed
-  `);
   let actionPermissions: string[] = [];
-  if (actionRightsReady.recordset[0]?.installed === 1) {
+  if (combinedRightsReady) {
     const rights = await pool.request().input("userId", sql.BigInt, user.UserId)
       .query<SqlRow>(`
-        SELECT MenuCode, ActionCode, AllowFlg FROM mkt.PRB_ActionRights
-        WHERE fkRightsUserId=@userId AND ClientCode=N'DEFAULT'
+        SELECT MenuCode, ActionCode, AllowFlg FROM mkt.PRB_UserRights
+        WHERE fkRightsUserId=@userId AND ClientCode=N'DEFAULT' AND ActionCode<>N''
       `);
     actionPermissions = rights.recordset
       .filter(row => stringValue(row, "AllowFlg") === "Y" && Boolean(menus.get(stringValue(row, "MenuCode"))))
       .map(row => `${stringValue(row, "MenuCode")}:${stringValue(row, "ActionCode")}`);
   }
-  const canOpenArchive = actionRightsReady.recordset[0]?.installed === 1
+  const canOpenArchive = combinedRightsReady
     && actionPermissions.some(permission => permission.endsWith(":edit") || permission.endsWith(":delete"));
   const archiveItems = canOpenArchive
     ? (await listArchiveItems(user.UserId, false)).filter(item =>
