@@ -36,8 +36,8 @@ customer-specific content before sharing.
 
 Do not run this command while the build output is being changed. It does not
 rebuild the application; use an approved production build first. The package
-contains the standard SQL scripts only for DBA review and places the unqualified
-pre-project migration in `database\pending-review`, not the install order.
+contains the standard SQL scripts only for DBA review. The project-master
+migration is in `database\pending-review`, not the install order.
 The bundle and packaging command have not been qualified end-to-end on a clean
 Windows Server. Verify the extracted ZIP, actual SQL connection, IIS routing,
 permissions, and automatic startup there before delivering it to a customer.

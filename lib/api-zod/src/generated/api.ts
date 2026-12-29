@@ -206,7 +206,6 @@ export const GetPrismBootstrapResponse = zod.object({
   "ModifiedDate": zod.coerce.date()
 }).and(zod.object({
   "ProjId": zod.int(),
-  "isPreProject": zod.boolean().optional(),
   "fkCustId": zod.int(),
   "fkContId": zod.int(),
   "ProjName": zod.string(),
@@ -374,8 +373,7 @@ export const GetPrismBootstrapResponse = zod.object({
   "enq": zod.int(),
   "quote": zod.int()
 }),
-  "employeeAssignmentsReady": zod.boolean(),
-  "preProjectStorageReady": zod.boolean().optional()
+  "employeeAssignmentsReady": zod.boolean()
 })
 
 
@@ -710,7 +708,6 @@ export const ExecutePrismCommandResponse = zod.object({
   "ModifiedDate": zod.coerce.date()
 }).and(zod.object({
   "ProjId": zod.int(),
-  "isPreProject": zod.boolean().optional(),
   "fkCustId": zod.int(),
   "fkContId": zod.int(),
   "ProjName": zod.string(),
@@ -878,8 +875,7 @@ export const ExecutePrismCommandResponse = zod.object({
   "enq": zod.int(),
   "quote": zod.int()
 }),
-  "employeeAssignmentsReady": zod.boolean(),
-  "preProjectStorageReady": zod.boolean().optional()
+  "employeeAssignmentsReady": zod.boolean()
 })
 })
 

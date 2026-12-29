@@ -1,18 +1,10 @@
 import sql, { type Transaction } from "mssql";
 import type { ArchiveRecord, ArchiveCommand } from "@workspace/api-zod";
 import { ApiError, insertPrbAudit, requirePrismPool } from "./prism-database";
-import { preProjectStorageInstalled } from "./prism-preprojects";
 
 type EntityType = ArchiveCommand["EntityType"];
 type Operation = ArchiveCommand["Operation"];
 type Target = { CreatorUserId: number | string; Active: string | null; Label: string };
-
-async function isPreProject(transaction: Transaction, id: number): Promise<boolean> {
-  if (!(await preProjectStorageInstalled(transaction))) return false;
-  const result = await transaction.request().input("id", sql.BigInt, id)
-    .query<{ present: number }>("SELECT TOP (1) 1 AS present FROM mkt.PRB_PreProject WHERE ProjectId=@id");
-  return result.recordset.length > 0;
-}
 
 export function archiveSection(entityType: EntityType): string {
   switch (entityType) {
@@ -40,11 +32,8 @@ async function getTarget(
     return result.recordset[0];
   }
   if (entityType === "project") {
-    const pre = await isPreProject(transaction, entityId);
     const result = await transaction.request().input("id", sql.BigInt, entityId)
-      .query<Target>(pre
-        ? "SELECT fkUserIDO AS CreatorUserId, Active, ProjName AS Label FROM mkt.PRB_PreProject WHERE ProjectId=@id"
-        : "SELECT fkUserIDO AS CreatorUserId, Active, ProjName AS Label FROM dbo.mProject WHERE pkProjId=@id");
+      .query<Target>("SELECT fkUserIDO AS CreatorUserId, Active, ProjName AS Label FROM dbo.mProject WHERE pkProjId=@id");
     return result.recordset[0];
   }
   if (entityType === "enquiry") {
@@ -62,13 +51,12 @@ async function getPurgeSnapshot(
   entityType: EntityType,
   entityId: number,
 ): Promise<Record<string, unknown>> {
-  const projectIsPre = entityType === "project" && await isPreProject(transaction, entityId);
   const definition = entityType === "client"
     ? ["dbo.mCustomer", "pkCustID"]
     : entityType === "contact"
       ? ["dbo.mContact", "pkContID"]
       : entityType === "project"
-        ? projectIsPre ? ["mkt.PRB_PreProject", "ProjectId"] : ["dbo.mProject", "pkProjId"]
+        ? ["dbo.mProject", "pkProjId"]
         : entityType === "enquiry"
           ? ["mkt.PRB_Enquiry", "pkEnquiryId"]
           : ["mkt.PRB_QuoteMain", "pkQuoteId"];
@@ -93,13 +81,11 @@ async function assertPurgeSafe(
   entityId: number,
 ): Promise<void> {
   const request = transaction.request().input("id", sql.BigInt, entityId);
-  const preReady = await preProjectStorageInstalled(transaction);
   switch (entityType) {
     case "client": {
       const refs = await request.query<{ Count: number }>(`
             SELECT (SELECT COUNT_BIG(*) FROM mkt.PRB_Enquiry WHERE fkCustId=@id)
                  + (SELECT COUNT_BIG(*) FROM dbo.mProject WHERE fkCustId=@id)
-                 ${preReady ? "+ (SELECT COUNT_BIG(*) FROM mkt.PRB_PreProject WHERE fkCustId=@id)" : ""}
                  + (SELECT COUNT_BIG(*) FROM dbo.mCustomer_Contact WHERE cpkCustId=@id) AS [Count]
           `);
       if (Number(refs.recordset[0]?.Count ?? 0) > 0) {
@@ -111,7 +97,6 @@ async function assertPurgeSafe(
       const refs = await request.query<{ Count: number }>(`
             SELECT (SELECT COUNT_BIG(*) FROM mkt.PRB_Enquiry WHERE fkContId=@id)
                  + (SELECT COUNT_BIG(*) FROM dbo.mProject WHERE fkContId=@id)
-                 ${preReady ? "+ (SELECT COUNT_BIG(*) FROM mkt.PRB_PreProject WHERE fkContId=@id)" : ""}
                  + (SELECT COUNT_BIG(*) FROM mkt.PRB_ProjectRole WHERE fkContId=@id)
                  + (SELECT COUNT_BIG(*) FROM dbo.mCustomer_Contact WHERE fkContId=@id) AS [Count]
           `);
@@ -187,9 +172,8 @@ export async function applyArchiveOperation(
       await transaction.request().input("id", sql.BigInt, EntityId)
         .query("UPDATE dbo.mContact SET Active='N' WHERE pkContID=@id");
     } else if (EntityType === "project") {
-      const pre = await isPreProject(transaction, EntityId);
       await transaction.request().input("id", sql.BigInt, EntityId)
-        .query(pre ? "UPDATE mkt.PRB_PreProject SET Active='N' WHERE ProjectId=@id" : "UPDATE dbo.mProject SET Active='N' WHERE pkProjId=@id");
+        .query("UPDATE dbo.mProject SET Active='N' WHERE pkProjId=@id");
     }
     await transaction.request()
       .input("type", sql.NVarChar(24), EntityType)
@@ -233,10 +217,9 @@ export async function applyArchiveOperation(
         .input("active", sql.Char(1), existing.PreviousActive)
         .query("UPDATE dbo.mContact SET Active=@active WHERE pkContID=@id");
     } else if (EntityType === "project" && existing.PreviousActive) {
-      const pre = await isPreProject(transaction, EntityId);
       await transaction.request().input("id", sql.BigInt, EntityId)
         .input("active", sql.Char(1), existing.PreviousActive)
-        .query(pre ? "UPDATE mkt.PRB_PreProject SET Active=@active WHERE ProjectId=@id" : "UPDATE dbo.mProject SET Active=@active WHERE pkProjId=@id");
+        .query("UPDATE dbo.mProject SET Active=@active WHERE pkProjId=@id");
     }
     await transaction.request().input("type", sql.NVarChar(24), EntityType)
       .input("id", sql.BigInt, EntityId).input("parent", sql.BigInt, ParentId)
@@ -267,14 +250,13 @@ export async function applyArchiveOperation(
       await transaction.request().input("id", sql.BigInt, EntityId)
         .query("DELETE FROM dbo.mContact WHERE pkContID=@id");
     } else if (EntityType === "project") {
-      const pre = await isPreProject(transaction, EntityId);
       await transaction.request().input("id", sql.BigInt, EntityId)
         .query(`
-          ${pre ? "DELETE FROM mkt.PRB_PreProjectEmployee WHERE fkProjId=@id;" : `IF OBJECT_ID(N'mkt.PRB_ProjectEmployee', N'U') IS NOT NULL
+          IF OBJECT_ID(N'mkt.PRB_ProjectEmployee', N'U') IS NOT NULL
             EXEC sp_executesql N'DELETE FROM mkt.PRB_ProjectEmployee WHERE fkProjId=@id',
-              N'@id bigint', @id=@id;`}
+              N'@id bigint', @id=@id;
           DELETE FROM mkt.PRB_ProjectMkt WHERE fkProjId=@id;
-          ${pre ? "DELETE FROM mkt.PRB_PreProject WHERE ProjectId=@id" : "DELETE FROM dbo.mProject WHERE pkProjId=@id"}
+          DELETE FROM dbo.mProject WHERE pkProjId=@id
         `);
     } else if (EntityType === "enquiry") {
       await transaction.request().input("id", sql.BigInt, EntityId)
@@ -312,7 +294,6 @@ export async function listArchiveItems(userId: number, canManageAll: boolean): P
     SELECT CASE WHEN OBJECT_ID(N'mkt.PRB_Archive', N'U') IS NULL THEN 0 ELSE 1 END AS installed
   `);
   if (ready.recordset[0]?.installed !== 1) return [];
-  const preReady = await preProjectStorageInstalled(pool);
   const result = await pool.request().input("userId", sql.BigInt, userId)
     .input("canManageAll", sql.Char(1), canManageAll ? "Y" : "N")
     .query<ArchiveRecord>(`
@@ -322,8 +303,7 @@ export async function listArchiveItems(userId: number, canManageAll: boolean): P
         CASE a.EntityType
           WHEN N'client' THEN COALESCE((SELECT CustName FROM dbo.mCustomer WHERE pkCustID=a.EntityId), N'Client record')
           WHEN N'contact' THEN COALESCE((SELECT ContPerson FROM dbo.mContact WHERE pkContID=a.EntityId), N'Contact record')
-          WHEN N'project' THEN COALESCE((SELECT ProjName FROM dbo.mProject WHERE pkProjId=a.EntityId),
-            ${preReady ? "(SELECT ProjName FROM mkt.PRB_PreProject WHERE ProjectId=a.EntityId)," : ""} N'Project record')
+          WHEN N'project' THEN COALESCE((SELECT ProjName FROM dbo.mProject WHERE pkProjId=a.EntityId), N'Project record')
           WHEN N'enquiry' THEN COALESCE((SELECT EnqNo FROM mkt.PRB_Enquiry WHERE pkEnquiryId=a.EntityId), N'Enquiry record')
           ELSE COALESCE((SELECT QuoteNo FROM mkt.PRB_QuoteMain WHERE pkQuoteId=a.EntityId), N'Quote record')
         END AS Label,

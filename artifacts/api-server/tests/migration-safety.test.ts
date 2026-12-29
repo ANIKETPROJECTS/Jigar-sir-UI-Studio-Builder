@@ -42,6 +42,7 @@ test("current migrations target a selected database without SQLCMD or USE", () =
       !path.endsWith("016_prb_retire_web_client_tables.sql")
       && !path.endsWith("017_prb_use_legacy_user_accounts.sql")
       && !path.endsWith("018_prb_drop_webuser.sql")
+      && !path.endsWith("019_prb_use_legacy_project_master.sql")
     ) {
       assert.doesNotMatch(executableSql, /^\s*DELETE\s+(?:[\w]+\s+FROM|FROM)\b/im, `${path} must not delete rows`);
       assert.doesNotMatch(executableSql, /^\s*TRUNCATE\b/im, `${path} must not truncate data`);
@@ -84,10 +85,35 @@ test("explicit WebUser retirement drops only the duplicate account table after m
   assert.match(sql, /VALUES \(18,\s*N'Retire duplicate PRB_WebUser account table'/i);
 });
 
+test("project retirement copies legacy project and assignment data before dropping pre-project tables", () => {
+  const sql = withoutComments(readFileSync(join(migrationRoot, "019_prb_use_legacy_project_master.sql"), "utf8"));
+  assert.match(sql, /VersionNo\s*=\s*18/i);
+  assert.match(sql, /INSERT INTO dbo\.mProject/i);
+  assert.match(sql, /FROM mkt\.PRB_PreProject AS source/i);
+  assert.match(sql, /statusMap\.fkProjStatusId/i);
+  assert.match(sql, /INSERT INTO mkt\.PRB_ProjectEmployee/i);
+  assert.match(sql, /FROM mkt\.PRB_PreProjectEmployee/i);
+  assert.match(sql, /sys\.foreign_keys/i);
+  assert.match(sql, /sys\.sql_modules/i);
+  assert.match(sql, /DROP TABLE mkt\.PRB_PreProjectEmployee/i);
+  assert.match(sql, /DROP TABLE mkt\.PRB_PreProject/i);
+  assert.match(sql, /VALUES \(19,\s*N'Use dbo\.mProject for all PRISM projects'/i);
+  assert.doesNotMatch(sql, /DROP TABLE dbo\./i);
+  assert.doesNotMatch(sql, /DELETE FROM dbo\./i);
+  assert.doesNotMatch(sql, /UPDATE dbo\./i);
+});
+
 test("API runtime has no PRB_WebUser table dependency", () => {
   const sourceRoot = fileURLToPath(new URL("../src", import.meta.url));
   for (const path of tsFiles(sourceRoot)) {
     assert.doesNotMatch(readFileSync(path, "utf8"), /mkt\.PRB_WebUser/i, `${path} must use dbo.mUser instead`);
+  }
+});
+
+test("API runtime no longer depends on the pre-project tables", () => {
+  const sourceRoot = fileURLToPath(new URL("../src", import.meta.url));
+  for (const path of tsFiles(sourceRoot)) {
+    assert.doesNotMatch(readFileSync(path, "utf8"), /PRB_PreProject(?:Employee)?/i, `${path} must use dbo.mProject and PRB_ProjectEmployee`);
   }
 });
 

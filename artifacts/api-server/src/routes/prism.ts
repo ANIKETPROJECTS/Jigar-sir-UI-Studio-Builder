@@ -22,7 +22,6 @@ import {
   employeeStorageInstalled,
   projectEmployeeAssignmentsInstalled,
 } from "../lib/prism-employees";
-import { preProjectStorageInstalled } from "../lib/prism-preprojects";
 import { actionRightsInstalled, assertActionRight } from "../lib/prism-action-rights";
 import { archiveSection } from "../lib/prism-archive";
 import {
@@ -36,7 +35,6 @@ const router: IRouter = Router();
 
 async function employeeHasProjectForClient(userId: number, customerId: number): Promise<boolean> {
   if (!(await projectEmployeeAssignmentsInstalled())) return false;
-  const preReady = await preProjectStorageInstalled(requirePrismPool());
   const result = await requirePrismPool().request()
     .input("userId", sql.BigInt, userId)
     .input("customerId", sql.BigInt, customerId)
@@ -51,25 +49,12 @@ async function employeeHasProjectForClient(userId: number, customerId: number): 
       INNER JOIN mkt.PRB_WebLogin AS webLogin
         ON webLogin.fkLoginUserId=prismUser.pkUserId AND webLogin.ActiveFlg='Y'
       WHERE assignment.fkEmployeeWebUserId=@userId AND project.fkCustId=@customerId
-      ${preReady ? `
-      UNION ALL
-      SELECT TOP (1) 1 AS assigned
-      FROM mkt.PRB_PreProjectEmployee AS assignment
-      INNER JOIN mkt.PRB_PreProject AS project ON project.ProjectId=assignment.fkProjId
-      INNER JOIN mkt.Employee AS employee
-        ON employee.WebUserId=assignment.fkEmployeeWebUserId AND employee.ArchivedFlg='N'
-      INNER JOIN dbo.mUser AS prismUser
-        ON prismUser.pkUserId=employee.WebUserId AND prismUser.Active='Y'
-      INNER JOIN mkt.PRB_WebLogin AS webLogin
-        ON webLogin.fkLoginUserId=prismUser.pkUserId AND webLogin.ActiveFlg='Y'
-      WHERE assignment.fkEmployeeWebUserId=@userId AND project.fkCustId=@customerId` : ""}
     `);
   return result.recordset.length > 0;
 }
 
 async function employeeHasAssignedProject(userId: number, projectId: number): Promise<boolean> {
   if (!(await projectEmployeeAssignmentsInstalled())) return false;
-  const preReady = await preProjectStorageInstalled(requirePrismPool());
   const result = await requirePrismPool().request()
     .input("userId", sql.BigInt, userId)
     .input("projectId", sql.BigInt, projectId)
@@ -83,17 +68,6 @@ async function employeeHasAssignedProject(userId: number, projectId: number): Pr
       INNER JOIN mkt.PRB_WebLogin AS webLogin
         ON webLogin.fkLoginUserId=prismUser.pkUserId AND webLogin.ActiveFlg='Y'
       WHERE assignment.fkEmployeeWebUserId=@userId AND assignment.fkProjId=@projectId
-      ${preReady ? `
-      UNION ALL
-      SELECT TOP (1) 1 AS assigned
-      FROM mkt.PRB_PreProjectEmployee AS assignment
-      INNER JOIN mkt.Employee AS employee
-        ON employee.WebUserId=assignment.fkEmployeeWebUserId AND employee.ArchivedFlg='N'
-      INNER JOIN dbo.mUser AS prismUser
-        ON prismUser.pkUserId=employee.WebUserId AND prismUser.Active='Y'
-      INNER JOIN mkt.PRB_WebLogin AS webLogin
-        ON webLogin.fkLoginUserId=prismUser.pkUserId AND webLogin.ActiveFlg='Y'
-      WHERE assignment.fkEmployeeWebUserId=@userId AND assignment.fkProjId=@projectId` : ""}
     `);
   return result.recordset.length > 0;
 }
@@ -220,7 +194,6 @@ async function assertRecordScope(
       }
       return;
     }
-    const preReady = await preProjectStorageInstalled(pool);
     const result = await pool
       .request()
       .input("ProjId", sql.BigInt, command.project.ProjId)
@@ -230,13 +203,6 @@ async function assertRecordScope(
         FROM [dbo].[mProject] AS p
         LEFT JOIN [mkt].[PRB_ProjectMkt] AS pm ON pm.[fkProjId] = p.[pkProjId]
         WHERE p.[pkProjId] = @ProjId
-        ${preReady ? `
-        UNION ALL
-        SELECT p.fkUserIDO AS CreatedBy, pm.fkInChargeUserId AS InChargeUserId,
-               p.fkCustId AS CustomerId
-        FROM mkt.PRB_PreProject AS p
-        LEFT JOIN mkt.PRB_ProjectMkt AS pm ON pm.fkProjId=p.ProjectId
-        WHERE p.ProjectId=@ProjId` : ""}
       `);
     const row = result.recordset[0];
     const employeesReady = await employeeStorageInstalled();

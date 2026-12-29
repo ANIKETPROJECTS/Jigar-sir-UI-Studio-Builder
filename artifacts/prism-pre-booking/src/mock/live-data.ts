@@ -322,9 +322,6 @@ export const service: DataService = {
   },
   getProjects: () => db.projects,
   async saveProject(project, conversion) {
-    if ((!project.ProjId || project.MktStatus === "Discussion" || conversion) && !db.preProjectStorageReady) {
-      throw new Error("Pre-project storage is not ready. The update and database migration are still being prepared.");
-    }
     const id = await execute({
       action: "saveProject",
       project: {

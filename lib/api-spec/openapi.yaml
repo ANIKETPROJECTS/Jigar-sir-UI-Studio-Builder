@@ -483,7 +483,6 @@ components:
           required: [ProjId, fkCustId, fkContId, ProjName, ProjAlias, ProjType, DealHrs, DealMin, Notes, Active, fkProjStatusId, FullProjName, MktStatus, fkInChargeUserId, fkProjectInChargeUserId, projectEmployeeAssignmentRestricted, fkEnquiryId, PackageFlg, DiscountGiven, DiscountToAdjust, DiscountAdjusted, AllowJobEntry, AllowChallan, Credits, Estimates, Roles, Links]
           properties:
             ProjId: { type: integer }
-            isPreProject: { type: boolean }
             fkCustId: { type: integer }
             fkContId: { type: integer }
             ProjName: { type: string }
@@ -665,7 +664,6 @@ components:
         lookups: { $ref: "#/components/schemas/LookupCollections" }
         seq: { $ref: "#/components/schemas/SequenceState" }
         employeeAssignmentsReady: { type: boolean }
-        preProjectStorageReady: { type: boolean }
     CompanyInfo:
       type: object
       required: [name, address, division, mobile, telephone, email, website, pan, gst]

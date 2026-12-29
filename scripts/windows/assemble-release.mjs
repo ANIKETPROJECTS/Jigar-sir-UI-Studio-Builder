@@ -117,16 +117,15 @@ try {
   const migrationRoot = join(repository, "artifacts/api-server/migrations");
   for (const name of migrationNames) cpSync(join(migrationRoot, name), join(output, "database", name));
   mkdirSync(join(output, "database", "pending-review"));
-  const shippedReference = join(repository, "scripts/windows/packaging-resources/015_prb_preproject_storage.sql");
-  const preProjectReference = existsSync(shippedReference)
-    ? shippedReference
-    : join(migrationRoot, "015_prb_preproject_storage.sql");
-  cpSync(preProjectReference, join(output, "database", "pending-review", "015_prb_preproject_storage.sql"));
   cpSync(
     join(migrationRoot, "016_prb_retire_web_client_tables.sql"),
     join(output, "database", "pending-review", "016_prb_retire_web_client_tables.sql"),
   );
-  for (const name of ["017_prb_use_legacy_user_accounts.sql", "018_prb_drop_webuser.sql"]) {
+  for (const name of [
+    "017_prb_use_legacy_user_accounts.sql",
+    "018_prb_drop_webuser.sql",
+    "019_prb_use_legacy_project_master.sql",
+  ]) {
     cpSync(join(migrationRoot, name), join(output, "database", "pending-review", name));
   }
   writeFileSync(join(output, "database", "README.md"), [
@@ -137,19 +136,16 @@ try {
     "004_prb_web_clients.sql, 005_prb_permissions_archive.sql,",
     "006_prb_employee.sql, 007_prb_project_employee.sql,",
     "012_prb_company_isolation.sql, 013_prb_employee_company.sql,",
-    "014_prb_quote_internal_remarks.sql, pending-review/015_prb_preproject_storage.sql,",
+    "014_prb_quote_internal_remarks.sql,",
     "pending-review/016_prb_retire_web_client_tables.sql,",
-    "pending-review/017_prb_use_legacy_user_accounts.sql, and",
-    "pending-review/018_prb_drop_webuser.sql.",
+    "pending-review/017_prb_use_legacy_user_accounts.sql,",
+    "pending-review/018_prb_drop_webuser.sql, and",
+    "pending-review/019_prb_use_legacy_project_master.sql.",
     "",
     "For a new web-module schema, use 001, 002, 003, 004, 005, 006, 007,",
     "012, 013, then 014. Review prerequisites and the target database before",
     "each run. Set each script's ExpectedDatabase value to the approved database",
     "name and select that database in SSMS. Never run these scripts automatically.",
-    "",
-    "015 is included separately for DBA review and isolated testing. Its SQL file",
-    "states that it has not been integration-tested against SQL Server. Do not",
-    "run it in production until a DBA has reviewed and approved it.",
     "",
     "016 is a data-migration script for moving existing web-only clients/contacts",
     "and their links into the legacy Prism masters before dropping those web-only",
@@ -163,6 +159,11 @@ try {
     "018 drops only mkt.PRB_WebUser after checking for database references.",
     "That table and its rows are permanently removed. Run 017 and 018 only after",
     "DBA review, backup, and a restored-database rehearsal.",
+    "",
+    "019 copies pre-projects and assignments into dbo.mProject and",
+    "mkt.PRB_ProjectEmployee, then drops the two separate pre-project tables.",
+    "Stop the application, back up and rehearse on a restored database, and run",
+    "only after DBA review. The application never runs this migration.",
     "",
     "Existing-schema upgrade scripts 009-011 are intentionally not included.",
     "",

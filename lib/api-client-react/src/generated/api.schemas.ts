@@ -276,7 +276,6 @@ export const ProjectAllowChallan = {
 
 export type Project = Audit & ({
   ProjId: number;
-  isPreProject?: boolean;
   fkCustId: number;
   fkContId: number;
   ProjName: string;
@@ -694,7 +693,6 @@ export interface PrismBootstrap {
   lookups: LookupCollections;
   seq: SequenceState;
   employeeAssignmentsReady: boolean;
-  preProjectStorageReady?: boolean;
 }
 
 export type PrismActivityEntryAction = typeof PrismActivityEntryAction[keyof typeof PrismActivityEntryAction];

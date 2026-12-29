@@ -18,7 +18,6 @@ import type { ProjectRole } from './projectRole';
 
 export type Project = Audit & ({
   ProjId: number;
-  isPreProject?: boolean;
   fkCustId: number;
   fkContId: number;
   ProjName: string;

@@ -7,7 +7,6 @@ import {
   employeeStorageInstalled,
   projectEmployeeAssignmentsInstalled,
 } from "./prism-employees";
-import { preProjectStorageInstalled } from "./prism-preprojects";
 import type {
   Contact,
   Customer,
@@ -200,7 +199,6 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
   const fiscalYear = `${String(fiscalStartYear).slice(-2)}-${String(fiscalStartYear + 1).slice(-2)}`;
   const employeesReady = userManagementInstalled && await employeeStorageInstalled();
   const projectAssignmentsReady = employeesReady && await projectEmployeeAssignmentsInstalled();
-  const preProjectsReady = await preProjectStorageInstalled(pool);
   const companiesReady = await companyIsolationInstalled();
   const employeeOwnerResult = employeesReady
     ? await pool.request().input("CurrentUserId", sql.BigInt, user.UserId)
@@ -298,18 +296,6 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
         INNER JOIN mkt.PRB_WebLogin AS webLogin
           ON webLogin.fkLoginUserId=prismUser.pkUserId AND webLogin.ActiveFlg='Y'
         WHERE assignment.fkEmployeeWebUserId=@UserId
-        ${preProjectsReady ? `
-        UNION ALL
-        SELECT assignment.fkProjId AS ProjId, project.fkCustId AS CustId
-        FROM mkt.PRB_PreProjectEmployee AS assignment
-        INNER JOIN mkt.PRB_PreProject AS project ON project.ProjectId=assignment.fkProjId
-        INNER JOIN mkt.Employee AS employee
-          ON employee.WebUserId=assignment.fkEmployeeWebUserId AND employee.ArchivedFlg='N'
-        INNER JOIN dbo.mUser AS prismUser
-          ON prismUser.pkUserId=employee.WebUserId AND prismUser.Active='Y'
-        INNER JOIN mkt.PRB_WebLogin AS webLogin
-          ON webLogin.fkLoginUserId=prismUser.pkUserId AND webLogin.ActiveFlg='Y'
-        WHERE assignment.fkEmployeeWebUserId=@UserId` : ""}
       `)
     : { recordset: [] as SqlRow[] };
   const assignedProjectIds = new Set(assignmentRows.recordset.map(row => numberValue(row, "ProjId")));
@@ -428,7 +414,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
       pool.request().input("CurrentUserId", sql.BigInt, user.UserId).query<SqlRow>(`
         SELECT p.[pkProjId] AS [ProjId], p.[fkCustId], p.[fkContId],
                p.[ProjName], p.[ProjAlias], p.[ProjType], p.[DealHrs], p.[DealMin],
-               p.[Notes], p.[Active], p.[fkUserIDO], p.[fkUserID], p.[IsPreProject],
+                p.[Notes], p.[Active], p.[fkUserIDO], p.[fkUserID],
                p.[CreateDate], p.[ModifiedDate], ps.[ProjStatusCode] AS [DesktopStatus],
                pm.[FullProjName], pm.[MktStatus], pm.[fkEnquiryId],
                pm.[fkInChargeUserId], pm.[PackageFlg], pm.[DiscountGiven],
@@ -448,20 +434,13 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
         FROM (
           SELECT pkProjId, fkCustId, fkContId, ProjName, ProjAlias, ProjType,
                  DealHrs, DealMin, Notes, Active, fkUserIDO, fkUserID,
-                 CreateDate, ModifiedDate, fkProjStatusId, CAST(0 AS bit) AS IsPreProject
+                  CreateDate, ModifiedDate, fkProjStatusId
           FROM dbo.mProject
-          ${preProjectsReady ? `
-          UNION ALL
-          SELECT ProjectId, fkCustId, fkContId, ProjName, ProjAlias, ProjType,
-                 DealHrs, DealMin, Notes, Active, fkUserIDO, fkUserID,
-                 CreateDate, ModifiedDate, CAST(NULL AS bigint), CAST(1 AS bit)
-          FROM mkt.PRB_PreProject` : ""}
         ) AS p
         LEFT JOIN [dbo].[mProjectStatus] AS ps ON ps.[pkProjStatusId] = p.[fkProjStatusId]
         LEFT JOIN [mkt].[PRB_ProjectMkt] AS pm ON pm.[fkProjId] = p.[pkProjId]
         ${projectAssignmentsReady ? `LEFT JOIN (
           SELECT fkProjId, fkEmployeeWebUserId, fkAssignedByAdminUserId FROM mkt.PRB_ProjectEmployee
-          ${preProjectsReady ? "UNION ALL SELECT fkProjId, fkEmployeeWebUserId, fkAssignedByAdminUserId FROM mkt.PRB_PreProjectEmployee" : ""}
         ) AS projectEmployee ON projectEmployee.[fkProjId]=p.[pkProjId]` : ""}
         ${projectAssignmentsReady ? "LEFT JOIN [mkt].[Employee] AS assignedEmployee ON assignedEmployee.WebUserId=projectEmployee.fkEmployeeWebUserId" : ""}
         LEFT JOIN [mkt].[PRB_StatusMap] AS sm
@@ -552,7 +531,6 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
           : "Project Approved";
       return {
         ProjId: projectId,
-        isPreProject: row.IsPreProject === true || numberValue(row, "IsPreProject") === 1,
         fkCustId: numberValue(row, "fkCustId"),
         fkContId: numberValue(row, "fkContId"),
         ProjName: stringValue(row, "ProjName"),
@@ -914,7 +892,6 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
     lookups: lookupCollections,
     seq,
     employeeAssignmentsReady: projectAssignmentsReady,
-    preProjectStorageReady: preProjectsReady,
   };
   if (companiesReady) {
     const [records, memberships] = await Promise.all([

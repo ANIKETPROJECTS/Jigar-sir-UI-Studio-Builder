@@ -5,6 +5,8 @@
 
 ## Important scope note
 
+**This is a historical inventory, not the current deletion checklist.** Migrations 016–019 retire the separate web client/contact tables, `mkt.PRB_WebUser`, and the two pre-project tables. Current PRISM projects—including Discussion-stage projects—belong in `dbo.mProject`, with assignments in `mkt.PRB_ProjectEmployee`. Confirm the actual database state and current migration scripts before dropping any object.
+
 This document lists the **7 existing `dbo` tables that the application references** and **all 23 `mkt.PRB_*` tables defined by migrations 001–004**. It is not a complete catalog of every table in the Prism database: I did not query the live database catalog, and the legacy database may contain many other desktop-application tables that this web module does not use.
 
 The `dbo` tables below are existing desktop-system tables. The `mkt.PRB_*` tables belong to the Pre-Booking web module. The migrations create new objects in `mkt`; they do not change the structure of existing `dbo` tables. The web app can still read some legacy data and perform specific legacy CRUD operations when a signed-in user initiates them in the app.
@@ -25,7 +27,7 @@ These are existing tables in the `dbo` schema. Their descriptions below are base
 
 ### `dbo.mCustomer` — existing client/customer master
 
-This is the legacy PRISM client list. It holds the main organization or customer record, such as its name, short name, tax identifiers, address, email, and phone details. The web app reads it to show existing clients and can create or edit a legacy client when a signed-in user chooses to do that in the web app. New independent web-user clients are stored separately in `mkt.PRB_WebClient`.
+This is the legacy PRISM client list. It holds the main organization or customer record, such as its name, short name, tax identifiers, address, email, and phone details. The web app reads and manages client records here. Migration 016 moved eligible web-only clients into this table before retiring `mkt.PRB_WebClient`.
 
 | `pkCustID` | `CustName` | `CustAlias` | `Active` |
 |---:|---|---|---|
@@ -33,7 +35,7 @@ This is the legacy PRISM client list. It holds the main organization or customer
 
 ### `dbo.mContact` — existing contact-person details
 
-This table stores contact-person details, such as the contact’s name, type, address, phone numbers, email addresses, notes, and active status. The app uses it together with `dbo.mCustomer_Contact` to show and manage the contacts attached to legacy clients. Contact details for independent web-only clients are kept in `mkt.PRB_WebContact` instead.
+This table stores contact-person details, such as the contact’s name, type, address, phone numbers, email addresses, notes, and active status. The app uses it together with `dbo.mCustomer_Contact` to show and manage client contacts. Migration 016 moved eligible web-only contacts into this table before retiring `mkt.PRB_WebContact`.
 
 | `pkContID` | `ContType` | `ContPerson` | `ContMail1` | `Active` |
 |---:|---|---|---|---|
@@ -41,7 +43,7 @@ This table stores contact-person details, such as the contact’s name, type, ad
 
 ### `dbo.mCustomer_Contact` — link between a legacy client and its contacts
 
-This table connects a client from `dbo.mCustomer` to a person from `dbo.mContact`. In plain terms, `mContact` describes the person, while this table says which client that person is associated with and which contact should be treated as the default. The app uses the link when displaying, adding, editing, deactivating, or changing a client’s contacts. The equivalent link for independent web clients is `mkt.PRB_WebClientContact`.
+This table connects a client from `dbo.mCustomer` to a person from `dbo.mContact`. In plain terms, `mContact` describes the person, while this table says which client that person is associated with and which contact should be treated as the default. The app uses the link when displaying, adding, editing, deactivating, or changing a client’s contacts. Migration 016 moved eligible web-client links here before retiring `mkt.PRB_WebClientContact`.
 
 | `cpkCustId` | `cpkSrno` | `fkContId` | `DefaultFlg` |
 |---:|---:|---:|---|
@@ -65,7 +67,7 @@ This table provides the legacy project statuses used by the desktop system. The 
 
 ### `dbo.mUser` — existing desktop user list
 
-This table holds the legacy PRISM users and basic identity and status information. The app reads permitted user fields for legacy account and assignment workflows, and migration 003 reads existing identities to preserve web access for those users. The app does not read the legacy password column. Independent web users and their marketing/admin roles are recorded in `mkt.PRB_WebUser`, with web password hashes and login-lock details in `mkt.PRB_WebLogin`.
+This table is the PRISM account identity master. The app reads user identity, active status, and `AdminFlg`; web password hashes and lockout details remain in `mkt.PRB_WebLogin`. Migration 018 retired `mkt.PRB_WebUser`.
 
 | `pkUserId` | `UserName` | `UserLoginId` | `AdminFlg` | `Active` |
 |---:|---|---|---|---|

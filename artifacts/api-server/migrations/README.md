@@ -52,6 +52,14 @@ remaining foreign-key and database-module references. That table and its rows
 are permanently removed. Back up and rehearse both scripts on a restored
 database before DBA approval.
 
+Migration 019 makes `dbo.mProject` the only project master. It copies any
+remaining pre-project rows into `dbo.mProject`, copies their assignments into
+`mkt.PRB_ProjectEmployee`, then drops only `mkt.PRB_PreProject` and
+`mkt.PRB_PreProjectEmployee`. It stops on ID collisions, missing desktop status
+mappings, or database dependencies. It does not update or delete existing
+`dbo.mProject` rows. Stop the application, back up, and rehearse it on a
+restored database before DBA approval.
+
 The source repository keeps an untouched snapshot of the old migration tree in
 `v1/`; it is excluded from client release packages. Do not execute those
 archived files. The archive includes a customer-specific script that deletes a
@@ -102,9 +110,9 @@ before approving the customer installation:
      it uses an active legacy account, preferring an AdminFlg account. It
      advances the legacy customer/contact ID serials but leaves all pre-existing
      customer/contact/project rows unchanged. Back up and rehearse on an
-     isolated restore; unresolved references or an invalid ID serial abort and
-     roll back the entire migration. Run after 015 if pre-project storage is
-     installed.
+    isolated restore; unresolved references or an invalid ID serial abort and
+    roll back the entire migration. If migration 015 was previously installed,
+    run 016 after it.
 12. `017_prb_use_legacy_user_accounts.sql` — switches PRISM account references
     to `dbo.mUser`, makes the employee account link optional, and keeps web
     password hashes in `mkt.PRB_WebLogin`. It also creates employee profiles
@@ -114,6 +122,10 @@ before approving the customer installation:
     uses migration 017. It drops only `mkt.PRB_WebUser`; it does not drop any
     other table. Run only after reviewing its dependency checks and rehearsing
     on a restored database.
+14. `019_prb_use_legacy_project_master.sql` — copies remaining projects and
+    assignments into the legacy project master and single assignment table,
+    then retires both pre-project tables. Stop the app first; review dependency
+    and status checks, back up, and rehearse on a restored database.
 
 After each file, confirm success before opening the next. Existing-schema
 upgrades 009–011 are not part of the clean-install order. Use them only after
@@ -152,14 +164,13 @@ used.
 - The scripts do not prove that every customer schema matches the expected
   desktop schema. The DBA must review the exact database version and objects.
 
-## Pre-project storage candidate
+## Retired pre-project storage
 
-`015_prb_preproject_storage.sql` is a candidate schema addition for the
-application's pre-project workflow. It has an editable `@ExpectedDatabase`
-guard and does not move or delete desktop project rows, but has not been
-integration-tested against SQL Server. It is not an approved standard
-migration. The DBA must review it and test it on a representative isolated
-restored database before any customer production use.
+New installs do not need migration 015. It is retained only as older
+installation history. Current application code uses `dbo.mProject` for every
+project stage and `mkt.PRB_ProjectEmployee` for all project assignments.
+Migration 019 moves any remaining data from the older separate pre-project
+tables before retiring them.
 
 The files in `do-not-run/` are not part of the installation sequence or client
 release package. The project-specific deletion migration and project-move

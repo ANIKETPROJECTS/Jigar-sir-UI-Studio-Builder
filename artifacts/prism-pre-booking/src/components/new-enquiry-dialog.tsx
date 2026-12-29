@@ -39,7 +39,6 @@ export function NewEnquiryDialog() {
   );
   const availableProjects = db.projects
     .filter((project) => project.fkCustId === f.fkCustId
-      && project.isPreProject
       && project.MktStatus === 'Discussion'
       && project.Active === 'Y'
       && project.fkEnquiryId === null)
@@ -190,8 +189,8 @@ export function NewEnquiryDialog() {
               {f.fkCustId !== 0 && availableProjects.length === 0 && (
                 <p className="text-xs text-muted-foreground">
                   {currentUserIsEmployee
-                    ? 'No unassigned web pre-projects are assigned to you yet. Claim one from Projects first.'
-                    : 'This customer has no available web pre-projects.'}
+                    ? 'No unassigned Discussion projects are assigned to you yet. Claim one from Projects first.'
+                    : 'This customer has no available Discussion projects.'}
                 </p>
               )}
             </div>

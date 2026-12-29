@@ -25,7 +25,7 @@ import {
   canManageProjectEmployeeAssignment,
   projectEmployeeAssignmentsInstalled,
 } from "./prism-employees";
-import { preProjectStorageInstalled, requirePreProjectStorage, validateProjectPersistence } from "./prism-preprojects";
+import { validateProjectPersistence } from "./prism-project-lifecycle";
 import { assertCompanyMember, assertCompanyRecord, companyIsolationInstalled, registerCompanyChildren, registerCompanyRecord } from "./prism-company";
 import { clientRecordStore, isNewIndependentWebClientId } from "./prism-record-store";
 
@@ -726,27 +726,14 @@ async function saveProject(
   const actorId = user.UserId;
   const canManageAll = scope === "all";
   const isNew = input.ProjId <= 0;
-  if (isNew && !["Discussion", "Project Approved"].includes(input.MktStatus)) {
-    throw new ApiError(409, "Confirm the project before starting work or booking.");
-  }
-  const preStorageReady = await preProjectStorageInstalled(transaction);
-  if (isNew && input.MktStatus === "Discussion") await requirePreProjectStorage(transaction);
   const converting = input.convertFromEnquiry === true;
   const projectId = isNew
     ? await nextLegacyId(transaction, "MPROJECT!PKPROJECTID")
     : input.ProjId;
-  const preExisting = !isNew && preStorageReady
-    ? (await transaction.request().input("ProjId", sql.BigInt, projectId)
-        .query<{ present: number }>("SELECT TOP (1) 1 AS present FROM mkt.PRB_PreProject WITH (UPDLOCK, HOLDLOCK) WHERE ProjectId=@ProjId"))
-        .recordset.length > 0
-    : false;
-  const isPreProject = preExisting || (isNew && input.MktStatus === "Discussion");
-  validateProjectPersistence(isNew, preExisting, input.MktStatus, converting, input.fkEnquiryId);
   let projectDiscountGiven = input.DiscountGiven;
   let projectDiscountToAdjust = input.DiscountToAdjust;
   let projectDiscountAdjusted = input.DiscountAdjusted;
   if (converting) {
-    await requirePreProjectStorage(transaction);
     await assertNotArchived(transaction, "enquiry", input.fkEnquiryId!);
     if (input.conversionQuoteId != null) await assertNotArchived(transaction, "quote", input.conversionQuoteId);
     if (input.conversionQuoteId != null) {
@@ -909,15 +896,15 @@ async function saveProject(
     .query<SqlRow>(`
       SELECT p.[fkCustId], p.[fkContId], p.[ProjName],
              p.[ProjAlias], p.[ProjType], p.[DealHrs], p.[DealMin], p.[Notes],
-             p.[Active], ${preExisting ? "CAST(NULL AS bigint)" : "p.[fkProjStatusId]"} AS [fkProjStatusId],
+             p.[Active], p.[fkProjStatusId],
              p.[fkUserIDO], p.[fkUserID], p.[CreateDate], ps.[ProjStatusCode] AS [DesktopStatus],
              pm.[fkEnquiryId], pm.[MktStatus],
              pm.[FullProjName], pm.[fkInChargeUserId], pm.[PackageFlg],
              pm.[DiscountGiven], pm.[DiscountToAdjust], pm.[DiscountAdjusted], pm.[Credits]
-      FROM ${preExisting ? "[mkt].[PRB_PreProject]" : "[dbo].[mProject]"} AS p WITH (UPDLOCK, HOLDLOCK)
-      ${preExisting ? "OUTER APPLY (SELECT CAST(NULL AS varchar(30)) AS ProjStatusCode) AS ps" : "LEFT JOIN [dbo].[mProjectStatus] AS ps ON ps.[pkProjStatusId] = p.[fkProjStatusId]"}
-      LEFT JOIN [mkt].[PRB_ProjectMkt] AS pm ON pm.[fkProjId] = p.${preExisting ? "[ProjectId]" : "[pkProjId]"}
-      WHERE p.${preExisting ? "[ProjectId]" : "[pkProjId]"} = @ProjId
+       FROM [dbo].[mProject] AS p WITH (UPDLOCK, HOLDLOCK)
+       LEFT JOIN [dbo].[mProjectStatus] AS ps ON ps.[pkProjStatusId] = p.[fkProjStatusId]
+       LEFT JOIN [mkt].[PRB_ProjectMkt] AS pm ON pm.[fkProjId] = p.[pkProjId]
+       WHERE p.[pkProjId] = @ProjId
     `);
   if (isNew && current.recordset.length > 0) {
     throw new ApiError(409, "The generated Prism project ID is already in use.");
@@ -926,6 +913,14 @@ async function saveProject(
     throw new ApiError(404, "The requested project no longer exists.");
   }
   const oldProject = current.recordset[0];
+  const existingMktStatus = oldProject?.MktStatus;
+  validateProjectPersistence(
+    isNew,
+    typeof existingMktStatus === "string" ? existingMktStatus : null,
+    input.MktStatus,
+    converting,
+    input.fkEnquiryId,
+  );
   if (oldProject && !canManageAll
       && Number(input.fkInChargeUserId) !== Number(oldProject.fkInChargeUserId ?? oldProject.fkUserID ?? 0)) {
     throw new ApiError(403, "Only Management can change the Studio In Charge.");
@@ -942,12 +937,6 @@ async function saveProject(
     && Number(oldProject["fkEnquiryId"]) !== input.fkEnquiryId
   ) {
     throw new ApiError(409, "A linked enquiry cannot be changed for this project.");
-  }
-  if (converting && !isNew && !preExisting) {
-    throw new ApiError(409, "This project already exists in desktop Prism and cannot be converted again.");
-  }
-  if (oldProject && !preExisting && oldProject.MktStatus === "Discussion" && input.MktStatus !== "Discussion") {
-    throw new ApiError(409, "This legacy project must be reviewed and migrated before confirmation.");
   }
   const oldEstimates = isNew ? [] : (await transaction.request().input("ProjId", sql.BigInt, projectId).query<SqlRow>(`
     SELECT [AccServiceType], [EstHrs], [LimitValue], [PackageFlg], [AlertPct]
@@ -983,7 +972,7 @@ async function saveProject(
           SELECT assignment.fkEmployeeWebUserId AS EmployeeWebUserId,
                  assignment.fkAssignedByAdminUserId AS AssignedByAdminUserId,
                  employee.OwnerAdminUserId AS EmployeeOwnerAdminUserId
-          FROM mkt.${isPreProject ? "PRB_PreProjectEmployee" : "PRB_ProjectEmployee"} AS assignment WITH (UPDLOCK, HOLDLOCK)
+          FROM mkt.PRB_ProjectEmployee AS assignment WITH (UPDLOCK, HOLDLOCK)
           LEFT JOIN mkt.Employee AS employee ON employee.WebUserId=assignment.fkEmployeeWebUserId
           WHERE assignment.fkProjId=@ProjId
         `)).recordset[0]
@@ -1119,28 +1108,9 @@ async function saveProject(
     .input("Active", sql.VarChar(2), input.Active)
     .input("StatusId", sql.BigInt, Number(legacyStatusId))
     .input("UserId", sql.BigInt, actorId)
-    .input("OriginalUserId", sql.BigInt, preExisting && Number(oldProject?.fkUserIDO) > 0 ? Number(oldProject?.fkUserIDO) : actorId)
-    .input("OriginalCreateDate", sql.DateTime, preExisting ? oldProject?.CreateDate : now)
     .input("Now", sql.DateTime, now);
 
-  if (isPreProject && isNew && !converting) {
-    await legacyRequest.query(`
-      INSERT INTO mkt.PRB_PreProject
-        (ProjectId, fkCustId, fkContId, ProjName, ProjAlias, ProjType,
-         DealHrs, DealMin, Notes, Active, fkUserIDO, fkUserID, CreateDate, ModifiedDate)
-      VALUES
-        (@ProjId, @CustId, @ContId, @ProjName, @ProjAlias, @ProjType,
-         @DealHrs, @DealMin, @Notes, @Active, @UserId, @UserId, @Now, @Now)
-    `);
-  } else if (isPreProject && !converting) {
-    await legacyRequest.query(`
-      UPDATE mkt.PRB_PreProject SET fkCustId=@CustId, fkContId=@ContId,
-        ProjName=@ProjName, ProjAlias=@ProjAlias, ProjType=@ProjType,
-        DealHrs=@DealHrs, DealMin=@DealMin, Notes=@Notes, Active=@Active,
-        fkUserID=@UserId, ModifiedDate=@Now
-      WHERE ProjectId=@ProjId
-    `);
-  } else if (isNew || converting) {
+  if (isNew) {
     await legacyRequest.query(`
       INSERT INTO [dbo].[mProject]
         ([pkProjId], [fkCustId], [fkContId], [ProjName], [ProjAlias], [ProjType],
@@ -1148,8 +1118,8 @@ async function saveProject(
          [CreateDate], [ModifiedDate], [fkProjStatusId])
       VALUES
         (@ProjId, @CustId, @ContId, @ProjName, @ProjAlias, @ProjType,
-         @DealHrs, @DealMin, @Notes, @Active, @OriginalUserId, @UserId,
-         @OriginalCreateDate, @Now, @StatusId)
+         @DealHrs, @DealMin, @Notes, @Active, @UserId, @UserId,
+         @Now, @Now, @StatusId)
     `);
   } else if (locked) {
     await legacyRequest.query(`
@@ -1171,7 +1141,7 @@ async function saveProject(
   if (assignmentMigrationReady && assignmentChanged) {
     if (requestedAssignment === null) {
       await transaction.request().input("ProjId", sql.BigInt, projectId)
-        .query(`DELETE FROM mkt.${isPreProject ? "PRB_PreProjectEmployee" : "PRB_ProjectEmployee"} WHERE fkProjId=@ProjId`);
+        .query("DELETE FROM mkt.PRB_ProjectEmployee WHERE fkProjId=@ProjId");
     } else if (currentAssignment === null) {
       await transaction.request()
         .input("ProjId", sql.BigInt, projectId)
@@ -1179,7 +1149,7 @@ async function saveProject(
           .input("AdminUserId", sql.BigInt, assignmentOwnerAdminId)
         .input("Now", sql.DateTime2(3), now)
         .query(`
-          INSERT INTO mkt.${isPreProject ? "PRB_PreProjectEmployee" : "PRB_ProjectEmployee"}
+          INSERT INTO mkt.PRB_ProjectEmployee
             (fkProjId, fkEmployeeWebUserId, fkAssignedByAdminUserId, CreatedAt, ModifiedAt)
           VALUES (@ProjId, @EmployeeUserId, @AdminUserId, @Now, @Now)
         `);
@@ -1190,7 +1160,7 @@ async function saveProject(
           .input("AdminUserId", sql.BigInt, assignmentOwnerAdminId)
         .input("Now", sql.DateTime2(3), now)
         .query(`
-          UPDATE mkt.${isPreProject ? "PRB_PreProjectEmployee" : "PRB_ProjectEmployee"}
+          UPDATE mkt.PRB_ProjectEmployee
           SET fkEmployeeWebUserId=@EmployeeUserId, fkAssignedByAdminUserId=@AdminUserId,
               ModifiedAt=@Now
           WHERE fkProjId=@ProjId
@@ -1198,7 +1168,7 @@ async function saveProject(
     }
     await insertPrbAudit(transaction, {
       userId: actorId,
-      tableName: isPreProject ? "mkt.PRB_PreProjectEmployee" : "mkt.PRB_ProjectEmployee",
+      tableName: "mkt.PRB_ProjectEmployee",
       recordId: String(projectId),
       action: requestedAssignment === null ? "DELETE" : currentAssignment === null ? "INSERT" : "UPDATE",
       entityType: "projects",
@@ -1211,17 +1181,6 @@ async function saveProject(
       oldValue: currentAssignment === null ? null : JSON.stringify({ assigned: true }),
       newValue: requestedAssignment === null ? null : JSON.stringify({ assigned: true }),
     });
-  }
-
-  if (converting && preExisting) {
-    await transaction.request().input("ProjId", sql.BigInt, projectId).query(`
-      INSERT INTO mkt.PRB_ProjectEmployee
-        (fkProjId, fkEmployeeWebUserId, fkAssignedByAdminUserId, CreatedAt, ModifiedAt)
-      SELECT fkProjId, fkEmployeeWebUserId, fkAssignedByAdminUserId, CreatedAt, ModifiedAt
-      FROM mkt.PRB_PreProjectEmployee WHERE fkProjId=@ProjId;
-      DELETE FROM mkt.PRB_PreProjectEmployee WHERE fkProjId=@ProjId;
-      DELETE FROM mkt.PRB_PreProject WHERE ProjectId=@ProjId;
-    `);
   }
 
   const extensionExists = await transaction
@@ -1408,7 +1367,7 @@ async function saveProject(
 
   await insertPrbAudit(transaction, {
     userId: actorId,
-    tableName: isPreProject ? "mkt.PRB_PreProject + mkt.PRB_ProjectMkt" : "dbo.mProject + mkt.PRB_ProjectMkt",
+    tableName: "dbo.mProject + mkt.PRB_ProjectMkt",
     recordId: String(projectId),
     action: isNew ? "INSERT" : "UPDATE",
     entityType: "projects",
@@ -1551,7 +1510,6 @@ async function saveEnquiry(
       throw new ApiError(400, "Select an active contact linked to the selected client.");
     }
   }
-  if (input.fkProjId !== null) await requirePreProjectStorage(transaction);
   const projectAssignmentsReady = input.fkProjId !== null
     && await projectEmployeeAssignmentsInstalled();
   const owner = await transaction
@@ -1568,15 +1526,15 @@ async function saveEnquiry(
       WHERE prismUser.pkUserId = @UserId AND prismUser.Active = 'Y'
         AND (
           prismUser.pkUserId = @ActorId
-          OR EXISTS (
-            SELECT 1
-            FROM mkt.PRB_PreProjectEmployee AS assignment
-            INNER JOIN mkt.Employee AS employee
-              ON employee.WebUserId=assignment.fkEmployeeWebUserId
-                AND employee.ArchivedFlg='N'
-            WHERE assignment.fkProjId=@ProjectId
-              AND assignment.fkEmployeeWebUserId=@UserId
-          )
+           OR EXISTS (
+             SELECT 1
+             FROM mkt.PRB_ProjectEmployee AS assignment
+             INNER JOIN mkt.Employee AS employee
+               ON employee.WebUserId=assignment.fkEmployeeWebUserId
+                 AND employee.ArchivedFlg='N'
+             WHERE assignment.fkProjId=@ProjectId
+               AND assignment.fkEmployeeWebUserId=@UserId
+           )
           OR (
             @CanManageAll='Y'
             AND @ProjectId IS NOT NULL
@@ -1623,14 +1581,13 @@ async function saveEnquiry(
   }
   const oldEnquiry = current.recordset[0];
   if (isNew && input.fkProjId === null) {
-    throw new ApiError(400, "Select a web pre-project for the enquiry.");
+    throw new ApiError(400, "Select a project from the Prism project master.");
   }
   const alreadyConvertedProject = !isNew
     && oldEnquiry?.["Stage"] === "Won"
     && Number(oldEnquiry?.["fkProjId"]) === input.fkProjId;
   let needsProjectEmployeeAssignment = false;
   if (input.fkProjId !== null && !alreadyConvertedProject) {
-    await requirePreProjectStorage(transaction);
     const selectedProject = await transaction.request()
       .input("ProjectId", sql.BigInt, input.fkProjId)
       .input("CustId", sql.BigInt, input.fkCustId)
@@ -1639,14 +1596,14 @@ async function saveEnquiry(
       .input("CanManageAll", sql.Char(1), canManageAll ? "Y" : "N")
       .input("EnquiryId", sql.BigInt, enquiryId)
       .query<{ ProjectId: number; ProjectContactId: number; AssignedEmployeeUserId: number | null }>(`
-        SELECT project.ProjectId, project.fkContId AS ProjectContactId,
+         SELECT project.pkProjId AS ProjectId, project.fkContId AS ProjectContactId,
                assignment.fkEmployeeWebUserId AS AssignedEmployeeUserId
-        FROM mkt.PRB_PreProject AS project WITH (UPDLOCK, HOLDLOCK)
+         FROM dbo.mProject AS project WITH (UPDLOCK, HOLDLOCK)
         INNER JOIN mkt.PRB_ProjectMkt AS marketing WITH (UPDLOCK, HOLDLOCK)
-          ON marketing.fkProjId=project.ProjectId
-        LEFT JOIN mkt.PRB_PreProjectEmployee AS assignment WITH (UPDLOCK, HOLDLOCK)
-          ON assignment.fkProjId=project.ProjectId
-        WHERE project.ProjectId=@ProjectId
+           ON marketing.fkProjId=project.pkProjId
+         LEFT JOIN mkt.PRB_ProjectEmployee AS assignment WITH (UPDLOCK, HOLDLOCK)
+           ON assignment.fkProjId=project.pkProjId
+         WHERE project.pkProjId=@ProjectId
           AND project.fkCustId=@CustId
           AND project.Active='Y'
           AND marketing.MktStatus=N'Discussion'
@@ -1674,11 +1631,11 @@ async function saveEnquiry(
                 SELECT 1 FROM mkt.Employee
                 WHERE WebUserId=@ActorId AND ArchivedFlg='N'
               )
-              AND EXISTS (
-                SELECT 1 FROM mkt.PRB_PreProjectEmployee AS assignment
-                WHERE assignment.fkProjId=project.ProjectId
-                  AND assignment.fkEmployeeWebUserId=@ActorId
-              )
+               AND EXISTS (
+                 SELECT 1 FROM mkt.PRB_ProjectEmployee AS assignment
+                 WHERE assignment.fkProjId=project.pkProjId
+                   AND assignment.fkEmployeeWebUserId=@ActorId
+               )
             )
             OR (
               NOT EXISTS (
@@ -1687,17 +1644,17 @@ async function saveEnquiry(
               )
               AND (
                 project.fkUserIDO=@ActorId
-                OR EXISTS (
-                  SELECT 1 FROM mkt.PRB_PreProjectEmployee AS assignment
-                  WHERE assignment.fkProjId=project.ProjectId
-                    AND assignment.fkEmployeeWebUserId=@ActorId
-                )
+                 OR EXISTS (
+                   SELECT 1 FROM mkt.PRB_ProjectEmployee AS assignment
+                   WHERE assignment.fkProjId=project.pkProjId
+                     AND assignment.fkEmployeeWebUserId=@ActorId
+                 )
               )
             )
           )
       `);
     if (!selectedProject.recordset.length) {
-      throw new ApiError(400, "Select an available pre-project for this customer.");
+      throw new ApiError(400, "Select an available Discussion project for this customer.");
     }
     const projectContactId = Number(selectedProject.recordset[0].ProjectContactId);
     if (!projectContactId || projectContactId === -1 || projectContactId !== input.fkContId) {
@@ -1787,17 +1744,17 @@ async function saveEnquiry(
       .input("AdminUserId", sql.BigInt, actorId)
       .input("Now", sql.DateTime2(3), now)
       .query(`
-        INSERT INTO mkt.PRB_PreProjectEmployee
+        INSERT INTO mkt.PRB_ProjectEmployee
           (fkProjId, fkEmployeeWebUserId, fkAssignedByAdminUserId, CreatedAt, ModifiedAt)
         VALUES (@ProjectId, @EmployeeUserId, @AdminUserId, @Now, @Now)
       `);
     await insertPrbAudit(transaction, {
       userId: actorId,
-      tableName: "mkt.PRB_PreProjectEmployee",
+      tableName: "mkt.PRB_ProjectEmployee",
       recordId: String(input.fkProjId),
       action: "INSERT",
       entityType: "projects",
-      summary: `Assigned employee to pre-project ${input.fkProjId}`,
+      summary: `Assigned employee to project ${input.fkProjId}`,
       newValue: JSON.stringify({ fkEmployeeWebUserId: input.fkOwnerUserId }),
     });
   }
@@ -1816,7 +1773,7 @@ async function saveEnquiry(
           AND MktStatus=N'Discussion'
       `);
     if (!linkedProject.recordset.length) {
-      throw new ApiError(409, "The selected pre-project is already linked to another enquiry.");
+        throw new ApiError(409, "The selected project is already linked to another enquiry.");
     }
     await insertPrbAudit(transaction, {
       userId: actorId,
@@ -1824,7 +1781,7 @@ async function saveEnquiry(
       recordId: String(input.fkProjId),
       action: "UPDATE",
       entityType: "projects",
-      summary: `Linked pre-project to enquiry ${enqNo}`,
+      summary: `Linked project to enquiry ${enqNo}`,
       newValue: JSON.stringify({ fkEnquiryId: enquiryId }),
     });
   }

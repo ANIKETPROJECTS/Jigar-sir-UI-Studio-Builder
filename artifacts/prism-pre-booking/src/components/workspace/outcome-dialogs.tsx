@@ -36,13 +36,11 @@ export function WonDialog({ open, onOpenChange, enquiry }: { open: boolean; onOp
     const cust = db.customers.find((c) => c.CustId === enquiry.fkCustId);
     const name = enquiry.Requirement.split(/[–,-]/)[0].trim();
     const existing = db.projects.find((project) =>
-      project.fkEnquiryId === enquiry.EnquiryId && project.MktStatus === 'Discussion' && !project.fkProjStatusId
+      project.fkEnquiryId === enquiry.EnquiryId && project.MktStatus === 'Discussion'
     ) ?? db.projects.find((project) =>
       project.ProjId === enquiry.fkProjId
       && project.fkCustId === enquiry.fkCustId
-      && project.isPreProject
       && project.MktStatus === 'Discussion'
-      && !project.fkProjStatusId
     );
     const current = db.users.find((candidate) => candidate.UserId === user?.UserId);
     const studioId = current?.OwnerAdminUserId ?? user?.UserId ?? 0;
@@ -118,10 +116,9 @@ export function WonDialog({ open, onOpenChange, enquiry }: { open: boolean; onOp
               <TextField label="Project Type" dbName="ProjType" max={10} list="dl-cv-type" value={p.ProjType} onChange={(v) => setP({ ...p, ProjType: v })} error={errs.ProjType} testid="input-convert-projtype" />
               <TextField className="md:col-span-2" textarea label="Notes" max={500} value={p.Notes} onChange={(v) => setP({ ...p, Notes: v })} />
               <YNToggle label="Active" value={p.Active} onChange={(v: YN) => setP({ ...p, Active: v })} testid="switch-convert-active" />
-              {!db.preProjectStorageReady && <p className="md:col-span-2 text-sm text-amber-700">Conversion is unavailable until the pre-project update and database migration are ready.</p>}
               <DialogFooter className="md:col-span-2">
                 <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
-                <Button type="submit" disabled={!db.preProjectStorageReady} className="bg-teal-600 hover:bg-teal-700" data-testid="button-create-project">Submit</Button>
+                <Button type="submit" className="bg-teal-600 hover:bg-teal-700" data-testid="button-create-project">Submit</Button>
               </DialogFooter>
             </form>
           </>
