@@ -33,7 +33,19 @@ BEGIN TRY
       SELECT 1 FROM sys.sql_expression_dependencies
       WHERE referenced_id=OBJECT_ID(N'mkt.PRB_WebUser')
     )
-      RAISERROR ('A database module still depends on PRB_WebUser. Remove or update that dependency first.', 16, 1);
+    BEGIN
+      SELECT DISTINCT
+        SCHEMA_NAME(moduleObject.schema_id) AS SchemaName,
+        moduleObject.name AS ModuleName,
+        moduleObject.type_desc AS ModuleType
+      FROM sys.sql_expression_dependencies AS dependency
+      INNER JOIN sys.objects AS moduleObject
+        ON moduleObject.object_id=dependency.referencing_id
+      WHERE dependency.referenced_id=OBJECT_ID(N'mkt.PRB_WebUser')
+      ORDER BY SchemaName, ModuleName;
+
+      RAISERROR ('A database module still depends on PRB_WebUser. The result set above identifies it; update that module to dbo.mUser or remove it only if it is obsolete.', 16, 1);
+    END;
 
     DROP TABLE mkt.PRB_WebUser;
   END;
