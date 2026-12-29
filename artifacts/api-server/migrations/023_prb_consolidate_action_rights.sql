@@ -73,9 +73,15 @@ BEGIN TRY
 
   IF EXISTS (
     SELECT 1
-    FROM sys.sql_expression_dependencies
-    WHERE referenced_id=OBJECT_ID(N'mkt.PRB_ActionRights')
-      AND referencing_id<>OBJECT_ID(N'mkt.PRB_ActionRights')
+    FROM sys.sql_expression_dependencies AS dependency
+    WHERE dependency.referenced_id=OBJECT_ID(N'mkt.PRB_ActionRights')
+      AND dependency.referencing_id<>OBJECT_ID(N'mkt.PRB_ActionRights')
+      AND NOT EXISTS (
+        SELECT 1 FROM sys.objects AS ownedConstraint
+        WHERE ownedConstraint.object_id=dependency.referencing_id
+          AND ownedConstraint.parent_object_id=OBJECT_ID(N'mkt.PRB_ActionRights')
+          AND ownedConstraint.type IN (N'C', N'D', N'F', N'PK', N'UQ')
+      )
   )
     RAISERROR ('A database module still references PRB_ActionRights. Remove that dependency before retrying.', 16, 1);
 

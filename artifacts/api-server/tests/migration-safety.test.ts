@@ -95,6 +95,7 @@ test("permissions migration copies action rows into UserRights before dropping A
   assert.match(sql, /PRIMARY KEY \(fkRightsUserId, ClientCode, MenuCode, ActionCode\)/i);
   assert.match(sql, /INSERT INTO mkt\.PRB_UserRights[\s\S]*FROM mkt\.PRB_ActionRights AS actionRight/i);
   assert.match(sql, /mergedRight\.AllowFlg<>actionRight\.AllowFlg/i);
+  assert.match(sql, /ownedConstraint\.parent_object_id=OBJECT_ID\(N'mkt\.PRB_ActionRights'\)/i);
   assert.match(sql, /FROM sys\.sql_modules/i);
   assert.match(sql, /FROM sys\.synonyms/i);
   assert.match(sql, /DROP TABLE mkt\.PRB_ActionRights/i);
