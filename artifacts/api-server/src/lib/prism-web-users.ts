@@ -7,14 +7,15 @@ export async function webUserManagementInstalled(): Promise<boolean> {
   const pool = requirePrismPool();
   const objects = await pool.request().query<{ installed: number }>(`
     SELECT CASE
-      WHEN OBJECT_ID(N'mkt.PRB_WebUser', N'U') IS NOT NULL
+      WHEN OBJECT_ID(N'dbo.mUser', N'U') IS NOT NULL
+       AND OBJECT_ID(N'mkt.PRB_WebLogin', N'U') IS NOT NULL
        AND OBJECT_ID(N'mkt.PRB_SchemaVersion', N'U') IS NOT NULL
       THEN 1 ELSE 0 END AS installed
   `);
   if (objects.recordset[0]?.installed !== 1) return false;
   const version = await pool.request().query<{ installed: number }>(`
     SELECT CASE WHEN EXISTS (
-      SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo = 3
+      SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo = 17
     ) THEN 1 ELSE 0 END AS installed
   `);
   return version.recordset[0]?.installed === 1;
@@ -23,14 +24,18 @@ export async function webUserManagementInstalled(): Promise<boolean> {
 export async function loadCurrentWebUser(id: number, companyId?: number): Promise<AuthUser | null> {
   const pool = requirePrismPool();
   const installed = await webUserManagementInstalled();
+  if (!installed) return null;
   const result = await pool.request().input("id", sql.BigInt, id).query<{
     UserId: number; UserName: string; UserLoginId: string; AdminFlg: string;
-  }>(installed ? `
-    SELECT WebUserId AS UserId, DisplayName AS UserName, LoginId AS UserLoginId, AdminFlg
-    FROM mkt.PRB_WebUser WHERE WebUserId = @id AND ActiveFlg = 'Y'
-  ` : `
-    SELECT pkUserId AS UserId, UserName, UserLoginId, AdminFlg
-    FROM dbo.mUser WHERE pkUserId = @id AND Active = 'Y'
+  }>(`
+    SELECT prismUser.pkUserId AS UserId, prismUser.UserName, prismUser.UserLoginId, prismUser.AdminFlg
+    FROM dbo.mUser AS prismUser
+    WHERE prismUser.pkUserId = @id AND prismUser.Active = 'Y'
+      AND EXISTS (
+        SELECT 1 FROM mkt.PRB_WebLogin AS login
+        WHERE login.fkLoginUserId = prismUser.pkUserId
+          AND login.ActiveFlg = 'Y'
+      )
   `);
   const row = result.recordset[0];
   if (!row) return null;

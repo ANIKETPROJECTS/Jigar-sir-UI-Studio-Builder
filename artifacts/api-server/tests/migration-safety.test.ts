@@ -14,13 +14,21 @@ function sqlFiles(directory: string): string[] {
   });
 }
 
+function tsFiles(directory: string): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const fullPath = join(directory, entry.name);
+    if (entry.isDirectory()) return tsFiles(fullPath);
+    return entry.isFile() && /\.(?:ts|tsx)$/.test(entry.name) ? [fullPath] : [];
+  });
+}
+
 function withoutComments(sql: string): string {
   return sql.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*--.*$/gm, "");
 }
 
 test("current migrations target a selected database without SQLCMD or USE", () => {
   const files = sqlFiles(migrationRoot);
-  assert.ok(files.length >= 16);
+  assert.ok(files.length >= 18);
   for (const path of files) {
     const sql = readFileSync(path, "utf8");
     assert.match(sql, /DECLARE\s+@ExpectedDatabase\s+sysname/i, `${path} needs an editable database name`);
@@ -30,7 +38,7 @@ test("current migrations target a selected database without SQLCMD or USE", () =
     assert.doesNotMatch(sql, /^\s*USE\s+\[/im, `${path} must not switch databases`);
 
     const executableSql = withoutComments(sql);
-    if (!path.endsWith("016_prb_retire_web_client_tables.sql")) {
+    if (!path.endsWith("016_prb_retire_web_client_tables.sql") && !path.endsWith("018_prb_drop_webuser.sql")) {
       assert.doesNotMatch(executableSql, /^\s*DELETE\s+(?:[\w]+\s+FROM|FROM)\b/im, `${path} must not delete rows`);
       assert.doesNotMatch(executableSql, /^\s*TRUNCATE\b/im, `${path} must not truncate data`);
       assert.doesNotMatch(executableSql, /^\s*DROP\s+(?:TABLE|DATABASE|SCHEMA)\b/im, `${path} must not drop data objects`);
@@ -38,6 +46,38 @@ test("current migrations target a selected database without SQLCMD or USE", () =
     if (!path.endsWith("016_prb_retire_web_client_tables.sql")) {
       assert.doesNotMatch(executableSql, /^\s*UPDATE\s+(?:\[?dbo\]?\.|dbo\.)/im, `${path} must not update legacy dbo rows`);
     }
+  }
+});
+
+test("account migration points runtime identities at dbo.mUser and never alters desktop users", () => {
+  const sql = withoutComments(readFileSync(join(migrationRoot, "017_prb_use_legacy_user_accounts.sql"), "utf8"));
+  assert.match(sql, /UPDATE employee SET WebUserId=NULL/i);
+  assert.match(sql, /ALTER TABLE mkt\.Employee ALTER COLUMN WebUserId bigint NULL/i);
+  assert.match(sql, /FOREIGN KEY \(WebUserId\) REFERENCES dbo\.mUser \(pkUserId\)/i);
+  assert.match(sql, /FOREIGN KEY \(OwnerAdminUserId\) REFERENCES dbo\.mUser \(pkUserId\)/i);
+  assert.match(sql, /PRB_WebLogin_MUser/);
+  assert.match(sql, /PRB_UserRights_MUser/);
+  assert.match(sql, /VersionNo=17/);
+  assert.doesNotMatch(sql, /UPDATE\s+dbo\.mUser/i);
+  assert.doesNotMatch(sql, /DELETE\s+FROM\s+dbo\.mUser/i);
+  assert.doesNotMatch(sql, /DROP\s+TABLE\s+mkt\.PRB_WebUser/i);
+});
+
+test("explicit WebUser retirement drops only the duplicate account table after migration 017", () => {
+  const sql = withoutComments(readFileSync(join(migrationRoot, "018_prb_drop_webuser.sql"), "utf8"));
+  assert.match(sql, /VersionNo\s*=\s*17/i);
+  assert.match(sql, /sys\.foreign_keys/i);
+  assert.match(sql, /DROP TABLE mkt\.PRB_WebUser/i);
+  assert.doesNotMatch(sql, /DROP TABLE\s+(?!mkt\.PRB_WebUser)/i);
+  assert.doesNotMatch(sql, /^\s*DELETE\s+/im);
+  assert.doesNotMatch(sql, /DROP TABLE dbo\./i);
+  assert.match(sql, /VALUES \(18,\s*N'Retire duplicate PRB_WebUser account table'/i);
+});
+
+test("API runtime has no PRB_WebUser table dependency", () => {
+  const sourceRoot = fileURLToPath(new URL("../src", import.meta.url));
+  for (const path of tsFiles(sourceRoot)) {
+    assert.doesNotMatch(readFileSync(path, "utf8"), /mkt\.PRB_WebUser/i, `${path} must use dbo.mUser instead`);
   }
 });
 
@@ -83,4 +123,12 @@ test("permissions migration accepts a complete existing web schema without a ver
   assert.match(sql, /DECLARE\s+@RequiredMktTables\s+TABLE/i);
   assert.match(sql, /OBJECT_ID\(N'mkt\.'\s*\+\s*QUOTENAME\(requiredTable\.\[TableName\]\),\s*N'U'\)/i);
   assert.match(sql, /PRB_AuditLog/);
+});
+
+test("legacy AdminFlg no longer grants sections or delete actions in fresh installs", () => {
+  const userMigration = withoutComments(readFileSync(join(migrationRoot, "003_prb_web_users.sql"), "utf8"));
+  const actionMigration = withoutComments(readFileSync(join(migrationRoot, "005_prb_permissions_archive.sql"), "utf8"));
+  assert.doesNotMatch(userMigration, /PRB_UserRights[\s\S]*AdminFlg/i);
+  assert.doesNotMatch(actionMigration, /AdminFlg/i);
+  assert.match(actionMigration, /a\.ActionCode\s*<>\s*N'delete'/i);
 });

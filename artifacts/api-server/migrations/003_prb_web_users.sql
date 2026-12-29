@@ -46,19 +46,6 @@ BEGIN TRY
   INNER JOIN mkt.PRB_WebLogin AS l ON l.fkLoginUserId = u.pkUserId
   WHERE NOT EXISTS (SELECT 1 FROM mkt.PRB_WebUser AS existing WHERE existing.WebUserId = u.pkUserId);
 
-  IF NOT EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo = 3)
-  INSERT INTO mkt.PRB_UserRights
-    (fkRightsUserId, ClientCode, MenuCode, AllowFlg, ScopeFlg, fkUserIDO, fkUserID, CreateDate, ModifiedDate)
-  SELECT u.WebUserId, N'DEFAULT', menu.MenuCode, 'Y', N'all',
-         u.WebUserId, u.WebUserId, SYSUTCDATETIME(), SYSUTCDATETIME()
-  FROM mkt.PRB_WebUser AS u
-  CROSS JOIN (VALUES (N'workspace'),(N'enquiries'),(N'quotes'),(N'clients'),
-                     (N'contacts'),(N'projects'),(N'users')) AS menu(MenuCode)
-  WHERE u.AdminFlg = 'Y'
-    AND NOT EXISTS (SELECT 1 FROM mkt.PRB_UserRights AS r
-                    WHERE r.fkRightsUserId = u.WebUserId
-                      AND r.ClientCode = N'DEFAULT' AND r.MenuCode = menu.MenuCode);
-
   IF NOT EXISTS (SELECT 1 FROM mkt.PRB_IdCounter WHERE CounterName = N'WebUser')
     INSERT INTO mkt.PRB_IdCounter (CounterName, LastId) VALUES (N'WebUser', 0);
 

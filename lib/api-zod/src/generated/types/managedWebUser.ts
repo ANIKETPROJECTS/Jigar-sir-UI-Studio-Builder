@@ -8,6 +8,11 @@
 
 export interface ManagedWebUser {
   id: number;
+  /** @nullable */
+  accountId?: number | null;
+  hasWebAccount: boolean;
+  employeeOnly: boolean;
+  employeeProfileEditable: boolean;
   loginId: string;
   name: string;
   admin: boolean;

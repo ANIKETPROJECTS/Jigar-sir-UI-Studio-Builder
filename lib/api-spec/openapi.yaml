@@ -15,10 +15,10 @@ paths:
     get:
       operationId: listPrismUsers
       tags: [prism]
-      summary: List web users and their section access
+      summary: List legacy accounts and employee profiles
       responses:
         "200":
-          description: Web users
+          description: Accounts and employee profiles
           content:
             application/json:
               schema:
@@ -28,7 +28,7 @@ paths:
     post:
       operationId: savePrismUser
       tags: [prism]
-      summary: Create or update a web user
+      summary: Configure an existing legacy account or save an employee profile
       requestBody:
         required: true
         content:
@@ -46,7 +46,7 @@ paths:
     post:
       operationId: archivePrismEmployee
       tags: [prism]
-      summary: Archive or restore an administrator-owned employee account
+      summary: Archive or restore an employee profile
       requestBody:
         required: true
         content:
@@ -322,9 +322,13 @@ components:
   schemas:
     ManagedWebUser:
       type: object
-      required: [id, loginId, name, admin, marketing, active, sections]
+      required: [id, loginId, name, admin, marketing, active, sections, hasWebAccount, employeeOnly, employeeProfileEditable]
       properties:
         id: { type: integer }
+        accountId: { type: ["integer", "null"] }
+        hasWebAccount: { type: boolean }
+        employeeOnly: { type: boolean }
+        employeeProfileEditable: { type: boolean }
         loginId: { type: string }
         name: { type: string }
         admin: { type: boolean }
@@ -344,7 +348,9 @@ components:
       required: [id, loginId, name, admin, marketing, active, sections]
       properties:
         id: { type: integer }
-        loginId: { type: string, minLength: 1, maxLength: 80 }
+        accountId: { type: ["integer", "null"], minimum: 1 }
+        employeeOnly: { type: boolean }
+        loginId: { type: string, maxLength: 20 }
         name: { type: string, minLength: 1, maxLength: 200 }
         admin: { type: boolean }
         marketing: { type: boolean }
@@ -361,7 +367,7 @@ components:
       type: object
       required: [id, operation]
       properties:
-        id: { type: integer }
+        id: { type: integer, description: Employee profile ID }
         operation: { type: string, enum: [archive, restore] }
     HealthStatus:
       type: object
@@ -396,6 +402,16 @@ components:
         Role:
           type: string
           enum: [Marketing Executive, Marketing Head, Admin]
+    EmployeeDirectoryEntry:
+      type: object
+      required: [EmployeeId, EmployeeName, ContactNumber, AccountUserId, OwnerAdminUserId, ArchivedFlg]
+      properties:
+        EmployeeId: { type: integer }
+        EmployeeName: { type: string }
+        ContactNumber: { type: string }
+        AccountUserId: { type: ["integer", "null"] }
+        OwnerAdminUserId: { type: integer }
+        ArchivedFlg: { type: string, enum: [Y, N] }
     Customer:
       allOf:
         - $ref: "#/components/schemas/Audit"
@@ -625,13 +641,17 @@ components:
         quote: { type: integer }
     PrismBootstrap:
       type: object
-      required: [menus, actionPermissions, archiveItems, archivedKeys, users, customers, contacts, projects, clientCredits, enquiries, interactions, quotes, lookups, seq, employeeAssignmentsReady]
+      required: [menus, menuScopes, actionPermissions, archiveItems, archivedKeys, users, employees, customers, contacts, projects, clientCredits, enquiries, interactions, quotes, lookups, seq, employeeAssignmentsReady]
       properties:
         menus: { type: array, items: { type: string } }
+        menuScopes:
+          type: object
+          additionalProperties: { type: string, enum: [own, all] }
         actionPermissions: { type: array, items: { type: string } }
         archiveItems: { type: array, items: { $ref: "#/components/schemas/ArchiveRecord" } }
         archivedKeys: { type: array, items: { type: string } }
         users: { type: array, items: { $ref: "#/components/schemas/MktUser" } }
+        employees: { type: array, items: { $ref: "#/components/schemas/EmployeeDirectoryEntry" } }
         customers: { type: array, items: { $ref: "#/components/schemas/Customer" } }
         contacts: { type: array, items: { $ref: "#/components/schemas/Contact" } }
         projects: { type: array, items: { $ref: "#/components/schemas/Project" } }
@@ -719,7 +739,7 @@ components:
       type: object
       required: [UserLoginId, password]
       properties:
-        UserLoginId: { type: string, minLength: 1, maxLength: 80 }
+        UserLoginId: { type: string, minLength: 1, maxLength: 20 }
         password: { type: string, minLength: 12, maxLength: 256 }
         CompanyId: { type: integer, minimum: 1 }
     AuthBootstrapInput:

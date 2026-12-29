@@ -31,7 +31,7 @@ const NAV = [
   { href: '/projects', label: 'Projects', menu: 'projects', icon: projectsIcon, match: (p: string) => p.startsWith('/projects') },
   { href: '/archive', label: 'Archive', menu: 'archive', icon: archiveIcon, match: (p: string) => p.startsWith('/archive') },
   { href: '/activity', label: 'Activity Log', menu: 'activity', icon: activityIcon, match: (p: string) => p.startsWith('/activity') },
-  { href: '/analytics', label: 'Analytics', menu: 'analytics', icon: null, adminOnly: true, match: (p: string) => p.startsWith('/analytics') },
+  { href: '/analytics', label: 'Analytics', menu: 'analytics', icon: null, match: (p: string) => p.startsWith('/analytics') },
   { href: '/users', label: 'Users', menu: 'users', icon: usersIcon, match: (p: string) => p.startsWith('/users') },
 ];
 
@@ -82,7 +82,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const custName = (id: number) => db.customers.find((c) => c.CustId === id)?.CustName ?? '';
   const visibleNav = NAV.filter((item) =>
-    (item.adminOnly ? auth.user?.AdminFlg === 'Y' : db.menus.includes(item.menu)) &&
+    db.menus.includes(item.menu) &&
     !hiddenModules.has(item.menu),
   );
 
@@ -183,7 +183,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <UserAvatar userId={auth.user?.UserId ?? 0} />
                   <span className="hidden text-left leading-tight sm:block">
                     <span className="block text-xs font-bold">{auth.user?.UserName ?? auth.user?.UserLoginId}</span>
-                    <span className="block text-[10px] text-muted-foreground">{ui.role === 'Admin' ? <><span>Management</span><span className="ml-1 text-[9px] opacity-70">Admin</span></> : ui.role}</span>
+                    <span className="block text-[10px] text-muted-foreground">{auth.user?.AdminFlg === 'Y' ? 'Admin account · password authority' : 'PRISM account'}</span>
                   </span>
                 </button>
               </DropdownMenuTrigger>

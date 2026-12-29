@@ -10,20 +10,24 @@ import type { ClientCreditBalance } from './clientCreditBalance';
 import type { CompanyInfo } from './companyInfo';
 import type { Contact } from './contact';
 import type { Customer } from './customer';
+import type { EmployeeDirectoryEntry } from './employeeDirectoryEntry';
 import type { Enquiry } from './enquiry';
 import type { EnquiryInteraction } from './enquiryInteraction';
 import type { LookupCollections } from './lookupCollections';
 import type { MktUser } from './mktUser';
+import type { PrismBootstrapMenuScopes } from './prismBootstrapMenuScopes';
 import type { Project } from './project';
 import type { Quote } from './quote';
 import type { SequenceState } from './sequenceState';
 
 export interface PrismBootstrap {
   menus: string[];
+  menuScopes: PrismBootstrapMenuScopes;
   actionPermissions: string[];
   archiveItems: ArchiveRecord[];
   archivedKeys: string[];
   users: MktUser[];
+  employees: EmployeeDirectoryEntry[];
   customers: Customer[];
   contacts: Contact[];
   projects: Project[];

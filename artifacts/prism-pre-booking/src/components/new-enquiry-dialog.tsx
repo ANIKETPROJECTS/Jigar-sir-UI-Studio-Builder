@@ -49,8 +49,11 @@ export function NewEnquiryDialog() {
   const projectContact = selectedProject
     ? contacts.find((contact) => contact.ContId === selectedProject.fkContId)
     : undefined;
+  const currentAccount = db.users.find((candidate) => candidate.UserId === CURRENT_USER_ID);
   const employeeOptions = db.users.filter((employee) =>
-    employee.EmployeeId != null && employee.OwnerAdminUserId === CURRENT_USER_ID,
+    employee.EmployeeId != null
+    && (employee.OwnerAdminUserId === CURRENT_USER_ID
+      || currentAccount?.OwnerAdminUserId != null && employee.OwnerAdminUserId === currentAccount.OwnerAdminUserId),
   );
   const setCust = (id: number) => {
     const def = service.getContacts(id).find((c) => c.DefaultFlg === 'Y');
@@ -61,7 +64,7 @@ export function NewEnquiryDialog() {
     ? db.users.find((user) => user.UserId === assignedEmployeeUserId)
     : undefined;
   const canAdminAssignEmployee = !!selectedProject
-    && authUser?.AdminFlg === 'Y'
+    && canPerformAction('projects', 'edit')
     && selectedProject.fkProjectInChargeUserId === null
     && !selectedProject.projectEmployeeAssignmentRestricted;
   const errs = {

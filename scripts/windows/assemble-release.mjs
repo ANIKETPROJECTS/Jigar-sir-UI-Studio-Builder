@@ -126,6 +126,9 @@ try {
     join(migrationRoot, "016_prb_retire_web_client_tables.sql"),
     join(output, "database", "pending-review", "016_prb_retire_web_client_tables.sql"),
   );
+  for (const name of ["017_prb_use_legacy_user_accounts.sql", "018_prb_drop_webuser.sql"]) {
+    cpSync(join(migrationRoot, name), join(output, "database", "pending-review", name));
+  }
   writeFileSync(join(output, "database", "README.md"), [
     "PRISM database scripts included in this release",
     "",
@@ -135,7 +138,9 @@ try {
     "006_prb_employee.sql, 007_prb_project_employee.sql,",
     "012_prb_company_isolation.sql, 013_prb_employee_company.sql,",
     "014_prb_quote_internal_remarks.sql, pending-review/015_prb_preproject_storage.sql,",
-    "and pending-review/016_prb_retire_web_client_tables.sql.",
+    "pending-review/016_prb_retire_web_client_tables.sql,",
+    "pending-review/017_prb_use_legacy_user_accounts.sql, and",
+    "pending-review/018_prb_drop_webuser.sql.",
     "",
     "For a new web-module schema, use 001, 002, 003, 004, 005, 006, 007,",
     "012, 013, then 014. Review prerequisites and the target database before",
@@ -151,6 +156,13 @@ try {
     "tables. It advances the legacy ID serials and remaps related PRISM records.",
     "Back up and rehearse it on a restored database; run only after DBA review.",
     "If 015 is installed, apply 016 after 015. The application never runs it.",
+    "",
+    "017 moves account identity to dbo.mUser and leaves web password hashes in",
+    "PRB_WebLogin. It stops if account-related rows refer to IDs missing from",
+    "dbo.mUser. Review or remove obsolete PRISM-only records before retrying.",
+    "018 drops only mkt.PRB_WebUser after checking for database references.",
+    "That table and its rows are permanently removed. Run 017 and 018 only after",
+    "DBA review, backup, and a restored-database rehearsal.",
     "",
     "Existing-schema upgrade scripts 009-011 are intentionally not included.",
     "",
@@ -183,6 +195,10 @@ try {
     "It has not been integration-tested against a representative SQL Server; do not run it in production until approved.",
     "database\\pending-review\\016 migrates old web-only client/contact rows and then drops those web-only tables.",
     "Back up and rehearse 016 on a restored database; apply it only after DBA review and after 015 if 015 is installed.",
+    "database\\pending-review\\017 switches account references to dbo.mUser without changing its columns or passwords.",
+    "It stops if old PRISM-only account IDs have no dbo.mUser match; review or remove those obsolete records before retrying.",
+    "database\\pending-review\\018 drops only mkt.PRB_WebUser and its rows after dependency checks. This cannot be undone without a backup.",
+    "Apply 017 and 018 only after DBA review, backup, and a restored-database rehearsal.",
     "Do not run database scripts automatically or include customer credentials.",
     "Inspect built website assets before release for customer-specific content.",
     "The website includes prism-release-manifest.json with file hashes and a browser-console diagnostic for missing JavaScript/CSS assets.",

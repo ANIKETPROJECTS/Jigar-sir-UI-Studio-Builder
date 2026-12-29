@@ -24,9 +24,10 @@ export async function assertActionRight(
   if (!(await getPrismMenuScope(user, section))) {
     throw new ApiError(403, `You do not have access to ${section}.`);
   }
-  if (user.AdminFlg === "Y" && action === "delete") return;
   const pool = requirePrismPool();
-  if (!(await actionRightsInstalled())) return;
+  if (!(await actionRightsInstalled())) {
+    throw new ApiError(503, "Install the detailed action-permissions migration before making changes.");
+  }
   const result = await pool.request()
     .input("userId", sql.BigInt, user.UserId)
     .input("section", sql.NVarChar(80), section)

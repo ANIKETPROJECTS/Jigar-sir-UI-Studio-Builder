@@ -10,6 +10,7 @@ import type {
   Direction,
   Enquiry,
   EnquiryInteraction,
+  EmployeeDirectoryEntry,
   InteractionType,
   MktUser,
   Project,
@@ -40,6 +41,7 @@ export type {
   Direction,
   Enquiry,
   EnquiryInteraction,
+  EmployeeDirectoryEntry,
   EntryKind,
   InteractionType,
   MktStatus,
@@ -149,10 +151,12 @@ export function setCurrentUserId(userId: number): void {
 
 const emptyDb: Db = {
   menus: [],
+  menuScopes: {},
   actionPermissions: [],
   archiveItems: [],
   archivedKeys: [],
   users: [],
+  employees: [],
   customers: [],
   contacts: [],
   projects: [],

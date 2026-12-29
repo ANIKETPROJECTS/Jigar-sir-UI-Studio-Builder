@@ -8,6 +8,7 @@
 import type { EmployeeArchiveInputOperation } from './employeeArchiveInputOperation';
 
 export interface EmployeeArchiveInput {
+  /** Employee profile ID */
   id: number;
   operation: EmployeeArchiveInputOperation;
 }

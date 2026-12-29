@@ -9,9 +9,12 @@
 export interface ManagedWebUserInput {
   id: number;
   /**
-     * @minLength 1
-     * @maxLength 80
+     * @minimum 1
+     * @nullable
      */
+  accountId?: number | null;
+  employeeOnly?: boolean;
+  /** @maxLength 20 */
   loginId: string;
   /**
      * @minLength 1

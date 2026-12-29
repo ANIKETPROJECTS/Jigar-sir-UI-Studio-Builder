@@ -9,10 +9,14 @@ import * as zod from 'zod';
 
 
 /**
- * @summary List web users and their section access
+ * @summary List legacy accounts and employee profiles
  */
 export const ListPrismUsersResponseItem = zod.object({
   "id": zod.int(),
+  "accountId": zod.int().nullish(),
+  "hasWebAccount": zod.boolean(),
+  "employeeOnly": zod.boolean(),
+  "employeeProfileEditable": zod.boolean(),
   "loginId": zod.string(),
   "name": zod.string(),
   "admin": zod.boolean(),
@@ -28,9 +32,10 @@ export const ListPrismUsersResponse = zod.array(ListPrismUsersResponseItem)
 
 
 /**
- * @summary Create or update a web user
+ * @summary Configure an existing legacy account or save an employee profile
  */
-export const savePrismUserBodyLoginIdMax = 80;
+
+export const savePrismUserBodyLoginIdMax = 20;
 
 export const savePrismUserBodyNameMax = 200;
 
@@ -43,7 +48,9 @@ export const savePrismUserBodyPasswordMax = 256;
 
 export const SavePrismUserBody = zod.object({
   "id": zod.int(),
-  "loginId": zod.string().min(1).max(savePrismUserBodyLoginIdMax),
+  "accountId": zod.int().min(1).nullish(),
+  "employeeOnly": zod.boolean().optional(),
+  "loginId": zod.string().max(savePrismUserBodyLoginIdMax),
   "name": zod.string().min(1).max(savePrismUserBodyNameMax),
   "admin": zod.boolean(),
   "marketing": zod.boolean(),
@@ -56,6 +63,10 @@ export const SavePrismUserBody = zod.object({
 
 export const SavePrismUserResponse = zod.object({
   "id": zod.int(),
+  "accountId": zod.int().nullish(),
+  "hasWebAccount": zod.boolean(),
+  "employeeOnly": zod.boolean(),
+  "employeeProfileEditable": zod.boolean(),
   "loginId": zod.string(),
   "name": zod.string(),
   "admin": zod.boolean(),
@@ -70,15 +81,19 @@ export const SavePrismUserResponse = zod.object({
 
 
 /**
- * @summary Archive or restore an administrator-owned employee account
+ * @summary Archive or restore an employee profile
  */
 export const ArchivePrismEmployeeBody = zod.object({
-  "id": zod.int(),
+  "id": zod.int().describe('Employee profile ID'),
   "operation": zod.enum(['archive', 'restore'])
 })
 
 export const ArchivePrismEmployeeResponse = zod.object({
   "id": zod.int(),
+  "accountId": zod.int().nullish(),
+  "hasWebAccount": zod.boolean(),
+  "employeeOnly": zod.boolean(),
+  "employeeProfileEditable": zod.boolean(),
   "loginId": zod.string(),
   "name": zod.string(),
   "admin": zod.boolean(),
@@ -115,6 +130,7 @@ export const ReadinessCheckResponse = zod.object({
  */
 export const GetPrismBootstrapResponse = zod.object({
   "menus": zod.array(zod.string()),
+  "menuScopes": zod.record(zod.string(), zod.enum(['own', 'all'])),
   "actionPermissions": zod.array(zod.string()),
   "archiveItems": zod.array(zod.object({
   "EntityType": zod.enum(['client', 'contact', 'project', 'enquiry', 'quote']),
@@ -133,6 +149,14 @@ export const GetPrismBootstrapResponse = zod.object({
   "EmployeeId": zod.int().nullish(),
   "OwnerAdminUserId": zod.int().nullish(),
   "Role": zod.enum(['Marketing Executive', 'Marketing Head', 'Admin'])
+})),
+  "employees": zod.array(zod.object({
+  "EmployeeId": zod.int(),
+  "EmployeeName": zod.string(),
+  "ContactNumber": zod.string(),
+  "AccountUserId": zod.int().nullable(),
+  "OwnerAdminUserId": zod.int(),
+  "ArchivedFlg": zod.enum(['Y', 'N'])
 })),
   "customers": zod.array(zod.object({
   "fkUserIDO": zod.int(),
@@ -610,6 +634,7 @@ export const ExecutePrismCommandResponse = zod.object({
   "affectedId": zod.int(),
   "snapshot": zod.object({
   "menus": zod.array(zod.string()),
+  "menuScopes": zod.record(zod.string(), zod.enum(['own', 'all'])),
   "actionPermissions": zod.array(zod.string()),
   "archiveItems": zod.array(zod.object({
   "EntityType": zod.enum(['client', 'contact', 'project', 'enquiry', 'quote']),
@@ -628,6 +653,14 @@ export const ExecutePrismCommandResponse = zod.object({
   "EmployeeId": zod.int().nullish(),
   "OwnerAdminUserId": zod.int().nullish(),
   "Role": zod.enum(['Marketing Executive', 'Marketing Head', 'Admin'])
+})),
+  "employees": zod.array(zod.object({
+  "EmployeeId": zod.int(),
+  "EmployeeName": zod.string(),
+  "ContactNumber": zod.string(),
+  "AccountUserId": zod.int().nullable(),
+  "OwnerAdminUserId": zod.int(),
+  "ArchivedFlg": zod.enum(['Y', 'N'])
 })),
   "customers": zod.array(zod.object({
   "fkUserIDO": zod.int(),
@@ -1011,7 +1044,7 @@ export const GetAuthSessionResponse = zod.object({
 /**
  * @summary Sign in with a PRISM web account
  */
-export const loginPrismUserBodyUserLoginIdMax = 80;
+export const loginPrismUserBodyUserLoginIdMax = 20;
 
 export const loginPrismUserBodyPasswordMin = 12;
 export const loginPrismUserBodyPasswordMax = 256;

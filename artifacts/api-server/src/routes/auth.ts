@@ -71,6 +71,9 @@ router.get("/auth/session", async (request, response) => {
   try {
     const pool = requirePrismPool();
     await assertPrbSchema(pool);
+    if (!(await webUserManagementInstalled())) {
+      throw new ApiError(503, "Run the reviewed user-account migration before signing in.");
+    }
     const companies = await listCompanies();
     const setupResult = await pool
       .request()
@@ -122,6 +125,9 @@ router.post("/auth/bootstrap", async (request, response) => {
   try {
     const pool = requirePrismPool();
     await assertPrbSchema(pool);
+    if (!(await webUserManagementInstalled())) {
+      throw new ApiError(503, "Run the reviewed user-account migration before setting up sign-in.");
+    }
     const companies = await listCompanies();
     const companyId = input.CompanyId ?? (companies.length === 1 ? companies[0]?.id : undefined);
     if (!companyId || !companies.some(company => company.id === companyId)) {
@@ -134,9 +140,9 @@ router.post("/auth/bootstrap", async (request, response) => {
     const existingLogins = await transaction.request().input("companyId", sql.BigInt, companyId).query<{ LoginCount: number }>(companiesReady ? `
       SELECT COUNT_BIG(*) AS LoginCount
       FROM mkt.PRB_CompanyMembership AS membership WITH (UPDLOCK, HOLDLOCK)
-      INNER JOIN mkt.PRB_WebUser AS webUser ON webUser.WebUserId=membership.fkWebUserId
-      INNER JOIN mkt.PRB_WebLogin AS login ON login.fkLoginUserId=webUser.WebUserId
-      WHERE membership.fkCompanyId=@companyId AND webUser.AdminFlg='Y' AND webUser.ActiveFlg='Y'
+      INNER JOIN dbo.mUser AS prismUser ON prismUser.pkUserId=membership.fkWebUserId
+      INNER JOIN mkt.PRB_WebLogin AS login ON login.fkLoginUserId=prismUser.pkUserId
+      WHERE membership.fkCompanyId=@companyId AND prismUser.AdminFlg='Y' AND prismUser.Active='Y'
     ` : `
       SELECT COUNT_BIG(*) AS [LoginCount] FROM [mkt].[PRB_WebLogin] WITH (UPDLOCK, HOLDLOCK)
     `);
@@ -164,10 +170,10 @@ router.post("/auth/bootstrap", async (request, response) => {
     const user = { ...toAuthUser(userRow), CompanyId: companyId };
     if (companiesReady) {
       const conflict = await transaction.request().input("id", sql.BigInt, user.UserId)
-        .input("login", sql.NVarChar(80), user.UserLoginId).query<{ conflict: number }>(`
+        .input("login", sql.VarChar(20), user.UserLoginId).query<{ conflict: number }>(`
           SELECT CASE WHEN EXISTS (SELECT 1 FROM mkt.PRB_WebLogin WHERE fkLoginUserId=@id)
-            OR EXISTS (SELECT 1 FROM mkt.PRB_WebUser WHERE LoginId=@login OR WebUserId=@id)
             OR EXISTS (SELECT 1 FROM mkt.PRB_CompanyMembership WHERE fkWebUserId=@id)
+            OR EXISTS (SELECT 1 FROM dbo.mUser WHERE UserLoginId=@login AND pkUserId<>@id)
           THEN 1 ELSE 0 END AS conflict
         `);
       if (conflict.recordset[0]?.conflict === 1)
@@ -182,23 +188,24 @@ router.post("/auth/bootstrap", async (request, response) => {
       .input("Now", sql.DateTime2(3), now)
       .query(`
         INSERT INTO [mkt].[PRB_WebLogin]
-          ([fkLoginUserId], [PwdHash], [LockedFlg], [FailedLoginCount],
+          ([fkLoginUserId], [PwdHash], [LockedFlg], [FailedLoginCount], [ActiveFlg],
            [fkUserIDO], [fkUserID], [CreateDate], [ModifiedDate])
         VALUES
-          (@UserId, @PwdHash, 'N', 0, @UserId, @UserId, @Now, @Now)
+          (@UserId, @PwdHash, 'N', 0, 'Y', @UserId, @UserId, @Now, @Now)
       `);
     if (companiesReady) {
       await transaction.request()
         .input("id", sql.BigInt, user.UserId)
         .input("companyId", sql.BigInt, companyId)
-        .input("login", sql.NVarChar(80), user.UserLoginId)
-        .input("name", sql.NVarChar(200), user.UserName)
+        .input("userName", sql.NVarChar(200), user.UserName)
         .query(`
-          IF NOT EXISTS (SELECT 1 FROM mkt.PRB_WebUser WHERE WebUserId=@id)
-            INSERT INTO mkt.PRB_WebUser (WebUserId, LoginId, DisplayName, AdminFlg, MarketingFlg, ActiveFlg, CreatedAt, ModifiedAt)
-            VALUES (@id, @login, @name, 'Y', 'N', 'Y', SYSUTCDATETIME(), SYSUTCDATETIME());
           INSERT INTO mkt.PRB_CompanyMembership (fkCompanyId, fkWebUserId)
           SELECT @companyId, @id WHERE NOT EXISTS (SELECT 1 FROM mkt.PRB_CompanyMembership WHERE fkWebUserId=@id);
+          INSERT INTO mkt.Employee
+            (WebUserId, EmployeeName, ContactNumber, OwnerAdminUserId, fkCompId,
+             ArchivedFlg, CreatedAt, ModifiedAt)
+          SELECT @id, @userName, N'', @id, @companyId, 'N', SYSUTCDATETIME(), SYSUTCDATETIME()
+          WHERE NOT EXISTS (SELECT 1 FROM mkt.Employee WHERE WebUserId=@id);
           INSERT INTO mkt.PRB_UserRights (fkRightsUserId, ClientCode, MenuCode, AllowFlg, ScopeFlg, fkUserIDO, fkUserID, CreateDate, ModifiedDate)
           SELECT @id, N'DEFAULT', menu.MenuCode, 'Y', N'all', @id, @id, SYSUTCDATETIME(), SYSUTCDATETIME()
           FROM (VALUES (N'workspace'),(N'enquiries'),(N'quotes'),(N'clients'),(N'contacts'),(N'projects'),(N'users')) AS menu(MenuCode)
@@ -246,18 +253,16 @@ router.post("/auth/login", async (request, response) => {
   try {
     const pool = requirePrismPool();
     await assertPrbSchema(pool);
+    if (!(await webUserManagementInstalled())) {
+      throw new ApiError(503, "Run the reviewed user-account migration before signing in.");
+    }
     const companies = await listCompanies();
     const requestedCompany = CompanyId ?? (companies.length === 1 ? companies[0]?.id : undefined);
     if (!requestedCompany) throw new ApiError(400, "Select a company.");
-    const webUsersEnabled = await webUserManagementInstalled();
     const userResult = await pool
       .request()
-      .input("UserLoginId", sql.NVarChar(80), UserLoginId.trim())
-      .query<{ UserId: number; UserName: string; UserLoginId: string; AdminFlg: string }>(webUsersEnabled ? `
-        SELECT WebUserId AS UserId, DisplayName AS UserName, LoginId AS UserLoginId, AdminFlg
-        FROM mkt.PRB_WebUser
-        WHERE LoginId = @UserLoginId AND ActiveFlg = 'Y'
-      ` : `
+      .input("UserLoginId", sql.VarChar(20), UserLoginId.trim())
+      .query<{ UserId: number; UserName: string; UserLoginId: string; AdminFlg: string }>(`
         SELECT [pkUserId] AS [UserId], [UserName], [UserLoginId], [AdminFlg]
         FROM [dbo].[mUser]
         WHERE [UserLoginId] = @UserLoginId AND [Active] = 'Y'
@@ -280,14 +285,16 @@ router.post("/auth/login", async (request, response) => {
         PwdHash: string;
         LockedFlg: string;
         LockedUntil: Date | null;
+        ActiveFlg: string;
       }>(`
-        SELECT [PwdHash], [LockedFlg], [LockedUntil]
+        SELECT [PwdHash], [LockedFlg], [LockedUntil], [ActiveFlg]
         FROM [mkt].[PRB_WebLogin]
         WHERE [fkLoginUserId] = @UserId
       `);
     const login = loginResult.recordset[0];
     if (
       !login ||
+      login.ActiveFlg.trim().toUpperCase() !== "Y" ||
       (login.LockedFlg.trim().toUpperCase() === "Y" &&
         login.LockedUntil !== null &&
         login.LockedUntil.getTime() > Date.now())

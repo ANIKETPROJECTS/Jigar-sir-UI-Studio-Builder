@@ -7,6 +7,11 @@
  */
 export interface ManagedWebUser {
   id: number;
+  /** @nullable */
+  accountId?: number | null;
+  hasWebAccount: boolean;
+  employeeOnly: boolean;
+  employeeProfileEditable: boolean;
   loginId: string;
   name: string;
   admin: boolean;
@@ -22,9 +27,12 @@ export interface ManagedWebUser {
 export interface ManagedWebUserInput {
   id: number;
   /**
-     * @minLength 1
-     * @maxLength 80
+     * @minimum 1
+     * @nullable
      */
+  accountId?: number | null;
+  employeeOnly?: boolean;
+  /** @maxLength 20 */
   loginId: string;
   /**
      * @minLength 1
@@ -54,6 +62,7 @@ export const EmployeeArchiveInputOperation = {
 } as const;
 
 export interface EmployeeArchiveInput {
+  /** Employee profile ID */
   id: number;
   operation: EmployeeArchiveInputOperation;
 }
@@ -98,6 +107,24 @@ export interface MktUser {
   /** @nullable */
   OwnerAdminUserId?: number | null;
   Role: MktUserRole;
+}
+
+export type EmployeeDirectoryEntryArchivedFlg = typeof EmployeeDirectoryEntryArchivedFlg[keyof typeof EmployeeDirectoryEntryArchivedFlg];
+
+
+export const EmployeeDirectoryEntryArchivedFlg = {
+  Y: 'Y',
+  N: 'N',
+} as const;
+
+export interface EmployeeDirectoryEntry {
+  EmployeeId: number;
+  EmployeeName: string;
+  ContactNumber: string;
+  /** @nullable */
+  AccountUserId: number | null;
+  OwnerAdminUserId: number;
+  ArchivedFlg: EmployeeDirectoryEntryArchivedFlg;
 }
 
 export type CustomerActive = typeof CustomerActive[keyof typeof CustomerActive];
@@ -603,6 +630,8 @@ export interface SequenceState {
   quote: number;
 }
 
+export type PrismBootstrapMenuScopes = {[key: string]: 'own' | 'all'};
+
 export type ArchiveRecordEntityType = typeof ArchiveRecordEntityType[keyof typeof ArchiveRecordEntityType];
 
 
@@ -644,10 +673,12 @@ export interface CompanyInfo {
 
 export interface PrismBootstrap {
   menus: string[];
+  menuScopes: PrismBootstrapMenuScopes;
   actionPermissions: string[];
   archiveItems: ArchiveRecord[];
   archivedKeys: string[];
   users: MktUser[];
+  employees: EmployeeDirectoryEntry[];
   customers: Customer[];
   contacts: Contact[];
   projects: Project[];
@@ -741,7 +772,7 @@ export interface AuthSession {
 export interface AuthLoginInput {
   /**
      * @minLength 1
-     * @maxLength 80
+     * @maxLength 20
      */
   UserLoginId: string;
   /**

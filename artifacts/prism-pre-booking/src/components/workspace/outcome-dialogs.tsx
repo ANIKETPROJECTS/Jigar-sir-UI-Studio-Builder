@@ -45,7 +45,7 @@ export function WonDialog({ open, onOpenChange, enquiry }: { open: boolean; onOp
       && !project.fkProjStatusId
     );
     const current = db.users.find((candidate) => candidate.UserId === user?.UserId);
-    const studioId = user?.AdminFlg === 'Y' ? user.UserId : current?.OwnerAdminUserId ?? db.users.find((candidate) => candidate.Role === 'Admin')?.UserId ?? 0;
+    const studioId = current?.OwnerAdminUserId ?? user?.UserId ?? 0;
     setP({
       ...(existing ?? {
         ...blankProject(enquiry.fkCustId, studioId),

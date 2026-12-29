@@ -158,7 +158,7 @@ async function assertPurgeSafe(
 export async function applyArchiveOperation(
   transaction: Transaction,
   actorId: number,
-  isAdmin: boolean,
+  canManageAll: boolean,
   command: ArchiveCommand,
 ): Promise<number> {
   const { EntityType, EntityId, ParentId, Operation } = command;
@@ -176,7 +176,7 @@ export async function applyArchiveOperation(
     if (existing) throw new ApiError(409, "This record is already in Archive.");
     const target = await getTarget(transaction, EntityType, EntityId);
     if (!target) throw new ApiError(404, "This record no longer exists.");
-    if (!isAdmin && Number(target.CreatorUserId) !== actorId) {
+    if (!canManageAll && Number(target.CreatorUserId) !== actorId) {
       throw new ApiError(403, "You can only archive records you created.");
     }
     const previousActive = target.Active;
@@ -218,7 +218,7 @@ export async function applyArchiveOperation(
   }
 
   if (!existing) throw new ApiError(404, "This Archive entry no longer exists.");
-  if (!isAdmin && Number(existing.CreatorUserId) !== actorId) {
+  if (!canManageAll && Number(existing.CreatorUserId) !== actorId) {
     throw new ApiError(403, "You can only manage Archive records you created.");
   }
   if (Operation === "restore") {
@@ -306,7 +306,7 @@ export async function applyArchiveOperation(
   return EntityId;
 }
 
-export async function listArchiveItems(userId: number, isAdmin: boolean): Promise<ArchiveRecord[]> {
+export async function listArchiveItems(userId: number, canManageAll: boolean): Promise<ArchiveRecord[]> {
   const pool = requirePrismPool();
   const ready = await pool.request().query<{ installed: number }>(`
     SELECT CASE WHEN OBJECT_ID(N'mkt.PRB_Archive', N'U') IS NULL THEN 0 ELSE 1 END AS installed
@@ -314,7 +314,7 @@ export async function listArchiveItems(userId: number, isAdmin: boolean): Promis
   if (ready.recordset[0]?.installed !== 1) return [];
   const preReady = await preProjectStorageInstalled(pool);
   const result = await pool.request().input("userId", sql.BigInt, userId)
-    .input("isAdmin", sql.Char(1), isAdmin ? "Y" : "N")
+    .input("canManageAll", sql.Char(1), canManageAll ? "Y" : "N")
     .query<ArchiveRecord>(`
       SELECT a.EntityType, a.EntityId, a.ParentId,
         CASE a.EntityType WHEN N'client' THEN N'clients' WHEN N'contact' THEN N'contacts'
@@ -329,7 +329,7 @@ export async function listArchiveItems(userId: number, isAdmin: boolean): Promis
         END AS Label,
         a.CreatorUserId, a.ArchivedByUserId, a.ArchivedAt
       FROM mkt.PRB_Archive AS a
-      WHERE @isAdmin='Y' OR a.CreatorUserId=@userId
+      WHERE @canManageAll='Y' OR a.CreatorUserId=@userId
       ORDER BY a.ArchivedAt DESC, a.EntityType, a.EntityId
     `);
   return result.recordset.map(row => ({ ...row, EntityId: Number(row.EntityId), ParentId: Number(row.ParentId), CreatorUserId: Number(row.CreatorUserId), ArchivedByUserId: Number(row.ArchivedByUserId) }));

@@ -12,10 +12,10 @@ import { COMPACT_LIST_PAGE_SIZES, useListPagination } from '@/hooks/use-list-pag
 export function EnquiryList({ selectedId, onSelect }: { selectedId: number | null; onSelect: (id: number) => void }) {
   const db = useDb();
   const ui = useUi();
-  const isBoss = ui.role !== 'Marketing Executive';
+  const canFilterOwners = ['workspace', 'enquiries', 'quotes'].some((menu) => db.menuScopes[menu] === 'all');
   const canCreate = canPerformAction('enquiries', 'create');
   const [q, setQ] = useState('');
-  const [mine, setMine] = useState(!isBoss);
+  const [mine, setMine] = useState(true);
   const [stage, setStage] = useState('all');
   const [overdue, setOverdue] = useState(false);
   const [person, setPerson] = useState('all');
@@ -24,7 +24,7 @@ export function EnquiryList({ selectedId, onSelect }: { selectedId: number | nul
     const s = q.toLowerCase();
     return db.enquiries
       .filter((e) => !isArchivedRecord('enquiry', e.EnquiryId))
-      .filter((e) => (isBoss ? person === 'all' || e.fkOwnerUserId === Number(person) : !mine || e.fkOwnerUserId === CURRENT_USER_ID))
+      .filter((e) => (canFilterOwners ? person === 'all' || e.fkOwnerUserId === Number(person) : !mine || e.fkOwnerUserId === CURRENT_USER_ID))
       .filter((e) => stage === 'all' || e.Stage === stage)
       .filter((e) => !overdue || (isOverdue(e.NextFollowUpDate) && !['Won', 'Lost'].includes(e.Stage)))
       .filter((e) => {
@@ -33,11 +33,11 @@ export function EnquiryList({ selectedId, onSelect }: { selectedId: number | nul
         return `${e.EnqNo} ${e.Requirement} ${c?.CustName} ${c?.CustAlias}`.toLowerCase().includes(s);
       })
       .sort((a, b) => b.LastActivityDate.localeCompare(a.LastActivityDate));
-  }, [db.enquiries, db.customers, db.archivedKeys, q, mine, stage, overdue, person, isBoss]);
+  }, [db.enquiries, db.customers, db.archivedKeys, q, mine, stage, overdue, person, canFilterOwners]);
 
   const pagination = useListPagination(
     filteredEnquiries,
-    JSON.stringify([q, mine, stage, overdue, person, isBoss]),
+    JSON.stringify([q, mine, stage, overdue, person, canFilterOwners]),
     COMPACT_LIST_PAGE_SIZES,
   );
 
@@ -63,7 +63,7 @@ export function EnquiryList({ selectedId, onSelect }: { selectedId: number | nul
           <input className={cn(inputCls, 'h-9 pl-9')} placeholder="Search client, EnqNo, requirement" value={q} onChange={(e) => setQ(e.target.value)} data-testid="input-search-enquiries" />
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          {isBoss ? (
+          {canFilterOwners ? (
             <select value={person} onChange={(e) => setPerson(e.target.value)} className="h-7 rounded-full border bg-card px-2 text-[11.5px] font-semibold" data-testid="filter-marketing-person">
               <option value="all">All marketing persons</option>
               {db.users.map((u) => <option key={u.UserId} value={u.UserId}>{u.UserName}</option>)}

@@ -32,7 +32,6 @@ import {
   setCurrentUserId,
   setPrismCommandRunner,
   subscribe,
-  type UserRole,
 } from "./live-data";
 
 interface AuthContextValue {
@@ -61,10 +60,12 @@ function errorMessage(error: unknown): string {
 function emptySnapshot(): PrismBootstrap {
   return {
     menus: [],
+    menuScopes: {},
     actionPermissions: [],
     archiveItems: [],
     archivedKeys: [],
     users: [],
+    employees: [],
     customers: [],
     contacts: [],
     projects: [],
@@ -243,7 +244,6 @@ export function useDb() {
 }
 
 interface UiState {
-  role: UserRole;
   dark: boolean;
   setDark: (dark: boolean) => void;
   dirty: boolean;
@@ -257,15 +257,12 @@ interface UiState {
 const UiContext = createContext<UiState | null>(null);
 
 export function UiProvider({ children }: { children: ReactNode }) {
-  const auth = useAuth();
   const [dark, setDark] = useState(
     () => localStorage.getItem("prism-dark") === "1",
   );
   const [dirty, setDirty] = useState(false);
   const [newEnquiryOpen, setNewEnquiryOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const role = auth.user?.Role ?? "Marketing Executive";
-
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
     localStorage.setItem("prism-dark", dark ? "1" : "0");
@@ -281,7 +278,6 @@ export function UiProvider({ children }: { children: ReactNode }) {
   return (
     <UiContext.Provider
       value={{
-        role,
         dark,
         setDark,
         dirty,

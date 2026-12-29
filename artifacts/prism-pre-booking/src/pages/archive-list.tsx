@@ -8,7 +8,7 @@ import { EmptyState, inputCls } from "@/components/common";
 import { Chip } from "@/components/common";
 import { toast } from "@/hooks/use-toast";
 import { canPerformAction, mutateArchiveRecord } from "@/mock/live-data";
-import { useAuth, useDb } from "@/mock/store";
+import { useDb } from "@/mock/store";
 import { cn } from "@/lib/utils";
 import { ListPagination } from "@/components/list-pagination";
 import { useListPagination } from "@/hooks/use-list-pagination";
@@ -23,9 +23,8 @@ const TYPE_LABEL: Record<string, string> = {
 
 export default function ArchiveList() {
   const db = useDb();
-  const { user } = useAuth();
   const qc = useQueryClient();
-  const employeesQuery = useListPrismUsers({ query: { enabled: user?.AdminFlg === "Y" && canPerformAction("users", "edit") } });
+  const employeesQuery = useListPrismUsers({ query: { enabled: canPerformAction("users", "edit") } });
   const employeeArchive = useArchivePrismEmployee();
   const [query, setQuery] = useState("");
   const [purgeTarget, setPurgeTarget] = useState<(typeof db.archiveItems)[number] | null>(null);

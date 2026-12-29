@@ -10,11 +10,10 @@ import {
   resolveEmployeeMenuScope,
 } from "../src/lib/prism-employees";
 
-test("own-scope record helper preserves creator and assignment checks", () => {
-  assert.equal(canAccessProject(-20, false, -10, -20), true);
-  assert.equal(canAccessProject(-20, false, -20, null), true);
-  assert.equal(canAccessProject(-20, false, -10, -21), false);
-  assert.equal(canAccessProject(-20, true, -10, -21), true);
+test("project access follows creator and assignment, not AdminFlg", () => {
+  assert.equal(canAccessProject(-20, -10, -20), true);
+  assert.equal(canAccessProject(-20, -20, null), true);
+  assert.equal(canAccessProject(-20, -10, -21), false);
 });
 
 test("assigned-project helper recognizes only the current assignee", () => {
@@ -23,22 +22,21 @@ test("assigned-project helper recognizes only the current assignee", () => {
   assert.equal(canEmployeeAccessAssignedProject(-20, null), false);
 });
 
-test("only the assigning or owning Management user can change an existing assignment", () => {
-  assert.equal(canManageProjectEmployeeAssignment(-10, true, -10, -20), true);
-  assert.equal(canManageProjectEmployeeAssignment(-11, true, -10, -20), false);
-  assert.equal(canManageProjectEmployeeAssignment(-11, true, -20, -20, -11), true);
-  assert.equal(canManageProjectEmployeeAssignment(-12, true, -20, -20, -11), false);
-  assert.equal(canManageProjectEmployeeAssignment(-20, false, -10, -20), false);
-  assert.equal(canManageProjectEmployeeAssignment(-21, false, -10, -20), false);
+test("assignment management follows the assigner or employee-profile owner", () => {
+  assert.equal(canManageProjectEmployeeAssignment(-10, -10, -20), true);
+  assert.equal(canManageProjectEmployeeAssignment(-11, -10, -20), false);
+  assert.equal(canManageProjectEmployeeAssignment(-11, -20, -20, -11), true);
+  assert.equal(canManageProjectEmployeeAssignment(-12, -20, -20, -11), false);
+  assert.equal(canManageProjectEmployeeAssignment(-20, -10, -20), true);
 });
 
-test("employees share client, contact, and project visibility but keep Workspace personal", () => {
-  for (const menu of ["clients", "contacts", "projects"]) {
-    assert.equal(resolveEmployeeMenuScope(false, true, menu), "all");
+test("employee type and AdminFlg do not grant section scope", () => {
+  for (const menu of ["clients", "contacts", "projects", "workspace"]) {
+    assert.equal(resolveEmployeeMenuScope(false, true, menu), "own");
   }
   assert.equal(resolveEmployeeMenuScope(false, true, "workspace"), "own");
   assert.equal(resolveEmployeeMenuScope(false, false, "projects"), "own");
-  assert.equal(resolveEmployeeMenuScope(true, false, "workspace"), "all");
+  assert.equal(resolveEmployeeMenuScope(true, false, "workspace"), "own");
 });
 
 test("employees may claim only an unassigned open project for themselves", () => {

@@ -9,7 +9,7 @@
 export interface AuthLoginInput {
   /**
      * @minLength 1
-     * @maxLength 80
+     * @maxLength 20
      */
   UserLoginId: string;
   /**

@@ -9,6 +9,7 @@ import { ApiError, requirePrismPool } from "../lib/prism-database";
 import { loadCurrentWebUser } from "../lib/prism-web-users";
 import { logger } from "../lib/logger";
 import { employeeStorageInstalled } from "../lib/prism-employees";
+import { getPrismMenuScope } from "../lib/prism-repository";
 import { companyIsolationInstalled } from "../lib/prism-company";
 
 const router: IRouter = Router();
@@ -90,8 +91,8 @@ router.get("/prism/activity", async (request, response): Promise<void> => {
       return;
     }
     const user = await loadCurrentWebUser(session.UserId, session.CompanyId);
-    if (!user || user.AdminFlg !== "Y") {
-      response.status(403).json({ error: "Management (Admin) access is required to view the activity log." });
+    if (!user || !(await getPrismMenuScope(user, "users"))) {
+      response.status(403).json({ error: "Users-section access is required to view the activity log." });
       return;
     }
 
@@ -154,12 +155,11 @@ router.get("/prism/activity", async (request, response): Promise<void> => {
     `;
     const source = `
       SELECT a.[LogId], a.[LogDate], a.[fkUserId] AS [UserId],
-        COALESCE(w.[DisplayName], legacy.[UserName], N'Unknown user') AS [UserName],
+        COALESCE(w.[UserName], N'Unknown user') AS [UserName],
         a.[TableName], a.[RecordId], a.[Action], ${entityExpression} AS [EntityType],
         a.[OldValue], a.[NewValue]
       FROM [mkt].[PRB_AuditLog] AS a
-      LEFT JOIN [mkt].[PRB_WebUser] AS w ON w.[WebUserId] = a.[fkUserId]
-      LEFT JOIN [dbo].[mUser] AS legacy ON legacy.[pkUserId] = a.[fkUserId]
+       LEFT JOIN [dbo].[mUser] AS w ON w.[pkUserId] = a.[fkUserId]
       WHERE 1=1
       ${companiesReady ? `AND EXISTS (
         SELECT 1 FROM mkt.PRB_CompanyAudit AS ownership
@@ -170,8 +170,8 @@ router.get("/prism/activity", async (request, response): Promise<void> => {
         WHERE employee.OwnerAdminUserId <> @actorId
           AND (
             employee.WebUserId = a.fkUserId OR
-            (a.TableName = N'mkt.PRB_WebUser'
-              AND a.RecordId = CONVERT(nvarchar(128), employee.WebUserId))
+            (a.TableName = N'mkt.Employee'
+              AND a.RecordId = CONVERT(nvarchar(128), employee.EmployeeId))
           )
       )` : ""}
     `;

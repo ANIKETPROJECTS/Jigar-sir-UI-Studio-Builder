@@ -59,10 +59,9 @@ BEGIN TRY
     SELECT r.fkRightsUserId, r.ClientCode, r.MenuCode, a.ActionCode, 'Y',
            r.fkUserIDO, r.fkUserID, SYSUTCDATETIME(), SYSUTCDATETIME()
     FROM mkt.PRB_UserRights AS r
-    INNER JOIN mkt.PRB_WebUser AS u ON u.WebUserId = r.fkRightsUserId
     CROSS JOIN (SELECT N'create' AS ActionCode UNION ALL SELECT N'edit' UNION ALL SELECT N'delete') AS a
     WHERE r.AllowFlg = 'Y'
-      AND (a.ActionCode <> N'delete' OR (u.AdminFlg = 'Y' AND r.MenuCode NOT IN (N'workspace', N'users')))
+      AND a.ActionCode <> N'delete'
       AND NOT EXISTS (
         SELECT 1 FROM mkt.PRB_ActionRights AS existing
         WHERE existing.fkRightsUserId = r.fkRightsUserId

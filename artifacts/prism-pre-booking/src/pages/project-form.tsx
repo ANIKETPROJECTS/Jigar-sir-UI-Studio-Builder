@@ -27,19 +27,20 @@ export default function ProjectForm() {
   const ui = useUi();
   const [, navigate] = useLocation();
   const existing = db.projects.find((p) => p.ProjId === id);
-  const studioAdmins = db.users.filter((user) => user.Role === 'Admin');
-  const studioAdminIdsKey = studioAdmins.map((user) => user.UserId).join(',');
+  const studioAccounts = db.users;
+  const studioAccountIdsKey = studioAccounts.map((user) => user.UserId).join(',');
   const signedInUser = db.users.find((user) => user.UserId === authUser?.UserId);
-  const isEmployee = authUser?.AdminFlg !== 'Y' && signedInUser?.EmployeeId != null;
+  const canManageTeam = canPerformAction('users', 'edit');
+  const isEmployee = !canManageTeam && signedInUser?.EmployeeId != null;
   const employeeOptions = db.users.filter((user) =>
     user.EmployeeId != null
-    && (authUser?.AdminFlg === 'Y'
-      ? user.OwnerAdminUserId === authUser.UserId
+    && (canManageTeam
+      ? user.OwnerAdminUserId === authUser?.UserId
       : signedInUser?.OwnerAdminUserId != null && user.OwnerAdminUserId === signedInUser.OwnerAdminUserId),
   );
-  const defaultStudioInCharge = authUser?.AdminFlg === 'Y'
-    ? authUser.UserId
-    : signedInUser?.OwnerAdminUserId ?? studioAdmins[0]?.UserId ?? authUser?.UserId ?? 0;
+  const defaultStudioInCharge = canManageTeam
+    ? authUser?.UserId ?? studioAccounts[0]?.UserId ?? 0
+    : signedInUser?.OwnerAdminUserId ?? authUser?.UserId ?? studioAccounts[0]?.UserId ?? 0;
   const blockedByArchive = !isNew && isArchivedRecord('project', id);
   const canSave = canPerformAction('projects', isNew ? 'create' : 'edit') && !blockedByArchive;
   const start = existing ?? {
@@ -65,15 +66,15 @@ export default function ProjectForm() {
     : 'This project is confirmed. Project details, estimates and roles are locked for everyone.';
   const dirty = JSON.stringify(p) !== initial.current;
   useEffect(() => {
-    if (locked || !studioAdmins.length || studioAdmins.some((admin) => admin.UserId === p.fkInChargeUserId)) return;
-    const nextStudioId = defaultStudioInCharge || studioAdmins[0].UserId;
+    if (locked || !studioAccounts.length || studioAccounts.some((account) => account.UserId === p.fkInChargeUserId)) return;
+    const nextStudioId = defaultStudioInCharge || studioAccounts[0].UserId;
     setP((current) => {
-      if (studioAdmins.some((admin) => admin.UserId === current.fkInChargeUserId)) return current;
+      if (studioAccounts.some((account) => account.UserId === current.fkInChargeUserId)) return current;
       const next = { ...current, fkInChargeUserId: nextStudioId };
       if (isNew && !current.ProjName.trim()) initial.current = JSON.stringify(next);
       return next;
     });
-  }, [defaultStudioInCharge, isNew, locked, p.fkInChargeUserId, studioAdminIdsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [defaultStudioInCharge, isNew, locked, p.fkInChargeUserId, studioAccountIdsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     ui.setDirty(dirty);
   }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -263,14 +264,14 @@ export default function ProjectForm() {
                       <FieldLabel>Studio In Charge</FieldLabel>
                       <NativeSelect
                         value={p.fkInChargeUserId}
-                        disabled={authUser?.AdminFlg !== 'Y'}
+                         disabled={!canSave || (!isNew && !canPerformAction('projects', 'edit'))}
                         onChange={(v) => set('fkInChargeUserId', Number(v))}
                         testid="select-incharge"
                       >
-                        {!studioAdmins.some((admin) => admin.UserId === p.fkInChargeUserId) && (
-                          <option value={p.fkInChargeUserId} disabled>Existing non-management assignment</option>
+                         {!studioAccounts.some((account) => account.UserId === p.fkInChargeUserId) && (
+                           <option value={p.fkInChargeUserId} disabled>Existing account assignment</option>
                         )}
-                        {studioAdmins.map((admin) => <option key={admin.UserId} value={admin.UserId}>{admin.UserName}</option>)}
+                         {studioAccounts.map((account) => <option key={account.UserId} value={account.UserId}>{account.UserName}</option>)}
                       </NativeSelect>
                     </div>
                     <div className="space-y-1.5">
@@ -348,12 +349,12 @@ export default function ProjectForm() {
                       <>
                         <NativeSelect
                           value={p.projectEmployeeAssignmentRestricted ? '__restricted__' : p.fkProjectInChargeUserId ?? ''}
-                          disabled={!db.employeeAssignmentsReady || authUser?.AdminFlg !== 'Y' || p.projectEmployeeAssignmentRestricted || locked}
+                          disabled={!db.employeeAssignmentsReady || !canSave || p.projectEmployeeAssignmentRestricted || locked}
                           onChange={(v) => set('fkProjectInChargeUserId', v === '' ? null : Number(v))}
                           testid="select-project-incharge"
                         >
                           {p.projectEmployeeAssignmentRestricted
-                            ? <option value="__restricted__" disabled>Assigned by another Management user</option>
+                             ? <option value="__restricted__" disabled>Assigned by another manager</option>
                             : <>
                                 <option value="">Unassigned</option>
                                 {p.fkProjectInChargeUserId != null && !employeeOptions.some((employee) => employee.UserId === p.fkProjectInChargeUserId) && (
@@ -364,14 +365,14 @@ export default function ProjectForm() {
                         </NativeSelect>
                         <p className="text-xs text-muted-foreground">
                           {p.projectEmployeeAssignmentRestricted
-                            ? 'This employee assignment belongs to another Management user and is hidden.'
+                             ? 'This employee assignment belongs to another manager and is hidden.'
                             : !db.employeeAssignmentsReady
                               ? 'Run migration 007 before assigning employees to projects.'
-                              : authUser?.AdminFlg !== 'Y'
-                                ? 'Only Management (Admin) can assign or change the project employee.'
+                               : !canPerformAction('projects', 'edit')
+                                 ? 'Your project permissions do not allow changing the assignment.'
                                 : locked
                                   ? 'Management assignments remain locked after project approval.'
-                                  : 'Assign an employee you created. They can access this project and its client.'}
+                                   : 'Assign an employee with an active PRISM account. They can access this project and its client.'}
                         </p>
                       </>
                     )}
@@ -411,6 +412,11 @@ export default function ProjectForm() {
                 actions={<Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={() => set('Roles', [...p.Roles, { RoleId: nid(), RoleCode: 'Director', PersonName: '', fkContId: -1 }])} data-testid="button-add-role"><Plus className="h-4 w-4" /> Add role</Button>}
               >
                 <EditableList id="dl-role" options={db.lookups.RoleCode} />
+                <datalist id="dl-employee-reference">
+                  {db.employees.filter((employee) => employee.ArchivedFlg === 'N').map((employee) => (
+                    <option key={employee.EmployeeId} value={employee.EmployeeName} />
+                  ))}
+                </datalist>
                 {p.Roles.length === 0 ? (
                   <EmptyState icon={<Plus className="h-5 w-5" />} title="No roles yet" body="Capture the DOP, director, producer and agency people on this project." />
                 ) : (
@@ -418,7 +424,7 @@ export default function ProjectForm() {
                     {p.Roles.map((r, i) => (
                       <div key={r.RoleId} className="grid grid-cols-1 items-center gap-3 rounded-xl border bg-background p-2 md:grid-cols-[1fr_1.3fr_1.3fr_40px]" data-testid={`row-role-${i}`}>
                         <input list="dl-role" placeholder="Role" className={inputCls} value={r.RoleCode} onChange={(ev) => set('Roles', p.Roles.map((x, j) => (j === i ? { ...x, RoleCode: ev.target.value } : x)))} />
-                        <input placeholder="Person Name" className={inputCls} value={r.PersonName} onChange={(ev) => set('Roles', p.Roles.map((x, j) => (j === i ? { ...x, PersonName: ev.target.value } : x)))} />
+                        <input list="dl-employee-reference" placeholder="Person Name" className={inputCls} value={r.PersonName} onChange={(ev) => set('Roles', p.Roles.map((x, j) => (j === i ? { ...x, PersonName: ev.target.value } : x)))} />
                         <NativeSelect value={r.fkContId} onChange={(v) => set('Roles', p.Roles.map((x, j) => (j === i ? { ...x, fkContId: Number(v) } : x)))}>
                           <option value={-1}>— No contact —</option>
                           {contacts.map((c) => <option key={c.ContId} value={c.ContId}>{c.ContPerson}</option>)}

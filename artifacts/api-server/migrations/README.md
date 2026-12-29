@@ -31,6 +31,22 @@ Review and rehearse it on a restored database before production; it stops and
 rolls back if a negative reference cannot be mapped or a desktop project has
 negative client/contact IDs.
 
+Migrations 017 and 018 are additional DBA-review scripts, not scripts the
+application runs. Migration 017 links PRISM accounts to existing `dbo.mUser`
+rows, permits accountless employee profiles, backfills profiles for existing
+web logins, and adds account foreign keys. It does not change `dbo.mUser` or its
+passwords, and it does not reset existing PRISM rights. For a fresh install,
+migration 003 does not grant sections based on `AdminFlg`, and migration 005
+does not grant delete actions based on `AdminFlg`; the bootstrap account gets
+its initial access separately. Review existing `PRB_UserRights` and
+`PRB_ActionRights` rows when upgrading an installation. Migration 017 stops if
+old PRISM-only login, membership, rights, employee-owner, or assignment IDs have
+no matching `dbo.mUser` row; review or remove those obsolete records before
+retrying. Migration 018 drops only `mkt.PRB_WebUser`, after checking for
+remaining foreign-key and database-module references. That table and its rows
+are permanently removed. Back up and rehearse both scripts on a restored
+database before DBA approval.
+
 The source repository keeps an untouched snapshot of the old migration tree in
 `v1/`; it is excluded from client release packages. Do not execute those
 archived files. The archive includes a customer-specific script that deletes a
@@ -59,9 +75,11 @@ before approving the customer installation:
    schema already exists.
 2. `002_prb_permissions.sql` — creates the app role and grants reviewed access;
    it accepts a complete existing web schema even without a version-1 marker.
-3. `003_prb_web_users.sql` — creates web-user storage and initializes its counter.
+3. `003_prb_web_users.sql` — creates web-user storage and initializes its counter;
+   it does not give AdminFlg users automatic section access.
 4. `004_prb_web_clients.sql` — creates separate web client/contact storage.
-5. `005_prb_permissions_archive.sql` — creates action permissions and Archive.
+5. `005_prb_permissions_archive.sql` — creates action permissions and Archive;
+   it does not give AdminFlg users automatic delete actions.
 6. `006_prb_employee.sql` — creates employee profiles.
 7. `007_prb_project_employee.sql` — creates employee project assignments.
 8. `012_prb_company_isolation.sql` — creates company ownership tables and copies
@@ -80,6 +98,15 @@ before approving the customer installation:
     on an isolated restore; unresolved references or an invalid ID serial
     abort and roll back the entire migration. Run after 015 if pre-project
     storage is installed.
+12. `017_prb_use_legacy_user_accounts.sql` — switches PRISM account references
+    to `dbo.mUser`, makes the employee account link optional, and keeps web
+    password hashes in `mkt.PRB_WebLogin`. It also creates employee profiles
+    for existing web logins that lack one. It changes no desktop user columns
+    and does not delete rows.
+13. `018_prb_drop_webuser.sql` — optional final retirement step after app code
+    uses migration 017. It drops only `mkt.PRB_WebUser`; it does not drop any
+    other table. Run only after reviewing its dependency checks and rehearsing
+    on a restored database.
 
 After each file, confirm success before opening the next. Existing-schema
 upgrades 009–011 are not part of the clean-install order. Use them only after

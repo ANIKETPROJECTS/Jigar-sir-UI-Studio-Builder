@@ -46,8 +46,10 @@ async function employeeHasProjectForClient(userId: number, customerId: number): 
       INNER JOIN dbo.mProject AS project ON project.pkProjId=assignment.fkProjId
       INNER JOIN mkt.Employee AS employee
         ON employee.WebUserId=assignment.fkEmployeeWebUserId AND employee.ArchivedFlg='N'
-      INNER JOIN mkt.PRB_WebUser AS webUser
-        ON webUser.WebUserId=employee.WebUserId AND webUser.ActiveFlg='Y'
+      INNER JOIN dbo.mUser AS prismUser
+        ON prismUser.pkUserId=employee.WebUserId AND prismUser.Active='Y'
+      INNER JOIN mkt.PRB_WebLogin AS webLogin
+        ON webLogin.fkLoginUserId=prismUser.pkUserId AND webLogin.ActiveFlg='Y'
       WHERE assignment.fkEmployeeWebUserId=@userId AND project.fkCustId=@customerId
       ${preReady ? `
       UNION ALL
@@ -56,8 +58,10 @@ async function employeeHasProjectForClient(userId: number, customerId: number): 
       INNER JOIN mkt.PRB_PreProject AS project ON project.ProjectId=assignment.fkProjId
       INNER JOIN mkt.Employee AS employee
         ON employee.WebUserId=assignment.fkEmployeeWebUserId AND employee.ArchivedFlg='N'
-      INNER JOIN mkt.PRB_WebUser AS webUser
-        ON webUser.WebUserId=employee.WebUserId AND webUser.ActiveFlg='Y'
+      INNER JOIN dbo.mUser AS prismUser
+        ON prismUser.pkUserId=employee.WebUserId AND prismUser.Active='Y'
+      INNER JOIN mkt.PRB_WebLogin AS webLogin
+        ON webLogin.fkLoginUserId=prismUser.pkUserId AND webLogin.ActiveFlg='Y'
       WHERE assignment.fkEmployeeWebUserId=@userId AND project.fkCustId=@customerId` : ""}
     `);
   return result.recordset.length > 0;
@@ -74,8 +78,10 @@ async function employeeHasAssignedProject(userId: number, projectId: number): Pr
       FROM mkt.PRB_ProjectEmployee AS assignment
       INNER JOIN mkt.Employee AS employee
         ON employee.WebUserId=assignment.fkEmployeeWebUserId AND employee.ArchivedFlg='N'
-      INNER JOIN mkt.PRB_WebUser AS webUser
-        ON webUser.WebUserId=employee.WebUserId AND webUser.ActiveFlg='Y'
+      INNER JOIN dbo.mUser AS prismUser
+        ON prismUser.pkUserId=employee.WebUserId AND prismUser.Active='Y'
+      INNER JOIN mkt.PRB_WebLogin AS webLogin
+        ON webLogin.fkLoginUserId=prismUser.pkUserId AND webLogin.ActiveFlg='Y'
       WHERE assignment.fkEmployeeWebUserId=@userId AND assignment.fkProjId=@projectId
       ${preReady ? `
       UNION ALL
@@ -83,8 +89,10 @@ async function employeeHasAssignedProject(userId: number, projectId: number): Pr
       FROM mkt.PRB_PreProjectEmployee AS assignment
       INNER JOIN mkt.Employee AS employee
         ON employee.WebUserId=assignment.fkEmployeeWebUserId AND employee.ArchivedFlg='N'
-      INNER JOIN mkt.PRB_WebUser AS webUser
-        ON webUser.WebUserId=employee.WebUserId AND webUser.ActiveFlg='Y'
+      INNER JOIN dbo.mUser AS prismUser
+        ON prismUser.pkUserId=employee.WebUserId AND prismUser.Active='Y'
+      INNER JOIN mkt.PRB_WebLogin AS webLogin
+        ON webLogin.fkLoginUserId=prismUser.pkUserId AND webLogin.ActiveFlg='Y'
       WHERE assignment.fkEmployeeWebUserId=@userId AND assignment.fkProjId=@projectId` : ""}
     `);
   return result.recordset.length > 0;
@@ -163,17 +171,18 @@ async function assertRecordScope(
   command: PrismCommandInput,
 ): Promise<void> {
   if (command.action === "addLookup") {
-    if (user.AdminFlg !== "Y") throw new ApiError(403, "Only a Prism Management user (Admin) can add shared lookup values.");
+    await assertActionRight(user, "workspace", "create");
     return;
   }
   const needsEmployeeCheck = scope === "own"
     || command.action === "saveProject" && command.project.ProjId <= 0;
-  const employeeProfile = needsEmployeeCheck && user.AdminFlg !== "Y"
+  const employeeProfile = needsEmployeeCheck
     ? await activeEmployeeProfile(user.UserId)
     : null;
   if (command.action === "saveProject" && command.project.ProjId <= 0 && employeeProfile) {
-    if (command.project.fkInChargeUserId !== employeeProfile.ownerAdminUserId) {
-      throw new ApiError(403, "Studio In Charge must be your Management administrator.");
+    if (command.project.fkInChargeUserId !== user.UserId
+        && command.project.fkInChargeUserId !== employeeProfile.ownerAdminUserId) {
+      throw new ApiError(403, "Studio In Charge must be you or the employee profile owner.");
     }
     return;
   }
@@ -205,12 +214,9 @@ async function assertRecordScope(
             SELECT OwnerAdminUserId FROM mkt.Employee
             WHERE WebUserId=@UserId AND ArchivedFlg='N'
           `) : { recordset: [] as Array<{ OwnerAdminUserId: number }> };
-        if (employee.recordset.length > 0) {
-          throw new ApiError(403, "A Management user (Admin) must create and assign your project before you can manage it.");
-        }
         if (command.project.fkInChargeUserId !== user.UserId &&
             Number(employee.recordset[0]?.OwnerAdminUserId) !== command.project.fkInChargeUserId) {
-          throw new ApiError(403, "Choose your Management user (Admin) as Studio In Charge.");
+          throw new ApiError(403, "Choose yourself or the employee profile owner as Studio In Charge.");
       }
       return;
     }
@@ -268,8 +274,7 @@ async function assertRecordScope(
       const ownerIsAssignedEmployee = command.enquiry.fkProjId !== null
         && await employeeHasAssignedProject(command.enquiry.fkOwnerUserId, command.enquiry.fkProjId);
       if (command.enquiry.fkOwnerUserId !== user.UserId
-          && !ownerIsAssignedEmployee
-          && user.AdminFlg !== "Y") {
+          && !ownerIsAssignedEmployee) {
         throw new ApiError(403, "Assign the enquiry to the selected project's assigned employee.");
       }
       return;
@@ -308,8 +313,7 @@ async function assertRecordScope(
     const ownerIsAssignedEmployee = command.enquiry.fkProjId !== null
       && await employeeHasAssignedProject(command.enquiry.fkOwnerUserId, command.enquiry.fkProjId);
     if (command.enquiry.fkOwnerUserId !== user.UserId
-        && !ownerIsAssignedEmployee
-        && user.AdminFlg !== "Y") {
+        && !ownerIsAssignedEmployee) {
       throw new ApiError(403, "Assign the enquiry to the selected project's assigned employee.");
     }
   }
@@ -506,8 +510,10 @@ router.post("/prism/commands", async (request, response) => {
       }
       const archiveAction = command.Operation === "restore" ? "edit" : "delete";
       await assertActionRight(user, archiveSection(command.EntityType), archiveAction);
+      const archiveScope = await getPrismMenuScope(user, archiveSection(command.EntityType));
+      if (!archiveScope) throw new ApiError(403, "You do not have access to this Archive section.");
       failureStage = "execute-archive";
-      const affectedId = await executePrismCommand(user, command);
+      const affectedId = await executePrismCommand(user, command, archiveScope);
       failureStage = "reload-workspace";
       const snapshot = await loadPrismSnapshot(user);
       response.json({
@@ -617,7 +623,7 @@ router.post("/prism/commands", async (request, response) => {
       command.interaction.Attachments = staged.attachments;
     }
     failureStage = "execute-command";
-    const affectedId = await executePrismCommand(user, command);
+    const affectedId = await executePrismCommand(user, command, scope);
     attachmentCommandCommitted = true;
     failureStage = "reload-workspace";
     const snapshot = await loadPrismSnapshot(user);

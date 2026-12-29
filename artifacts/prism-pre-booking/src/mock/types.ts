@@ -16,6 +16,15 @@ export interface MktUser {
   OwnerAdminUserId?: number | null;
 }
 
+export interface EmployeeDirectoryEntry {
+  EmployeeId: number;
+  EmployeeName: string;
+  ContactNumber: string;
+  AccountUserId: number | null;
+  OwnerAdminUserId: number;
+  ArchivedFlg: YN;
+}
+
 export interface Customer extends Audit {
   CustId: number;
   CustName: string;
@@ -277,10 +286,12 @@ export interface Db {
     gst: string;
   };
   menus: string[];
+  menuScopes: Record<string, "own" | "all">;
   actionPermissions: string[];
   archiveItems: ArchiveItem[];
   archivedKeys: string[];
   users: MktUser[];
+  employees: EmployeeDirectoryEntry[];
   customers: Customer[];
   contacts: Contact[];
   projects: Project[];

@@ -10,6 +10,7 @@ import { ApiError, requirePrismPool } from "../lib/prism-database";
 import { loadCurrentWebUser } from "../lib/prism-web-users";
 import { companyIsolationInstalled } from "../lib/prism-company";
 import { employeeStorageInstalled } from "../lib/prism-employees";
+import { getPrismMenuScope } from "../lib/prism-repository";
 import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
@@ -53,8 +54,8 @@ router.get("/prism/analytics", async (request, response): Promise<void> => {
       return;
     }
     const user = await loadCurrentWebUser(session.UserId, session.CompanyId);
-    if (!user || user.AdminFlg !== "Y") {
-      response.status(403).json({ error: "Management (Admin) access is required to view analytics." });
+    if (!user || !(await getPrismMenuScope(user, "users"))) {
+      response.status(403).json({ error: "Users-section access is required to view analytics." });
       return;
     }
     if (!user.CompanyId) {
@@ -84,7 +85,8 @@ router.get("/prism/analytics", async (request, response): Promise<void> => {
         AND OBJECT_ID(N'mkt.PRB_EnquiryInteraction', N'U') IS NOT NULL
         AND OBJECT_ID(N'mkt.PRB_QuoteMain', N'U') IS NOT NULL
         AND OBJECT_ID(N'mkt.PRB_ProjectMkt', N'U') IS NOT NULL
-        AND OBJECT_ID(N'mkt.PRB_WebUser', N'U') IS NOT NULL
+        AND OBJECT_ID(N'mkt.PRB_WebLogin', N'U') IS NOT NULL
+        AND OBJECT_ID(N'dbo.mUser', N'U') IS NOT NULL
         AND OBJECT_ID(N'dbo.mCustomer', N'U') IS NOT NULL
         AND OBJECT_ID(N'dbo.mProject', N'U') IS NOT NULL
         AND OBJECT_ID(N'dbo.mProjectStatus', N'U') IS NOT NULL
@@ -156,15 +158,16 @@ router.get("/prism/analytics", async (request, response): Promise<void> => {
         )`
       : "";
     const employeeJoin = employeesReady
-      ? "LEFT JOIN mkt.Employee AS employee ON employee.WebUserId=marketingUser.WebUserId"
+      ? "LEFT JOIN mkt.Employee AS employee ON employee.WebUserId=marketingUser.pkUserId"
       : "";
     const employeeVisibility = employeesReady
-      ? "AND (employee.EmployeeId IS NULL OR (employee.OwnerAdminUserId=@actorId AND employee.ArchivedFlg='N'))"
+      ? "AND (employee.EmployeeId IS NULL OR ((employee.OwnerAdminUserId=@actorId OR employee.WebUserId=@actorId) AND employee.ArchivedFlg='N'))"
       : "";
     const followUpEmployeeVisibility = employeesReady
       ? `AND NOT EXISTS (
           SELECT 1 FROM mkt.Employee AS hiddenEmployee
           WHERE hiddenEmployee.WebUserId=e.fkOwnerUserId
+            AND hiddenEmployee.WebUserId<>@actorId
             AND (hiddenEmployee.OwnerAdminUserId<>@actorId OR hiddenEmployee.ArchivedFlg='Y')
         )`
       : "";
@@ -172,7 +175,7 @@ router.get("/prism/analytics", async (request, response): Promise<void> => {
       ? `AND EXISTS (
           SELECT 1 FROM mkt.PRB_CompanyMembership AS companyMember
           WHERE companyMember.fkCompanyId=@companyId
-            AND companyMember.fkWebUserId=marketingUser.WebUserId
+            AND companyMember.fkWebUserId=marketingUser.pkUserId
         )`
       : "";
     const journeyProjectCompany = companiesReady
@@ -194,17 +197,19 @@ router.get("/prism/analytics", async (request, response): Promise<void> => {
       ? `AND NOT EXISTS (
           SELECT 1 FROM mkt.Employee AS hiddenMarketingOwner
           WHERE hiddenMarketingOwner.WebUserId=e.fkOwnerUserId
+            AND hiddenMarketingOwner.WebUserId<>@actorId
             AND (hiddenMarketingOwner.OwnerAdminUserId<>@actorId OR hiddenMarketingOwner.ArchivedFlg='Y')
         )`
       : "";
     const projectOwnerName = employeesReady
       ? `CASE
           WHEN projectEmployee.EmployeeId IS NULL
-            OR (projectEmployee.OwnerAdminUserId=@actorId AND projectEmployee.ArchivedFlg='N')
-          THEN COALESCE(projectWebUser.DisplayName, projectLegacyUser.UserName)
+            OR ((projectEmployee.OwnerAdminUserId=@actorId OR projectEmployee.WebUserId=@actorId)
+              AND projectEmployee.ArchivedFlg='N')
+          THEN COALESCE(projectWebUser.UserName, projectLegacyUser.UserName)
           ELSE NULL
         END`
-      : "COALESCE(projectWebUser.DisplayName, projectLegacyUser.UserName)";
+      : "COALESCE(projectWebUser.UserName, projectLegacyUser.UserName)";
     const effectiveProjectStatus = (marketingStatus: string, desktopStatus: string) => `CASE
       WHEN ${desktopStatus}=N'Closed' THEN N'Closed'
       WHEN ${desktopStatus} IN (N'Complete', N'ProfInv', N'Invoice', N'Paid') THEN N'Work Done'
@@ -332,7 +337,7 @@ router.get("/prism/analytics", async (request, response): Promise<void> => {
         ORDER BY COUNT_BIG(*) DESC, status
       `),
       makeRequest().query<SqlRow>(`
-        SELECT marketingUser.WebUserId AS userId, marketingUser.DisplayName AS name,
+        SELECT marketingUser.pkUserId AS userId, marketingUser.UserName AS name,
           SUM(CASE WHEN e.pkEnquiryId IS NOT NULL
             AND e.EnqDate >= @fromDate AND e.EnqDate < DATEADD(day, 1, @toDate)
             THEN 1 ELSE 0 END) AS enquiriesCreated,
@@ -357,33 +362,34 @@ router.get("/prism/analytics", async (request, response): Promise<void> => {
             THEN e.ExpectedValue ELSE 0 END) AS expectedPipelineValue,
           (SELECT COUNT_BIG(*) FROM mkt.PRB_EnquiryInteraction AS teamInteraction
            INNER JOIN mkt.PRB_Enquiry AS interactionEnquiry ON interactionEnquiry.pkEnquiryId=teamInteraction.fkEnquiryId
-           WHERE teamInteraction.fkInteractionUserId=marketingUser.WebUserId
+            WHERE teamInteraction.fkInteractionUserId=marketingUser.pkUserId
              AND teamInteraction.InteractionDate >= @fromDate AND teamInteraction.InteractionDate < DATEADD(day, 1, @toDate)
              AND teamInteraction.Kind IN (N'message', N'call')
              AND teamInteraction.Direction IS NOT NULL
              ${notCorrectedInteraction("teamInteraction")}
              ${companyInteraction.replaceAll("i.", "teamInteraction.")} ${companyEnquiry.replaceAll("e.", "interactionEnquiry.")} ${archiveEnquiry.replaceAll("e.", "interactionEnquiry.")}) AS loggedInteractions
-        FROM mkt.PRB_WebUser AS marketingUser
+         FROM dbo.mUser AS marketingUser
+         INNER JOIN mkt.PRB_WebLogin AS marketingLogin
+           ON marketingLogin.fkLoginUserId=marketingUser.pkUserId AND marketingLogin.ActiveFlg='Y'
         ${employeeJoin}
-        LEFT JOIN mkt.PRB_Enquiry AS e ON e.fkOwnerUserId=marketingUser.WebUserId
+         LEFT JOIN mkt.PRB_Enquiry AS e ON e.fkOwnerUserId=marketingUser.pkUserId
           ${companyEnquiry} ${archiveEnquiry}
-        WHERE marketingUser.ActiveFlg='Y'
-          AND marketingUser.MarketingFlg='Y'
+         WHERE marketingUser.Active='Y'
           ${companyMembership}
           ${employeeVisibility}
-        GROUP BY marketingUser.WebUserId, marketingUser.DisplayName
-        ORDER BY enquiriesCreated DESC, marketingUser.DisplayName
+         GROUP BY marketingUser.pkUserId, marketingUser.UserName
+         ORDER BY enquiriesCreated DESC, marketingUser.UserName
       `),
       makeRequest().query<SqlRow>(`
         SELECT TOP (20) e.pkEnquiryId AS enquiryId, e.EnqNo AS enquiryNo,
           client.CustName AS clientName, LTRIM(RTRIM(e.Stage)) AS stage,
-          COALESCE(webUser.DisplayName, legacyUser.UserName, N'Unknown owner') AS ownerName,
+          COALESCE(webUser.UserName, legacyUser.UserName, N'Unknown owner') AS ownerName,
           CONVERT(char(10), e.NextFollowUpDate, 23) AS nextFollowUpDate,
           DATEDIFF(day, CONVERT(date, e.NextFollowUpDate), CONVERT(date, GETDATE())) AS daysOverdue,
           e.ExpectedValue AS expectedValue
         FROM mkt.PRB_Enquiry AS e
         INNER JOIN dbo.mCustomer AS client ON client.pkCustId=e.fkCustId
-        LEFT JOIN mkt.PRB_WebUser AS webUser ON webUser.WebUserId=e.fkOwnerUserId
+        LEFT JOIN dbo.mUser AS webUser ON webUser.pkUserId=e.fkOwnerUserId
         LEFT JOIN dbo.mUser AS legacyUser ON legacyUser.pkUserId=e.fkOwnerUserId
         WHERE LTRIM(RTRIM(e.Stage)) NOT IN (N'Won', N'Lost')
           AND e.NextFollowUpDate IS NOT NULL
@@ -394,7 +400,7 @@ router.get("/prism/analytics", async (request, response): Promise<void> => {
       makeRequest().query<SqlRow>(`
         SELECT TOP (100) e.pkEnquiryId AS enquiryId, e.EnqNo AS enquiryNo,
           client.pkCustId AS clientId, client.CustName AS clientName,
-          COALESCE(marketingUser.DisplayName, marketingLegacyUser.UserName, N'Unknown owner') AS marketingOwner,
+          COALESCE(marketingUser.UserName, marketingLegacyUser.UserName, N'Unknown owner') AS marketingOwner,
           LTRIM(RTRIM(e.Stage)) AS enquiryStage,
           e.ExpectedValue AS expectedValue,
           CONVERT(char(10), e.NextFollowUpDate, 23) AS nextFollowUpDate,
@@ -404,7 +410,7 @@ router.get("/prism/analytics", async (request, response): Promise<void> => {
           ${projectOwnerName} AS projectOwner
         FROM mkt.PRB_Enquiry AS e
         INNER JOIN dbo.mCustomer AS client ON client.pkCustId=e.fkCustId
-        LEFT JOIN mkt.PRB_WebUser AS marketingUser ON marketingUser.WebUserId=e.fkOwnerUserId
+        LEFT JOIN dbo.mUser AS marketingUser ON marketingUser.pkUserId=e.fkOwnerUserId
         LEFT JOIN dbo.mUser AS marketingLegacyUser ON marketingLegacyUser.pkUserId=e.fkOwnerUserId
         OUTER APPLY (
           SELECT TOP (1) journeyCandidate.pkProjId AS projectId,
@@ -422,7 +428,7 @@ router.get("/prism/analytics", async (request, response): Promise<void> => {
             journeyCandidate.pkProjId DESC
         ) AS journeyProject
         ${employeesReady ? "LEFT JOIN mkt.Employee AS projectEmployee ON projectEmployee.WebUserId=journeyProject.projectOwnerId" : ""}
-        LEFT JOIN mkt.PRB_WebUser AS projectWebUser ON projectWebUser.WebUserId=journeyProject.projectOwnerId
+        LEFT JOIN dbo.mUser AS projectWebUser ON projectWebUser.pkUserId=journeyProject.projectOwnerId
         LEFT JOIN dbo.mUser AS projectLegacyUser ON projectLegacyUser.pkUserId=journeyProject.projectOwnerId
         WHERE LTRIM(RTRIM(e.Stage))<>N'Lost'
           ${companyEnquiry} ${archiveEnquiry} ${journeyOwnerVisibility}

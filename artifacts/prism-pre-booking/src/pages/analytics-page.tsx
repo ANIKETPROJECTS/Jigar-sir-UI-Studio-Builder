@@ -7,7 +7,7 @@ import { Link } from 'wouter';
 import { Activity, AlertCircle, ArrowDownToLine, BriefcaseBusiness, CalendarDays, ChartNoAxesCombined, Clock3, FileText, Handshake, RefreshCw, Printer, UsersRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useUi } from '@/mock/store';
+import { useDb, useUi } from '@/mock/store';
 import { cn } from '@/lib/utils';
 import './analytics-page.css';
 
@@ -181,6 +181,8 @@ function StateNotice({ onRetry, error }: { onRetry: () => void; error?: unknown 
 
 export default function AnalyticsPage() {
   const ui = useUi();
+  const db = useDb();
+  const hasAnalyticsAccess = db.menus.includes('analytics');
   const [range, setRange] = useState(() => {
     const to = new Date();
     const from = new Date();
@@ -194,7 +196,7 @@ export default function AnalyticsPage() {
   const query = useGetPrismAnalytics(params, {
     query: {
       queryKey: getGetPrismAnalyticsQueryKey(params),
-      enabled: ui.role === 'Admin',
+      enabled: hasAnalyticsAccess,
       staleTime: 5 * 60 * 1000,
       refetchOnWindowFocus: false,
       refetchInterval: refreshMs || false,
@@ -245,13 +247,13 @@ export default function AnalyticsPage() {
   const clientJourney = data?.clientJourney ?? [];
   const monthly = data?.monthlyTrend ?? [];
 
-  if (ui.role !== 'Admin') {
+  if (!hasAnalyticsAccess) {
     return (
       <div className="analytics-page flex h-full items-center justify-center px-4 py-8" data-testid="analytics-access-denied">
         <div className="analytics-surface max-w-md rounded-2xl border p-7 text-center">
           <span className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-primary/10 text-primary"><ChartNoAxesCombined className="h-5 w-5" /></span>
-          <h1 className="text-lg font-semibold">Management access required</h1>
-          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">PRISM analytics is available to Management administrators only.</p>
+          <h1 className="text-lg font-semibold">Analytics access required</h1>
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">Your account does not have access to PRISM analytics.</p>
         </div>
       </div>
     );

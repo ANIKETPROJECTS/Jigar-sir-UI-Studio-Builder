@@ -1,16 +1,14 @@
 import sql from "mssql";
 import { ApiError, requirePrismPool } from "./prism-database";
 
-const sharedEmployeeMenus = new Set(["clients", "contacts", "projects"]);
-
 export type EmployeeMenuScope = "own" | "all";
 
 export function resolveEmployeeMenuScope(
-  isAdmin: boolean,
-  isEmployee: boolean,
-  menuCode: string,
+  _isAdmin: boolean,
+  _isEmployee: boolean,
+  _menuCode: string,
 ): EmployeeMenuScope {
-  return isAdmin || (isEmployee && sharedEmployeeMenus.has(menuCode)) ? "all" : "own";
+  return "own";
 }
 
 export function canEmployeeSelfAssignProject(
@@ -51,11 +49,10 @@ export function assertEmployeeOwner(ownerId: number, actorId: number): void {
 // company-wide client/project menu scope and are filtered by company instead.
 export function canAccessProject(
   userId: number,
-  isAdmin: boolean,
   creatorUserId: number,
   assignedEmployeeUserId: number | null,
 ): boolean {
-  return isAdmin || creatorUserId === userId || assignedEmployeeUserId === userId;
+  return creatorUserId === userId || assignedEmployeeUserId === userId;
 }
 
 // This is an assignment check for Workspace ownership and related workflows,
@@ -69,14 +66,13 @@ export function canEmployeeAccessAssignedProject(
 
 export function canManageProjectEmployeeAssignment(
   userId: number,
-  isAdmin: boolean,
   assignedByAdminUserId: number,
   assignedEmployeeUserId: number,
   employeeOwnerAdminUserId?: number | null,
 ): boolean {
-  return isAdmin
-    ? assignedByAdminUserId === userId || employeeOwnerAdminUserId === userId
-    : false;
+  return assignedByAdminUserId === userId
+    || assignedEmployeeUserId === userId
+    || employeeOwnerAdminUserId === userId;
 }
 
 export async function employeeStorageInstalled(): Promise<boolean> {

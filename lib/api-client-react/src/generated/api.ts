@@ -79,7 +79,7 @@ export const getListPrismUsersUrl = () => {
 }
 
 /**
- * @summary List web users and their section access
+ * @summary List legacy accounts and employee profiles
  */
 export const listPrismUsers = async ( options?: Parameters<typeof customFetch>[1]): Promise<ManagedWebUser[]> => {
 
@@ -150,7 +150,7 @@ export function useListPrismUsers<TData = Awaited<ReturnType<typeof listPrismUse
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary List web users and their section access
+ * @summary List legacy accounts and employee profiles
  */
 
 export function useListPrismUsers<TData = Awaited<ReturnType<typeof listPrismUsers>>, TError = ErrorType<unknown>>(
@@ -180,7 +180,7 @@ export const getSavePrismUserUrl = () => {
 }
 
 /**
- * @summary Create or update a web user
+ * @summary Configure an existing legacy account or save an employee profile
  */
 export const savePrismUser = async (managedWebUserInput: ManagedWebUserInput, options?: Parameters<typeof customFetch>[1]): Promise<ManagedWebUser> => {
 
@@ -246,7 +246,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SavePrismUserMutationVariables = {data: BodyType<ManagedWebUserInput>}
 
     /**
- * @summary Create or update a web user
+ * @summary Configure an existing legacy account or save an employee profile
  */
 export const useSavePrismUser = <TError = ErrorType<unknown>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof savePrismUser>>, TError,SavePrismUserMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -268,7 +268,7 @@ export const getArchivePrismEmployeeUrl = () => {
 }
 
 /**
- * @summary Archive or restore an administrator-owned employee account
+ * @summary Archive or restore an employee profile
  */
 export const archivePrismEmployee = async (employeeArchiveInput: EmployeeArchiveInput, options?: Parameters<typeof customFetch>[1]): Promise<ManagedWebUser> => {
 
@@ -334,7 +334,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ArchivePrismEmployeeMutationVariables = {data: BodyType<EmployeeArchiveInput>}
 
     /**
- * @summary Archive or restore an administrator-owned employee account
+ * @summary Archive or restore an employee profile
  */
 export const useArchivePrismEmployee = <TError = ErrorType<unknown>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof archivePrismEmployee>>, TError,ArchivePrismEmployeeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
