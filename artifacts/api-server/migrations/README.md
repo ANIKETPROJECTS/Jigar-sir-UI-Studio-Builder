@@ -35,7 +35,12 @@ Migrations 017 and 018 are additional DBA-review scripts, not scripts the
 application runs. Migration 017 links PRISM accounts to existing `dbo.mUser`
 rows, permits accountless employee profiles, backfills profiles for existing
 web logins, and adds account foreign keys. It does not change `dbo.mUser` or its
-passwords, and it does not reset existing PRISM rights. For a fresh install,
+passwords. Within its transaction, it removes sign-ins, rights, memberships,
+and assignments that point to missing legacy accounts, sets invalid employee
+account links to NULL, and removes employee profiles whose owner account no
+longer exists. Later migration errors roll these cleanup changes back. Review
+this cleanup before running the script.
+It does not reset rights belonging to valid accounts. For a fresh install,
 migration 003 does not grant sections based on `AdminFlg`, and migration 005
 does not grant delete actions based on `AdminFlg`; the bootstrap account gets
 its initial access separately. Review existing `PRB_UserRights` and

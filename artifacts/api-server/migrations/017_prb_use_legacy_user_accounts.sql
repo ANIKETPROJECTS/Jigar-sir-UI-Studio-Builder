@@ -30,6 +30,133 @@ BEGIN TRY
      OR OBJECT_ID(N'mkt.PRB_UserRights', N'U') IS NULL
      OR OBJECT_ID(N'mkt.PRB_CompanyMembership', N'U') IS NULL
     RAISERROR ('The legacy user, web login, or employee table is missing.', 16, 1);
+  IF COL_LENGTH(N'mkt.Employee', N'WebUserId') IS NULL
+     OR COL_LENGTH(N'mkt.Employee', N'fkCompId') IS NULL
+    RAISERROR ('The employee account or company columns are missing.', 16, 1);
+
+  DECLARE @InitialDropForeignKeys nvarchar(max) = N'';
+  SELECT @InitialDropForeignKeys = @InitialDropForeignKeys
+    + N'ALTER TABLE ' + QUOTENAME(OBJECT_SCHEMA_NAME(fk.parent_object_id))
+    + N'.' + QUOTENAME(OBJECT_NAME(fk.parent_object_id))
+    + N' DROP CONSTRAINT ' + QUOTENAME(fk.name) + N';'
+  FROM sys.foreign_keys AS fk
+  WHERE fk.referenced_object_id=OBJECT_ID(N'mkt.PRB_WebUser');
+  IF @InitialDropForeignKeys<>N'' EXEC sys.sp_executesql @InitialDropForeignKeys;
+
+  SET @InitialDropForeignKeys=N'';
+  SELECT @InitialDropForeignKeys = @InitialDropForeignKeys
+    + N'ALTER TABLE ' + QUOTENAME(OBJECT_SCHEMA_NAME(fk.parent_object_id))
+    + N'.' + QUOTENAME(OBJECT_NAME(fk.parent_object_id))
+    + N' DROP CONSTRAINT ' + QUOTENAME(fk.name) + N';'
+  FROM sys.foreign_keys AS fk
+  INNER JOIN sys.foreign_key_columns AS fkc ON fkc.constraint_object_id=fk.object_id
+  INNER JOIN sys.columns AS referencedColumn
+    ON referencedColumn.object_id=fkc.referenced_object_id
+   AND referencedColumn.column_id=fkc.referenced_column_id
+  WHERE fk.referenced_object_id=OBJECT_ID(N'mkt.Employee')
+    AND referencedColumn.name=N'WebUserId';
+  IF @InitialDropForeignKeys<>N'' EXEC sys.sp_executesql @InitialDropForeignKeys;
+
+  IF EXISTS (
+    SELECT 1 FROM sys.foreign_keys
+    WHERE parent_object_id=OBJECT_ID(N'mkt.Employee')
+      AND name=N'FK_Employee_CompanyMembership'
+  )
+    ALTER TABLE mkt.Employee DROP CONSTRAINT FK_Employee_CompanyMembership;
+  IF EXISTS (
+    SELECT 1 FROM sys.key_constraints
+    WHERE parent_object_id=OBJECT_ID(N'mkt.Employee')
+      AND name=N'UQ_Employee_WebUser'
+  )
+    ALTER TABLE mkt.Employee DROP CONSTRAINT UQ_Employee_WebUser;
+  IF EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id=OBJECT_ID(N'mkt.Employee')
+      AND name=N'UX_Employee_WebUserId'
+  )
+    DROP INDEX UX_Employee_WebUserId ON mkt.Employee;
+  IF EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id=OBJECT_ID(N'mkt.Employee')
+      AND name=N'IX_Employee_Owner'
+  )
+    DROP INDEX IX_Employee_Owner ON mkt.Employee;
+  ALTER TABLE mkt.Employee ALTER COLUMN WebUserId bigint NULL;
+  UPDATE employee SET WebUserId=NULL
+  FROM mkt.Employee AS employee
+  LEFT JOIN dbo.mUser AS prismUser ON prismUser.pkUserId=employee.WebUserId
+  WHERE employee.WebUserId IS NOT NULL AND prismUser.pkUserId IS NULL;
+
+  /*
+    Old PRISM-only accounts cannot be converted into dbo.mUser accounts.
+    Remove only their web sign-in, permissions, memberships, and assignments.
+    Preserve employee profiles whose owner is a real dbo.mUser; discard only
+    profiles whose owner no longer exists. All cleanup is inside this
+    transaction, so any later preflight failure rolls it back.
+  */
+  IF OBJECT_ID(N'mkt.PRB_ProjectEmployee', N'U') IS NOT NULL
+    DELETE assignment
+    FROM mkt.PRB_ProjectEmployee AS assignment
+    WHERE NOT EXISTS (SELECT 1 FROM dbo.mUser WHERE pkUserId=assignment.fkEmployeeWebUserId)
+       OR NOT EXISTS (SELECT 1 FROM dbo.mUser WHERE pkUserId=assignment.fkAssignedByAdminUserId)
+       OR EXISTS (
+         SELECT 1 FROM mkt.Employee AS employee
+         WHERE employee.WebUserId=assignment.fkEmployeeWebUserId
+           AND NOT EXISTS (
+             SELECT 1 FROM dbo.mUser AS ownerUser
+             WHERE ownerUser.pkUserId=employee.OwnerAdminUserId
+           )
+       );
+
+  IF OBJECT_ID(N'mkt.PRB_PreProjectEmployee', N'U') IS NOT NULL
+    DELETE assignment
+    FROM mkt.PRB_PreProjectEmployee AS assignment
+    WHERE NOT EXISTS (SELECT 1 FROM dbo.mUser WHERE pkUserId=assignment.fkEmployeeWebUserId)
+       OR NOT EXISTS (SELECT 1 FROM dbo.mUser WHERE pkUserId=assignment.fkAssignedByAdminUserId)
+       OR EXISTS (
+         SELECT 1 FROM mkt.Employee AS employee
+         WHERE employee.WebUserId=assignment.fkEmployeeWebUserId
+           AND NOT EXISTS (
+             SELECT 1 FROM dbo.mUser AS ownerUser
+             WHERE ownerUser.pkUserId=employee.OwnerAdminUserId
+           )
+       );
+
+  DELETE employee
+  FROM mkt.Employee AS employee
+  WHERE NOT EXISTS (
+    SELECT 1 FROM dbo.mUser AS ownerUser
+    WHERE ownerUser.pkUserId=employee.OwnerAdminUserId
+  );
+
+  IF OBJECT_ID(N'mkt.PRB_ActionRights', N'U') IS NOT NULL
+    DELETE rights
+    FROM mkt.PRB_ActionRights AS rights
+    WHERE NOT EXISTS (
+      SELECT 1 FROM dbo.mUser AS prismUser
+      WHERE prismUser.pkUserId=rights.fkRightsUserId
+    );
+
+  DELETE rights
+  FROM mkt.PRB_UserRights AS rights
+  WHERE NOT EXISTS (
+    SELECT 1 FROM dbo.mUser AS prismUser
+    WHERE prismUser.pkUserId=rights.fkRightsUserId
+  );
+
+  DELETE membership
+  FROM mkt.PRB_CompanyMembership AS membership
+  WHERE NOT EXISTS (
+    SELECT 1 FROM dbo.mUser AS prismUser
+    WHERE prismUser.pkUserId=membership.fkWebUserId
+  );
+
+  DELETE login
+  FROM mkt.PRB_WebLogin AS login
+  WHERE NOT EXISTS (
+    SELECT 1 FROM dbo.mUser AS prismUser
+    WHERE prismUser.pkUserId=login.fkLoginUserId
+  );
 
   IF EXISTS (
     SELECT 1 FROM mkt.PRB_WebLogin AS login
@@ -144,6 +271,13 @@ BEGIN TRY
       CREATE UNIQUE INDEX UX_Employee_WebUserId
         ON mkt.Employee (WebUserId)
         WHERE WebUserId IS NOT NULL;
+    IF NOT EXISTS (
+      SELECT 1 FROM sys.indexes
+      WHERE object_id=OBJECT_ID(N'mkt.Employee')
+        AND name=N'IX_Employee_Owner'
+    )
+      CREATE INDEX IX_Employee_Owner
+        ON mkt.Employee (OwnerAdminUserId, WebUserId);
 
     IF NOT EXISTS (
       SELECT 1 FROM sys.foreign_keys
@@ -152,6 +286,15 @@ BEGIN TRY
     )
       ALTER TABLE mkt.Employee WITH CHECK ADD CONSTRAINT FK_Employee_MUser
         FOREIGN KEY (WebUserId) REFERENCES dbo.mUser (pkUserId);
+
+    IF NOT EXISTS (
+      SELECT 1 FROM sys.foreign_keys
+      WHERE parent_object_id=OBJECT_ID(N'mkt.Employee')
+        AND name=N'FK_Employee_CompanyMembership'
+    )
+      ALTER TABLE mkt.Employee WITH CHECK ADD CONSTRAINT FK_Employee_CompanyMembership
+        FOREIGN KEY (fkCompId, WebUserId)
+        REFERENCES mkt.PRB_CompanyMembership (fkCompanyId, fkWebUserId);
 
     IF NOT EXISTS (
       SELECT 1 FROM sys.foreign_keys

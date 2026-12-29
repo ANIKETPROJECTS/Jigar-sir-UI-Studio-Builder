@@ -38,7 +38,11 @@ test("current migrations target a selected database without SQLCMD or USE", () =
     assert.doesNotMatch(sql, /^\s*USE\s+\[/im, `${path} must not switch databases`);
 
     const executableSql = withoutComments(sql);
-    if (!path.endsWith("016_prb_retire_web_client_tables.sql") && !path.endsWith("018_prb_drop_webuser.sql")) {
+    if (
+      !path.endsWith("016_prb_retire_web_client_tables.sql")
+      && !path.endsWith("017_prb_use_legacy_user_accounts.sql")
+      && !path.endsWith("018_prb_drop_webuser.sql")
+    ) {
       assert.doesNotMatch(executableSql, /^\s*DELETE\s+(?:[\w]+\s+FROM|FROM)\b/im, `${path} must not delete rows`);
       assert.doesNotMatch(executableSql, /^\s*TRUNCATE\b/im, `${path} must not truncate data`);
       assert.doesNotMatch(executableSql, /^\s*DROP\s+(?:TABLE|DATABASE|SCHEMA)\b/im, `${path} must not drop data objects`);
@@ -58,6 +62,9 @@ test("account migration points runtime identities at dbo.mUser and never alters 
   assert.match(sql, /PRB_WebLogin_MUser/);
   assert.match(sql, /PRB_UserRights_MUser/);
   assert.match(sql, /VersionNo=17/);
+  assert.match(sql, /DELETE login[\s\S]*PRB_WebLogin AS login[\s\S]*NOT EXISTS/i);
+  assert.match(sql, /DELETE membership[\s\S]*PRB_CompanyMembership AS membership[\s\S]*NOT EXISTS/i);
+  assert.match(sql, /DELETE employee[\s\S]*mkt\.Employee AS employee[\s\S]*OwnerAdminUserId/i);
   assert.doesNotMatch(sql, /UPDATE\s+dbo\.mUser/i);
   assert.doesNotMatch(sql, /DELETE\s+FROM\s+dbo\.mUser/i);
   assert.doesNotMatch(sql, /DROP\s+TABLE\s+mkt\.PRB_WebUser/i);
