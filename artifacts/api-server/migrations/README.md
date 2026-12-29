@@ -136,6 +136,16 @@ before approving the customer installation:
     together. It changes permissions only and creates no accounts. The desktop
     password is stored as entered in `dbo.mUser.UserPwd`; review this exposure
     and the schema guard before a DBA runs it.
+17. `022_prb_retire_company_membership.sql` — verifies that company assignments
+    match `dbo.mUser.fkCompId`, removes employee foreign keys to
+    `mkt.PRB_CompanyMembership`, adds an employee foreign key to `dbo.mCompany`,
+    and drops only `mkt.PRB_CompanyMembership`. The application no longer reads
+    or writes that table; `mkt.PRB_CompanyRecord` remains in use. This removes
+    the membership mapping rows permanently. Back up and rehearse the script on
+    a restored database, stop the API, then run it only after DBA review and
+    after checking that its consistency checks pass. Start the updated
+    application only after the migration succeeds. The application never runs
+    this script.
 
 After each file, confirm success before opening the next. Existing-schema
 upgrades 009–011 are not part of the clean-install order. Use them only after

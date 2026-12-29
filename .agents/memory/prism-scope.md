@@ -69,13 +69,13 @@ All project lifecycle stages, including Discussion, must be stored in `dbo.mProj
 **Why:** The user chose the legacy project master as the only project master and wants one assignment table for every project stage.
 **How to apply:** Keep the project ID stable across enquiry conversion, preserve assignments and related marketing records, and require a valid `PRB_StatusMap` desktop status before inserting older pre-project rows into `dbo.mProject`.
 
-Company accounts and business records must be isolated. Administrators and other users may sign in only to a company they are assigned to; each company's user management and business records must be separate.
+Company accounts and business records must be isolated. Use `dbo.mUser.fkCompId` as the source of a credentialed user's company. Keep `mkt.PRB_CompanyRecord` for business-record ownership; the application must not depend on `mkt.PRB_CompanyMembership`.
 Web login IDs must remain globally unique across companies.
 All existing employees belong to the current company. Do not offer company administrator setup on the sign-in page when accounts already exist.
 
-**Why:** The user requested company selection at sign-in and explicitly chose separate business records for each company.
+**Why:** The user requested company isolation, confirmed that `dbo.mUser.fkCompId` already assigns users to companies, and explicitly chose to keep `mkt.PRB_CompanyRecord` while retiring `mkt.PRB_CompanyMembership`.
 
-**How to apply:** Enforce company membership and record isolation on the server, including direct API access, and preserve existing users and records during any migration. Do not treat a company dropdown alone as isolation.
+**How to apply:** Resolve user company access from `dbo.mUser.fkCompId` and enforce record isolation on the server, including direct API access. Keep `mkt.PRB_CompanyRecord` unchanged. Remove the membership table only through a reviewed, data-checked SQL Server migration; do not run database changes from the app-development environment.
 
 For the planned PRISM employee/account redesign, the user says all data in the new `mkt` tables can be deleted, so the redesign does not need to backfill or preserve current PRISM module records.
 

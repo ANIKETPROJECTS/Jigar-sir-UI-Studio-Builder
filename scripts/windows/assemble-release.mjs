@@ -127,6 +127,7 @@ try {
     "019_prb_use_legacy_project_master.sql",
     "020_prb_employee_permanent_delete.sql",
     "021_prb_employee_account_creation.sql",
+    "022_prb_retire_company_membership.sql",
   ]) {
     cpSync(join(migrationRoot, name), join(output, "database", "pending-review", name));
   }
@@ -144,7 +145,8 @@ try {
     "pending-review/018_prb_drop_webuser.sql, and",
     "pending-review/019_prb_use_legacy_project_master.sql, and",
     "pending-review/020_prb_employee_permanent_delete.sql, and",
-    "pending-review/021_prb_employee_account_creation.sql.",
+    "pending-review/021_prb_employee_account_creation.sql, and",
+    "pending-review/022_prb_retire_company_membership.sql.",
     "",
     "For a new web-module schema, use 001, 002, 003, 004, 005, 006, 007,",
     "012, 013, then 014. Review prerequisites and the target database before",
@@ -173,6 +175,10 @@ try {
     "and project assignments for archived-employee removal. It changes permissions",
     "only and deletes no data. Apply only after DBA review; the application never",
     "runs this migration.",
+    "",
+    "022 validates company links, then drops only mkt.PRB_CompanyMembership and",
+    "its mapping rows. Apply only after DBA review, backup, restored-database",
+    "rehearsal, with the API stopped; start the updated app after it succeeds.",
     "",
     "Existing-schema upgrade scripts 009-011 are intentionally not included.",
     "",
@@ -211,6 +217,8 @@ try {
     "Apply 017 and 018 only after DBA review, backup, and a restored-database rehearsal.",
     "database\\pending-review\\020 grants employee-profile and project-assignment DELETE permissions to the app role; it deletes no data.",
     "Apply 020 only after DBA review; the application never runs it.",
+    "database\\pending-review\\022 validates company links, then drops only mkt.PRB_CompanyMembership and its mapping rows.",
+    "Stop the API before 022; apply after DBA review, backup, and a restored-database rehearsal, then start the updated app.",
     "Do not run database scripts automatically or include customer credentials.",
     "Inspect built website assets before release for customer-specific content.",
     "The website includes prism-release-manifest.json with file hashes and a browser-console diagnostic for missing JavaScript/CSS assets.",

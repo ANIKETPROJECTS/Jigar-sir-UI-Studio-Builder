@@ -48,7 +48,7 @@ function mockTransaction(): Transaction {
         input(name: string, _type: unknown, value: unknown) { values[name] = value; return this; },
         async query(statement: string) {
           const inCompany = values.companyId === 1;
-          const allowed = statement.includes("PRB_CompanyMembership")
+          const allowed = statement.includes("dbo.mUser")
             ? inCompany && values.id === 10
             : inCompany && owned.some(row => row.EntityType === values.type && row.EntityId === values.id);
           return { recordset: allowed ? [{ found: 1 }] : [] };

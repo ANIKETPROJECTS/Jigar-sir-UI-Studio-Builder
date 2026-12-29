@@ -141,10 +141,10 @@ export async function insertPrbAudit(
     IF OBJECT_ID(N'mkt.PRB_CompanyAudit', N'U') IS NOT NULL
       AND EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo=12)
       EXEC sys.sp_executesql N'
-        IF NOT EXISTS (SELECT 1 FROM mkt.PRB_CompanyMembership WHERE fkWebUserId=@actor)
+        IF NOT EXISTS (SELECT 1 FROM dbo.mUser WHERE pkUserId=@actor)
           RAISERROR (''The audit actor does not have a company assignment.'', 16, 1);
         INSERT INTO mkt.PRB_CompanyAudit (LogId, fkCompanyId)
-        SELECT @id, fkCompanyId FROM mkt.PRB_CompanyMembership WHERE fkWebUserId=@actor;
+        SELECT @id, fkCompId FROM dbo.mUser WHERE pkUserId=@actor;
       ', N'@id bigint, @actor bigint', @id=@LogId, @actor=@UserId;
   `);
 }

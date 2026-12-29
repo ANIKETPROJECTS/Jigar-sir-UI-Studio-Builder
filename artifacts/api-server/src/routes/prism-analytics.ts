@@ -171,12 +171,8 @@ router.get("/prism/analytics", async (request, response): Promise<void> => {
             AND (hiddenEmployee.OwnerAdminUserId<>@actorId OR hiddenEmployee.ArchivedFlg='Y')
         )`
       : "";
-    const companyMembership = companiesReady
-      ? `AND EXISTS (
-          SELECT 1 FROM mkt.PRB_CompanyMembership AS companyMember
-          WHERE companyMember.fkCompanyId=@companyId
-            AND companyMember.fkWebUserId=marketingUser.pkUserId
-        )`
+    const companyUserScope = companiesReady
+      ? "AND marketingUser.fkCompId=@companyId"
       : "";
     const journeyProjectCompany = companiesReady
       ? `AND EXISTS (
@@ -375,7 +371,7 @@ router.get("/prism/analytics", async (request, response): Promise<void> => {
          LEFT JOIN mkt.PRB_Enquiry AS e ON e.fkOwnerUserId=marketingUser.pkUserId
           ${companyEnquiry} ${archiveEnquiry}
          WHERE marketingUser.Active='Y'
-          ${companyMembership}
+          ${companyUserScope}
           ${employeeVisibility}
          GROUP BY marketingUser.pkUserId, marketingUser.UserName
          ORDER BY enquiriesCreated DESC, marketingUser.UserName

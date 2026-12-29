@@ -141,10 +141,9 @@ router.post("/auth/bootstrap", async (request, response) => {
     const companiesReady = await companyIsolationInstalled();
     const existingLogins = await transaction.request().input("companyId", sql.BigInt, companyId).query<{ LoginCount: number }>(companiesReady ? `
       SELECT COUNT_BIG(*) AS LoginCount
-      FROM mkt.PRB_CompanyMembership AS membership WITH (UPDLOCK, HOLDLOCK)
-      INNER JOIN dbo.mUser AS prismUser ON prismUser.pkUserId=membership.fkWebUserId
+      FROM dbo.mUser AS prismUser WITH (UPDLOCK, HOLDLOCK)
       INNER JOIN mkt.PRB_WebLogin AS login ON login.fkLoginUserId=prismUser.pkUserId
-      WHERE membership.fkCompanyId=@companyId AND prismUser.AdminFlg='Y' AND prismUser.Active='Y'
+      WHERE prismUser.fkCompId=@companyId AND prismUser.AdminFlg='Y' AND prismUser.Active='Y'
     ` : `
       SELECT COUNT_BIG(*) AS [LoginCount] FROM [mkt].[PRB_WebLogin] WITH (UPDLOCK, HOLDLOCK)
     `);
@@ -174,7 +173,6 @@ router.post("/auth/bootstrap", async (request, response) => {
       const conflict = await transaction.request().input("id", sql.BigInt, user.UserId)
         .input("login", sql.VarChar(20), user.UserLoginId).query<{ conflict: number }>(`
           SELECT CASE WHEN EXISTS (SELECT 1 FROM mkt.PRB_WebLogin WHERE fkLoginUserId=@id)
-            OR EXISTS (SELECT 1 FROM mkt.PRB_CompanyMembership WHERE fkWebUserId=@id)
             OR EXISTS (SELECT 1 FROM dbo.mUser WHERE UserLoginId=@login AND pkUserId<>@id)
           THEN 1 ELSE 0 END AS conflict
         `);
@@ -201,8 +199,6 @@ router.post("/auth/bootstrap", async (request, response) => {
         .input("companyId", sql.BigInt, companyId)
         .input("userName", sql.NVarChar(200), user.UserName)
         .query(`
-          INSERT INTO mkt.PRB_CompanyMembership (fkCompanyId, fkWebUserId)
-          SELECT @companyId, @id WHERE NOT EXISTS (SELECT 1 FROM mkt.PRB_CompanyMembership WHERE fkWebUserId=@id);
           INSERT INTO mkt.Employee
             (WebUserId, EmployeeName, ContactNumber, OwnerAdminUserId, fkCompId,
              ArchivedFlg, CreatedAt, ModifiedAt)

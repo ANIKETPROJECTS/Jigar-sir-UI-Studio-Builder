@@ -49,6 +49,7 @@ async function authorize(request: Parameters<typeof getSessionUser>[0]) {
   if (!(await webUserManagementInstalled())) {
     throw new ApiError(503, "Run the reviewed user-account migration before managing users.");
   }
+  await companyIsolationInstalled();
   const user = await loadCurrentWebUser(session.UserId, session.CompanyId);
   if (!user || !(await getPrismMenuScope(user, "users"))) {
     throw new ApiError(403, "You do not have permission to manage users.");
@@ -59,7 +60,6 @@ async function authorize(request: Parameters<typeof getSessionUser>[0]) {
 async function listUsers(actorId: number, companyId: number): Promise<ManagedWebUser[]> {
   const pool = requirePrismPool();
   const employeesReady = await employeeStorageInstalled();
-  const companiesReady = await companyIsolationInstalled();
   const actionRightsReady = await pool.request().query<{ ready: number }>(`
     SELECT CASE WHEN OBJECT_ID(N'mkt.PRB_ActionRights', N'U') IS NOT NULL THEN 1 ELSE 0 END AS ready
   `);
@@ -85,7 +85,6 @@ async function listUsers(actorId: number, companyId: number): Promise<ManagedWeb
         ${employeesReady ? "LEFT JOIN mkt.Employee AS employee ON employee.WebUserId=prismUser.pkUserId" : ""}
         WHERE prismUser.fkCompId=@companyId
           ${employeesReady ? "AND (employee.EmployeeId IS NULL OR employee.OwnerAdminUserId=@actorId OR employee.WebUserId=@actorId)" : ""}
-          ${companiesReady ? "AND (webLogin.fkLoginUserId IS NULL OR EXISTS (SELECT 1 FROM mkt.PRB_CompanyMembership AS membership WHERE membership.fkWebUserId=prismUser.pkUserId AND membership.fkCompanyId=@companyId))" : ""}
         ORDER BY prismUser.UserName, prismUser.pkUserId, rights.MenuCode
       `),
     employeesReady
@@ -267,7 +266,6 @@ router.post("/prism/users", async (request, response) => {
     }
 
     const pool = requirePrismPool();
-    const companiesReady = await companyIsolationInstalled();
     transaction = new sql.Transaction(pool);
     await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
     const t = transaction;
@@ -488,27 +486,6 @@ router.post("/prism/users", async (request, response) => {
         .query(`
           UPDATE mkt.PRB_WebLogin SET ActiveFlg=@active, ModifiedDate=SYSUTCDATETIME()
           WHERE fkLoginUserId=@id
-        `);
-    }
-
-    if (companiesReady) {
-      const membership = await t.request()
-        .input("id", sql.BigInt, accountId)
-        .input("companyId", sql.BigInt, actor.CompanyId)
-        .query<{ invalid: number }>(`
-          SELECT CASE WHEN EXISTS (
-            SELECT 1 FROM mkt.PRB_CompanyMembership
-            WHERE fkWebUserId=@id AND fkCompanyId<>@companyId
-          ) THEN 1 ELSE 0 END AS invalid
-        `);
-      if (membership.recordset[0]?.invalid === 1) {
-        throw new ApiError(409, "This employee account belongs to a different company.");
-      }
-      await t.request().input("id", sql.BigInt, accountId)
-        .input("companyId", sql.BigInt, actor.CompanyId)
-        .query(`
-          IF NOT EXISTS (SELECT 1 FROM mkt.PRB_CompanyMembership WHERE fkWebUserId=@id)
-            INSERT INTO mkt.PRB_CompanyMembership (fkCompanyId, fkWebUserId) VALUES (@companyId, @id);
         `);
     }
 

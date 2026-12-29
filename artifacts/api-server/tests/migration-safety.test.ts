@@ -45,6 +45,7 @@ test("current migrations target a selected database without SQLCMD or USE", () =
       && !path.endsWith("019_prb_use_legacy_project_master.sql")
       && !path.endsWith("020_prb_employee_permanent_delete.sql")
       && !path.endsWith("021_prb_employee_account_creation.sql")
+      && !path.endsWith("022_prb_retire_company_membership.sql")
     ) {
       assert.doesNotMatch(executableSql, /^\s*DELETE\s+(?:[\w]+\s+FROM|FROM)\b/im, `${path} must not delete rows`);
       assert.doesNotMatch(executableSql, /^\s*TRUNCATE\b/im, `${path} must not truncate data`);
@@ -54,6 +55,31 @@ test("current migrations target a selected database without SQLCMD or USE", () =
       assert.doesNotMatch(executableSql, /^\s*UPDATE\s+(?:\[?dbo\]?\.|dbo\.)/im, `${path} must not update legacy dbo rows`);
     }
   }
+});
+
+test("runtime company scoping no longer depends on PRB_CompanyMembership", () => {
+  const sourceRoot = fileURLToPath(new URL("../src", import.meta.url));
+  for (const path of tsFiles(sourceRoot)) {
+    assert.doesNotMatch(readFileSync(path, "utf8"), /PRB_CompanyMembership/, `${path} must use dbo.mUser.fkCompId`);
+  }
+  const companySource = readFileSync(join(sourceRoot, "lib/prism-company.ts"), "utf8");
+  assert.match(companySource, /VersionNo=22/);
+  assert.match(companySource, /state\.objects === 3/);
+});
+
+test("company membership retirement validates mappings and drops only the module table", () => {
+  const sql = withoutComments(readFileSync(join(migrationRoot, "022_prb_retire_company_membership.sql"), "utf8"));
+  assert.match(sql, /DECLARE\s+@ExpectedDatabase\s+sysname/i);
+  assert.match(sql, /mkt\.PRB_SchemaVersion WHERE VersionNo=21/i);
+  assert.match(sql, /prismUser\.fkCompId<>membership\.fkCompanyId/i);
+  assert.match(sql, /company\.pkCompId IS NULL/i);
+  assert.match(sql, /ownerUser\.fkCompId<>employee\.fkCompId/i);
+  assert.match(sql, /FOREIGN KEY \(fkCompId\) REFERENCES dbo\.mCompany \(pkCompId\)/i);
+  assert.match(sql, /DROP TABLE mkt\.PRB_CompanyMembership/i);
+  assert.doesNotMatch(sql, /DROP TABLE\s+(?!mkt\.PRB_CompanyMembership)/i);
+  assert.doesNotMatch(sql, /^\s*UPDATE\s+(?:\[?dbo\]?\.|dbo\.)/im);
+  assert.doesNotMatch(sql, /^\s*DELETE\s+(?:\w+\s+FROM|FROM)\s+dbo\./im);
+  assert.match(sql, /VALUES \(22,\s*N'Retire company membership; use dbo\.mUser\.fkCompId'/i);
 });
 
 test("account migration points runtime identities at dbo.mUser and never alters desktop users", () => {

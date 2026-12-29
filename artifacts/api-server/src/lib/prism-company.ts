@@ -13,16 +13,15 @@ export async function listCompanies(): Promise<Array<{ id: number; name: string 
 
 export async function companyIsolationInstalled(): Promise<boolean> {
   const result = await requirePrismPool().request().query<{ marker: number; objects: number }>(`
-    SELECT CASE WHEN EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo=12) THEN 1 ELSE 0 END AS marker,
-      CASE WHEN OBJECT_ID(N'mkt.PRB_CompanyMembership', N'U') IS NULL THEN 0 ELSE 1 END
-      + CASE WHEN OBJECT_ID(N'mkt.PRB_CompanyRecord', N'U') IS NULL THEN 0 ELSE 1 END
+    SELECT CASE WHEN EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo=22) THEN 1 ELSE 0 END AS marker,
+      CASE WHEN OBJECT_ID(N'mkt.PRB_CompanyRecord', N'U') IS NULL THEN 0 ELSE 1 END
       + CASE WHEN OBJECT_ID(N'mkt.PRB_CompanyLookup', N'U') IS NULL THEN 0 ELSE 1 END
       + CASE WHEN OBJECT_ID(N'mkt.PRB_CompanyAudit', N'U') IS NULL THEN 0 ELSE 1 END AS objects
   `);
   const state = result.recordset[0];
-  if (state?.marker === 1 && state.objects === 4) return true;
+  if (state?.marker === 1 && state.objects === 3) return true;
   if (state?.marker !== 0 || state.objects !== 0)
-    throw new ApiError(503, "Company isolation is incomplete. Ask a database administrator to repair migration 012.");
+    throw new ApiError(503, "Company setup is incomplete. Ask a database administrator to review migrations 012 and 022.");
   return false;
 }
 
@@ -37,14 +36,14 @@ export async function resolveCompany(userId: number, requestedId?: number): Prom
     return requestedId === undefined || requestedId === companies[0]!.id ? companies[0]!.id : null;
   }
   if (!requestedId || !companies.some(company => company.id === requestedId)) return null;
-  const membership = await requirePrismPool().request()
+  const companyUser = await requirePrismPool().request()
     .input("userId", sql.BigInt, userId)
     .input("companyId", sql.BigInt, requestedId)
     .query<{ found: number }>(`
-      SELECT TOP (1) 1 AS found FROM mkt.PRB_CompanyMembership
-      WHERE fkWebUserId=@userId AND fkCompanyId=@companyId
+      SELECT TOP (1) 1 AS found FROM dbo.mUser
+      WHERE pkUserId=@userId AND fkCompId=@companyId
     `);
-  return membership.recordset.length ? requestedId : null;
+  return companyUser.recordset.length ? requestedId : null;
 }
 
 export async function assertCompanyRecord(
@@ -84,7 +83,7 @@ export async function registerCompanyRecord(
 export async function assertCompanyMember(transaction: Transaction, companyId: number, id: number | null | undefined): Promise<void> {
   if (!id) return;
   const result = await transaction.request().input("companyId", sql.BigInt, companyId).input("id", sql.BigInt, id)
-    .query("SELECT 1 FROM mkt.PRB_CompanyMembership WITH (UPDLOCK, HOLDLOCK) WHERE fkCompanyId=@companyId AND fkWebUserId=@id");
+    .query("SELECT 1 FROM dbo.mUser WITH (UPDLOCK, HOLDLOCK) WHERE fkCompId=@companyId AND pkUserId=@id");
   if (!result.recordset.length) throw new ApiError(404, "The selected user is not available in this company.");
 }
 

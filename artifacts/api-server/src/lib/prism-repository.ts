@@ -226,7 +226,6 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
         ${employeesReady ? "LEFT JOIN mkt.Employee AS employee ON employee.WebUserId=prismUser.pkUserId AND employee.ArchivedFlg='N'" : ""}
         WHERE prismUser.Active='Y'
           AND prismUser.fkCompId=@companyId
-          ${companiesReady ? "AND EXISTS (SELECT 1 FROM mkt.PRB_CompanyMembership AS membership WHERE membership.fkWebUserId=prismUser.pkUserId AND membership.fkCompanyId=@companyId)" : ""}
         ORDER BY prismUser.UserName, prismUser.pkUserId
       `),
     employeesReady
@@ -894,15 +893,15 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
     employeeAssignmentsReady: projectAssignmentsReady,
   };
   if (companiesReady) {
-    const [records, memberships] = await Promise.all([
+    const [records, companyUsers] = await Promise.all([
       pool.request().input("companyId", sql.BigInt, user.CompanyId).query<{ EntityType: string; EntityId: number }>(
         "SELECT EntityType, EntityId FROM mkt.PRB_CompanyRecord WHERE fkCompanyId=@companyId",
       ),
       pool.request().input("companyId", sql.BigInt, user.CompanyId).query<{ UserId: number }>(
-        "SELECT fkWebUserId AS UserId FROM mkt.PRB_CompanyMembership WHERE fkCompanyId=@companyId",
+        "SELECT pkUserId AS UserId FROM dbo.mUser WHERE fkCompId=@companyId",
       ),
     ]);
-    return filterCompanySnapshot(snapshot, records.recordset, memberships.recordset.map(row => row.UserId));
+    return filterCompanySnapshot(snapshot, records.recordset, companyUsers.recordset.map(row => row.UserId));
   }
 
   return snapshot;

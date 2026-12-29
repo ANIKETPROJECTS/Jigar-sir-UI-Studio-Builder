@@ -2436,11 +2436,11 @@ async function addLookup(
       .input("Purpose", sql.NVarChar(80), lookupType).input("Code", sql.NVarChar(80), name)
       .query(`
         INSERT INTO mkt.PRB_CompanyLookup (fkCompanyId, Purpose, Code)
-        SELECT membership.fkCompanyId, @Purpose, @Code
-        FROM mkt.PRB_CompanyMembership AS membership
-        WHERE membership.fkWebUserId=@actorId AND NOT EXISTS (
+        SELECT prismUser.fkCompId, @Purpose, @Code
+        FROM dbo.mUser AS prismUser
+        WHERE prismUser.pkUserId=@actorId AND NOT EXISTS (
           SELECT 1 FROM mkt.PRB_CompanyLookup AS existing WITH (UPDLOCK, HOLDLOCK)
-          WHERE existing.fkCompanyId=membership.fkCompanyId AND existing.Purpose=@Purpose AND existing.Code=@Code
+          WHERE existing.fkCompanyId=prismUser.fkCompId AND existing.Purpose=@Purpose AND existing.Code=@Code
         )
       `);
   }
