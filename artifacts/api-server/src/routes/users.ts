@@ -20,6 +20,20 @@ const validPermissions = new Set(
   ),
 );
 
+async function nextPrismUserId(transaction: sql.Transaction): Promise<number> {
+  const result = await transaction.request()
+    .input("serialKey", sql.VarChar(100), "MUSER!PKUSERID")
+    .query<{ LastId: number | string }>(`
+      UPDATE dbo.IdSerial WITH (UPDLOCK, ROWLOCK)
+      SET LastId=LastId+1
+      OUTPUT INSERTED.LastId
+      WHERE pkSerialId=@serialKey
+    `);
+  const id = result.recordset[0]?.LastId;
+  if (id === undefined) throw new ApiError(503, "The account ID counter is not available.");
+  return Number(id);
+}
+
 function fail(response: Response, error: unknown): void {
   if (error instanceof ApiError) {
     response.status(error.status).json({ error: error.message });
@@ -197,9 +211,15 @@ router.post("/prism/users", async (request, response) => {
     const input = parsed.data;
     const employeeOnly = input.employeeOnly === true || input.id < 0;
     const isNewEmployee = employeeOnly && input.id === 0;
-    const accountId = input.accountId ?? (input.id > 0 ? input.id : null);
+    const createAccount = input.createAccount === true;
+    let accountId = input.accountId ?? (input.id > 0 ? input.id : null);
     if (employeeOnly && accountId !== null) throw new ApiError(400, "An employee without an account cannot be linked to a user account.");
-    if (!employeeOnly && accountId === null) throw new ApiError(400, "Select an existing dbo.mUser account.");
+    if (!employeeOnly && accountId === null && !createAccount) {
+      throw new ApiError(400, "Choose an employee type with credentials.");
+    }
+    if (createAccount && (input.id !== 0 || employeeOnly || accountId !== null)) {
+      throw new ApiError(400, "A new account can only be created with a new employee.");
+    }
 
     await assertActionRight(actor, "users", input.id === 0 ? "create" : "edit");
     const employeesReady = await employeeStorageInstalled();
@@ -228,8 +248,22 @@ router.post("/prism/users", async (request, response) => {
       if (!contactNumber || contactNumber.length > 30) {
         throw new ApiError(400, "Employee contact number is required (up to 30 characters).");
       }
+    } else if (createAccount) {
+      if (loginId.length < 1 || loginId.length > 20) {
+        throw new ApiError(400, "Login ID must contain 1 to 20 characters.");
+      }
+      if (name.length > 20) {
+        throw new ApiError(400, "Employee names for credentialed accounts must be 20 characters or fewer.");
+      }
+      const password = input.password ?? "";
+      if (password.length < 12 || password.length > 20) {
+        throw new ApiError(400, "The shared desktop and PRISM password must contain 12 to 20 characters.");
+      }
+      if (!/^[\x20-\x7E]+$/.test(password)) {
+        throw new ApiError(400, "The shared password must use standard English letters, numbers, and symbols.");
+      }
     } else if (loginId.length < 1 || loginId.length > 20) {
-      throw new ApiError(400, "The legacy account login ID must contain 1 to 20 characters.");
+      throw new ApiError(400, "Login ID must contain 1 to 20 characters.");
     }
 
     const pool = requirePrismPool();
@@ -307,6 +341,46 @@ router.post("/prism/users", async (request, response) => {
       return;
     }
 
+    if (createAccount) {
+      const insertReady = await t.request().query<{ ready: number }>(`
+        SELECT CASE WHEN HAS_PERMS_BY_NAME(N'dbo.mUser', N'OBJECT', N'INSERT')=1 THEN 1 ELSE 0 END AS ready
+      `);
+      if (insertReady.recordset[0]?.ready !== 1) {
+        throw new ApiError(503, "Ask the database administrator to review and apply employee account migration 021.");
+      }
+      const duplicateLogin = await t.request()
+        .input("loginId", sql.VarChar(20), loginId)
+        .query<{ exists: number }>(`
+          SELECT CASE WHEN EXISTS (
+            SELECT 1 FROM dbo.mUser WITH (UPDLOCK, HOLDLOCK)
+            WHERE UserLoginId=@loginId
+          ) THEN 1 ELSE 0 END AS [exists]
+        `);
+      if (duplicateLogin.recordset[0]?.exists === 1) {
+        throw new ApiError(409, "That login ID is already in use.");
+      }
+      accountId = await nextPrismUserId(t);
+      const createdAt = new Date();
+      await t.request()
+        .input("id", sql.BigInt, accountId)
+        .input("name", sql.VarChar(20), name)
+        .input("alias", sql.VarChar(15), loginId.slice(0, 15))
+        .input("loginId", sql.VarChar(20), loginId)
+        .input("password", sql.VarChar(20), input.password!)
+        .input("adminFlg", sql.VarChar(2), input.admin ? "Y" : "N")
+        .input("companyId", sql.BigInt, actor.CompanyId)
+        .input("actorId", sql.BigInt, actor.UserId)
+        .input("createdAt", sql.DateTime, createdAt)
+        .query(`
+          INSERT INTO dbo.mUser
+            (pkUserId, UserName, UserAlias, UserLoginId, UserPwd, UserNotes,
+             AdminFlg, Active, fkCompId, fkUserId, CrtDt, ModDt)
+          VALUES
+            (@id, @name, @alias, @loginId, @password, '',
+             @adminFlg, 'Y', @companyId, @actorId, @createdAt, @createdAt)
+        `);
+    }
+
     const userResult = await t.request().input("id", sql.BigInt, accountId)
       .input("companyId", sql.BigInt, actor.CompanyId)
       .query<{
@@ -317,13 +391,13 @@ router.post("/prism/users", async (request, response) => {
         WHERE pkUserId=@id AND fkCompId=@companyId
       `);
     const prismUser = userResult.recordset[0];
-    if (!prismUser) throw new ApiError(404, "The selected legacy user account is not available in this company.");
+    if (!prismUser) throw new ApiError(404, "The selected employee account is not available in this company.");
     if (prismUser.Active.trim().toUpperCase() !== "Y") {
-      throw new ApiError(409, "This legacy account is inactive in the desktop system.");
+      throw new ApiError(409, "This employee account is inactive.");
     }
     const isAdmin = prismUser.AdminFlg.trim().toUpperCase() === "Y";
     if (input.admin !== isAdmin) {
-      throw new ApiError(400, "Admin status comes from dbo.mUser.AdminFlg and cannot be changed in PRISM.");
+      throw new ApiError(400, "Admin status is set when the employee account is created and cannot be changed here.");
     }
     const inputId = input.id;
     const oldWebLogin = (await t.request().input("id", sql.BigInt, accountId)
@@ -335,7 +409,7 @@ router.post("/prism/users", async (request, response) => {
       throw new ApiError(400, "Set an initial PRISM password when enabling web access for this account.");
     }
     if (oldWebLogin && input.password && actor.AdminFlg !== "Y") {
-      throw new ApiError(403, "Only an account with AdminFlg='Y' can change an existing PRISM password.");
+      throw new ApiError(403, "Only an admin employee can change an existing PRISM password.");
     }
     if (input.id === actor.UserId && !input.active) {
       throw new ApiError(400, "You cannot deactivate your own PRISM sign-in.");
@@ -428,7 +502,7 @@ router.post("/prism/users", async (request, response) => {
           ) THEN 1 ELSE 0 END AS invalid
         `);
       if (membership.recordset[0]?.invalid === 1) {
-        throw new ApiError(409, "The selected dbo.mUser account is assigned to a different company.");
+        throw new ApiError(409, "This employee account belongs to a different company.");
       }
       await t.request().input("id", sql.BigInt, accountId)
         .input("companyId", sql.BigInt, actor.CompanyId)
@@ -530,7 +604,7 @@ router.post("/prism/users", async (request, response) => {
     await t.commit();
     transaction = null;
     const saved = (await listUsers(actor.UserId, actor.CompanyId!)).find(row => row.id === Number(accountId));
-    if (!saved) throw new ApiError(500, "The configured legacy account could not be loaded.");
+    if (!saved) throw new ApiError(500, "The saved employee could not be loaded.");
     response.json(saved);
   } catch (error) {
     if (transaction) await transaction.rollback().catch(() => undefined);

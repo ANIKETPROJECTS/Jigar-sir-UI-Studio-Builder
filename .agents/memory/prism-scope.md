@@ -43,6 +43,11 @@ All PRISM users, including admins, are employees. The supported employee types a
 **Why:** The user clarified that every PRISM user, including admins, is an employee and explicitly limited the supported employee types to those three.
 **How to apply:** Enforce employee-profile ownership on every employee-management operation and user-facing employee list. Account-required assignments must use active web accounts; reference-only fields may use employee profiles.
 
+For new credentialed employees, create the employee profile and `dbo.mUser` row together; set `AdminFlg='Y'` only for the admin type. The user explicitly chose to use the entered password for both desktop PRISM and PRISM web sign-in, with the desktop password stored as entered in `dbo.mUser.UserPwd`.
+
+**Why:** The user confirmed that all credentialed employees need `dbo.mUser` identities and approved the existing desktop system's readable password field for new account creation.
+**How to apply:** Keep the submitted password out of logs, responses, and audit records. Store only a password hash for PRISM web sign-in; write the original value only to the desktop field at account creation. Never read or return the desktop password.
+
 Permanently deleting an archived employee removes their PRISM employee profile and project assignments, disables any linked PRISM sign-in, retains the `dbo.mUser` desktop account, and preserves audit history.
 
 **Why:** The user chose to disable PRISM while keeping the desktop login, remove PRISM project assignments, and retain history when adding employee deletion.

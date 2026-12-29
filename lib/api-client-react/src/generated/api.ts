@@ -80,7 +80,7 @@ export const getListPrismUsersUrl = () => {
 }
 
 /**
- * @summary List legacy accounts and employee profiles
+ * @summary List employees and their PRISM sign-in status
  */
 export const listPrismUsers = async ( options?: Parameters<typeof customFetch>[1]): Promise<ManagedWebUser[]> => {
 
@@ -151,7 +151,7 @@ export function useListPrismUsers<TData = Awaited<ReturnType<typeof listPrismUse
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary List legacy accounts and employee profiles
+ * @summary List employees and their PRISM sign-in status
  */
 
 export function useListPrismUsers<TData = Awaited<ReturnType<typeof listPrismUsers>>, TError = ErrorType<unknown>>(
@@ -181,7 +181,7 @@ export const getSavePrismUserUrl = () => {
 }
 
 /**
- * @summary Configure an existing legacy account or save an employee profile
+ * @summary Create or update an employee and account
  */
 export const savePrismUser = async (managedWebUserInput: ManagedWebUserInput, options?: Parameters<typeof customFetch>[1]): Promise<ManagedWebUser> => {
 
@@ -247,7 +247,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SavePrismUserMutationVariables = {data: BodyType<ManagedWebUserInput>}
 
     /**
- * @summary Configure an existing legacy account or save an employee profile
+ * @summary Create or update an employee and account
  */
 export const useSavePrismUser = <TError = ErrorType<unknown>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof savePrismUser>>, TError,SavePrismUserMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}

@@ -131,6 +131,11 @@ before approving the customer installation:
     archived-employee purge feature. It changes permissions only and deletes no
     data; a DBA must review and run it before the feature can delete employee
     profiles.
+16. `021_prb_employee_account_creation.sql` — grants INSERT permission on
+    `dbo.mUser` so PRISM can create a desktop account and its employee profile
+    together. It changes permissions only and creates no accounts. The desktop
+    password is stored as entered in `dbo.mUser.UserPwd`; review this exposure
+    and the schema guard before a DBA runs it.
 
 After each file, confirm success before opening the next. Existing-schema
 upgrades 009–011 are not part of the clean-install order. Use them only after

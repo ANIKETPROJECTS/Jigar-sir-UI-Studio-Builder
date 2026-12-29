@@ -9,7 +9,7 @@ import * as zod from 'zod';
 
 
 /**
- * @summary List legacy accounts and employee profiles
+ * @summary List employees and their PRISM sign-in status
  */
 export const ListPrismUsersResponseItem = zod.object({
   "id": zod.int(),
@@ -32,7 +32,7 @@ export const ListPrismUsersResponse = zod.array(ListPrismUsersResponseItem)
 
 
 /**
- * @summary Configure an existing legacy account or save an employee profile
+ * @summary Create or update an employee and account
  */
 
 export const savePrismUserBodyLoginIdMax = 20;
@@ -49,6 +49,7 @@ export const savePrismUserBodyPasswordMax = 256;
 export const SavePrismUserBody = zod.object({
   "id": zod.int(),
   "accountId": zod.int().min(1).nullish(),
+  "createAccount": zod.boolean().optional(),
   "employeeOnly": zod.boolean().optional(),
   "loginId": zod.string().max(savePrismUserBodyLoginIdMax),
   "name": zod.string().min(1).max(savePrismUserBodyNameMax),

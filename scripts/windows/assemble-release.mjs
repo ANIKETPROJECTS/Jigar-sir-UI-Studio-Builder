@@ -126,6 +126,7 @@ try {
     "018_prb_drop_webuser.sql",
     "019_prb_use_legacy_project_master.sql",
     "020_prb_employee_permanent_delete.sql",
+    "021_prb_employee_account_creation.sql",
   ]) {
     cpSync(join(migrationRoot, name), join(output, "database", "pending-review", name));
   }
@@ -142,7 +143,8 @@ try {
     "pending-review/017_prb_use_legacy_user_accounts.sql,",
     "pending-review/018_prb_drop_webuser.sql, and",
     "pending-review/019_prb_use_legacy_project_master.sql, and",
-    "pending-review/020_prb_employee_permanent_delete.sql.",
+    "pending-review/020_prb_employee_permanent_delete.sql, and",
+    "pending-review/021_prb_employee_account_creation.sql.",
     "",
     "For a new web-module schema, use 001, 002, 003, 004, 005, 006, 007,",
     "012, 013, then 014. Review prerequisites and the target database before",

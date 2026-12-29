@@ -65,6 +65,7 @@ test("release assembly excludes project source, maps and configuration and refus
     put(join(repo, "artifacts/api-server/migrations/018_prb_drop_webuser.sql"), "-- retirement fixture");
     put(join(repo, "artifacts/api-server/migrations/019_prb_use_legacy_project_master.sql"), "-- project retirement fixture");
     put(join(repo, "artifacts/api-server/migrations/020_prb_employee_permanent_delete.sql"), "-- employee purge permission fixture");
+    put(join(repo, "artifacts/api-server/migrations/021_prb_employee_account_creation.sql"), "-- employee account fixture");
     for (const name of [
       "009_prb_quote_line_discounts.sql", "010_prb_quote_carryforward_credit.sql",
       "011_prb_quote_gst_snapshot.sql",
@@ -86,12 +87,14 @@ test("release assembly excludes project source, maps and configuration and refus
     assert.ok(existsSync(join(out, "database/pending-review/018_prb_drop_webuser.sql")));
     assert.ok(existsSync(join(out, "database/pending-review/019_prb_use_legacy_project_master.sql")));
     assert.ok(existsSync(join(out, "database/pending-review/020_prb_employee_permanent_delete.sql")));
+    assert.ok(existsSync(join(out, "database/pending-review/021_prb_employee_account_creation.sql")));
     assert.ok(!existsSync(join(out, "database/pending-review/015_prb_preproject_storage.sql")));
     assert.ok(existsSync(join(out, "database/README.md")));
     const databaseReadme = readFileSync(join(out, "database/README.md"), "utf8");
     assert.match(databaseReadme, /016_prb_retire_web_client_tables\.sql/);
     assert.match(databaseReadme, /019_prb_use_legacy_project_master\.sql/);
     assert.match(databaseReadme, /020_prb_employee_permanent_delete\.sql/);
+    assert.match(databaseReadme, /021_prb_employee_account_creation\.sql/);
     assert.match(databaseReadme, /020 grants the PRISM application role DELETE permission/i);
     assert.match(databaseReadme, /Back up and rehearse it on a restored database/i);
     const websiteManifest = JSON.parse(readFileSync(join(out, "website/prism-release-manifest.json"), "utf8"));

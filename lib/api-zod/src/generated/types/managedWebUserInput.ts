@@ -13,6 +13,7 @@ export interface ManagedWebUserInput {
      * @nullable
      */
   accountId?: number | null;
+  createAccount?: boolean;
   employeeOnly?: boolean;
   /** @maxLength 20 */
   loginId: string;

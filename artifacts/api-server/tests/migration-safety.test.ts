@@ -44,6 +44,7 @@ test("current migrations target a selected database without SQLCMD or USE", () =
       && !path.endsWith("018_prb_drop_webuser.sql")
       && !path.endsWith("019_prb_use_legacy_project_master.sql")
       && !path.endsWith("020_prb_employee_permanent_delete.sql")
+      && !path.endsWith("021_prb_employee_account_creation.sql")
     ) {
       assert.doesNotMatch(executableSql, /^\s*DELETE\s+(?:[\w]+\s+FROM|FROM)\b/im, `${path} must not delete rows`);
       assert.doesNotMatch(executableSql, /^\s*TRUNCATE\b/im, `${path} must not truncate data`);
@@ -113,6 +114,17 @@ test("employee purge permission migration grants only the permissions required b
   assert.doesNotMatch(sql, /^\s*DELETE\s+(?:\w+\s+FROM|FROM)\b/im);
   assert.doesNotMatch(sql, /^\s*(?:ALTER|DROP)\s+TABLE\b/im);
   assert.doesNotMatch(sql, /(?:UPDATE|DELETE)\s+dbo\./i);
+});
+
+test("employee account migration only grants account creation permission", () => {
+  const sql = withoutComments(readFileSync(join(migrationRoot, "021_prb_employee_account_creation.sql"), "utf8"));
+  assert.match(sql, /VersionNo\s*=\s*20/i);
+  assert.match(sql, /GRANT INSERT ON OBJECT::dbo\.mUser TO prism_app_crud/i);
+  assert.match(sql, /MUSER!PKUSERID/i);
+  assert.match(sql, /UserPwd/i);
+  assert.match(sql, /VALUES \(21,\s*N'Allow PRISM to create employee accounts'/i);
+  assert.doesNotMatch(sql, /^\s*(?:UPDATE|DELETE)\s+(?:\w+\s+FROM|FROM)?\s*dbo\./im);
+  assert.doesNotMatch(sql, /^\s*(?:ALTER|DROP)\s+TABLE\b/im);
 });
 
 test("API runtime has no PRB_WebUser table dependency", () => {

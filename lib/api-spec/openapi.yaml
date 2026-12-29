@@ -15,7 +15,7 @@ paths:
     get:
       operationId: listPrismUsers
       tags: [prism]
-      summary: List legacy accounts and employee profiles
+      summary: List employees and their PRISM sign-in status
       responses:
         "200":
           description: Accounts and employee profiles
@@ -28,7 +28,7 @@ paths:
     post:
       operationId: savePrismUser
       tags: [prism]
-      summary: Configure an existing legacy account or save an employee profile
+      summary: Create or update an employee and account
       requestBody:
         required: true
         content:
@@ -363,6 +363,7 @@ components:
       properties:
         id: { type: integer }
         accountId: { type: ["integer", "null"], minimum: 1 }
+        createAccount: { type: boolean }
         employeeOnly: { type: boolean }
         loginId: { type: string, maxLength: 20 }
         name: { type: string, minLength: 1, maxLength: 200 }
