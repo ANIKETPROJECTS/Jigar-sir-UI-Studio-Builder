@@ -492,3 +492,88 @@
 }
 .workspace-page .chat-bg { background-color: #fff; background-image: radial-gradient(#e8ebf5 1px, transparent 1px); background-size: 22px 22px; }
 .workspace-page .ws-section-label { font-size: 0.7rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: hsl(var(--muted-foreground)); }
+
+/* PRISM record views use the full workspace width. Tables remain plain white
+   surfaces; the grid is carried by crisp cell rules rather than a card frame. */
+.clients-page > .mx-auto.max-w-7xl,
+.clients-page > .mx-auto.max-w-6xl,
+.clients-page > main > .mx-auto.max-w-7xl,
+.clients-page > main > .mx-auto.max-w-6xl,
+.client-form-page > .mx-auto,
+.analytics-page[data-testid="page-analytics"] > .mx-auto {
+  width: 100%;
+  max-width: none;
+}
+
+.clients-page table,
+.client-form-page table,
+.workspace-page table,
+.analytics-page table,
+.prism-table {
+  width: 100%;
+  border-collapse: collapse;
+  background-color: #fff;
+}
+
+.clients-page table thead th,
+.client-form-page table thead th,
+.workspace-page table thead th,
+.analytics-page table thead th,
+.prism-table thead th {
+  border-bottom: 1px solid #cfd5e1;
+  background-color: #f7f8fb;
+}
+
+.clients-page table th,
+.clients-page table td,
+.client-form-page table th,
+.client-form-page table td,
+.workspace-page table th,
+.workspace-page table td,
+.analytics-page table th,
+.analytics-page table td,
+.prism-table th,
+.prism-table td {
+  border-right: 1px solid #e1e5ec;
+  border-bottom: 1px solid #e1e5ec;
+}
+
+.clients-page table tr > :last-child,
+.client-form-page table tr > :last-child,
+.workspace-page table tr > :last-child,
+.analytics-page table tr > :last-child,
+.prism-table tr > :last-child {
+  border-right: 0;
+}
+
+.clients-page table tbody tr:last-child > td,
+.client-form-page table tbody tr:last-child > td,
+.workspace-page table tbody tr:last-child > td,
+.analytics-page table tbody tr:last-child > td,
+.prism-table tbody tr:last-child > td {
+  border-bottom: 1px solid #e1e5ec;
+}
+
+.clients-page .overflow-x-auto,
+.client-form-page .overflow-x-auto,
+.workspace-page .overflow-x-auto,
+.analytics-page .overflow-x-auto {
+  max-width: 100%;
+  overscroll-behavior-x: contain;
+  scrollbar-color: #c8ceda transparent;
+}
+
+.clients-page table th,
+.client-form-page table th,
+.workspace-page table th,
+.analytics-page table th,
+.prism-table th {
+  white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+  .clients-page table tr.flex > td {
+    border-right: 0;
+    border-bottom: 0;
+  }
+}
