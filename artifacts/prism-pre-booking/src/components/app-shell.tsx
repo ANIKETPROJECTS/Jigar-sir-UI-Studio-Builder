@@ -185,7 +185,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <UserAvatar userId={auth.user?.UserId ?? 0} />
                   <span className="hidden text-left leading-tight sm:block">
                     <span className="block text-xs font-bold">{auth.user?.UserName ?? auth.user?.UserLoginId}</span>
-                    <span className="block text-[10px] text-muted-foreground">{auth.user?.AdminFlg === 'Y' ? 'Admin employee · password changes' : 'Employee sign-in'}</span>
+                    <span className="block text-[10px] text-muted-foreground">{auth.user?.AdminFlg === 'Y' ? 'Admin employee' : 'Employee sign-in'}</span>
                   </span>
                 </button>
               </DropdownMenuTrigger>
