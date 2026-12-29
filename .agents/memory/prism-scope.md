@@ -38,6 +38,11 @@ New employees are users with separate employee profiles, visible and manageable 
 **Why:** The user specified separate employee storage and per-administrator ownership, and chose to apply it only to new employees.
 **How to apply:** Preserve existing user logins and permissions; enforce employee ownership on every employee-management operation and user-facing employee list.
 
+The user now wants `dbo.mUser` to replace `mkt.PRB_WebUser` as PRISM's account master. The user states that `AdminFlg='Y'` identifies an administrator whose extra authority is changing other users' passwords, including other administrators' passwords.
+
+**Why:** The user explicitly chose the legacy user table and described the administrator rule from the business owner.
+**How to apply:** Keep web password hashes and lockout state in `mkt.PRB_WebLogin`; do not use `AdminFlg` as a substitute for section/action rights. Do not change `dbo.mUser.UserPwd` nullability until desktop compatibility is confirmed.
+
 Only active administrators can be selected as Studio In Charge. Project In-charge is a separate assignment to an employee profile. Employees in one company share customer, contact, and project records and may edit them subject to section permissions and project locks. An employee may create a project and choose an active employee under the same Management administrator as Project In-charge; one employee can hold a project at a time. On existing projects, employees may claim only an unassigned project for themselves. Claims are allowed for Discussion, Project Approved, and Work In Progress, but not Work Done or Closed. Workspace enquiries and related records are visible only to their owner.
 
 **Why:** The user clarified employee sharing and editing, approved self-claims, then allowed employee project creation with an employee assignee from the same Management administrator's team.
