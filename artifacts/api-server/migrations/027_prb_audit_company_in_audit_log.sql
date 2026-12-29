@@ -112,31 +112,37 @@ BEGIN TRY
   )
     RAISERROR ('A database module or synonym references PRB_CompanyAudit. Review it before retrying.', 16, 1);
 
-  ALTER TABLE mkt.PRB_AuditLog ADD fkCompanyId bigint NULL;
+  EXEC sys.sp_executesql N'
+    ALTER TABLE mkt.PRB_AuditLog ADD fkCompanyId bigint NULL;
+  ';
 
-  UPDATE audit
-  SET fkCompanyId=ownership.fkCompanyId
-  FROM mkt.PRB_AuditLog AS audit
-  INNER JOIN mkt.PRB_CompanyAudit AS ownership ON ownership.LogId=audit.LogId;
-
-  IF EXISTS (
-    SELECT 1
+  EXEC sys.sp_executesql N'
+    UPDATE audit
+    SET fkCompanyId=ownership.fkCompanyId
     FROM mkt.PRB_AuditLog AS audit
-    LEFT JOIN dbo.mCompany AS company ON company.pkCompId=audit.fkCompanyId
-    WHERE audit.fkCompanyId IS NULL OR company.pkCompId IS NULL
-  )
-    RAISERROR ('The company ownership backfill is incomplete or contains an invalid company. No table was dropped.', 16, 1);
+    INNER JOIN mkt.PRB_CompanyAudit AS ownership ON ownership.LogId=audit.LogId;
 
-  ALTER TABLE mkt.PRB_AuditLog ALTER COLUMN fkCompanyId bigint NOT NULL;
+    IF EXISTS (
+      SELECT 1
+      FROM mkt.PRB_AuditLog AS audit
+      LEFT JOIN dbo.mCompany AS company ON company.pkCompId=audit.fkCompanyId
+      WHERE audit.fkCompanyId IS NULL OR company.pkCompId IS NULL
+    )
+      RAISERROR (''The company ownership backfill is incomplete or contains an invalid company. No table was dropped.'', 16, 1);
 
-  IF NOT EXISTS (
-    SELECT 1
-    FROM sys.indexes
-    WHERE object_id=OBJECT_ID(N'mkt.PRB_AuditLog')
-      AND name=N'IX_PRB_AuditLog_Company_LogId'
-  )
-    CREATE INDEX IX_PRB_AuditLog_Company_LogId
-      ON mkt.PRB_AuditLog (fkCompanyId, LogId);
+    ALTER TABLE mkt.PRB_AuditLog ALTER COLUMN fkCompanyId bigint NOT NULL;
+  ';
+
+  EXEC sys.sp_executesql N'
+    IF NOT EXISTS (
+      SELECT 1
+      FROM sys.indexes
+      WHERE object_id=OBJECT_ID(N''mkt.PRB_AuditLog'')
+        AND name=N''IX_PRB_AuditLog_Company_LogId''
+    )
+      CREATE INDEX IX_PRB_AuditLog_Company_LogId
+        ON mkt.PRB_AuditLog (fkCompanyId, LogId);
+  ';
 
   DROP TABLE mkt.PRB_CompanyAudit;
 
