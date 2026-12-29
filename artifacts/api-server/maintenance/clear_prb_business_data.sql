@@ -3,8 +3,9 @@
 
   This script preserves:
     - dbo legacy masters, including dbo.mProject
+    - dbo.IdSerial, including PRB!-prefixed PRISM ID counters
     - PRB_SchemaVersion, PRB_Config, PRB_StatusMap, dbo.VCComboData
-    - PRB_NumberSeries, PRB_IdCounter
+    - PRB_NumberSeries
     - PRB_WebLogin, Employee, PRB_UserRights
     - company ownership, company-scoped lookup values, legacy client/contact/project
       ownership, and audit history

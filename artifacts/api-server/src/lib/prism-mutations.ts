@@ -143,20 +143,7 @@ async function nextWebId(
   transaction: Transaction,
   counterName: "WebClient" | "WebContact",
 ): Promise<number> {
-  const result = await transaction
-    .request()
-    .input("CounterName", sql.NVarChar(80), counterName)
-    .query<{ LastId: number | string }>(`
-      UPDATE [mkt].[PRB_IdCounter] WITH (UPDLOCK, ROWLOCK)
-      SET [LastId] = [LastId] + 1, [ModifiedAt] = SYSUTCDATETIME()
-      OUTPUT INSERTED.[LastId]
-      WHERE [CounterName] = @CounterName
-    `);
-  const lastId = result.recordset[0]?.LastId;
-  if (lastId === undefined) {
-    throw new ApiError(503, `The mkt ${counterName} ID counter is not installed.`);
-  }
-  return -Number(lastId) - 1;
+  return -await nextPrbId(transaction, counterName) - 1;
 }
 
 async function saveWebClient(

@@ -49,12 +49,16 @@ test("current migrations target a selected database without SQLCMD or USE", () =
       && !path.endsWith("023_prb_consolidate_action_rights.sql")
       && !path.endsWith("024_prb_retire_message_tables.sql")
       && !path.endsWith("025_prb_use_legacy_combo_data.sql")
+      && !path.endsWith("026_prb_use_legacy_idserial.sql")
     ) {
       assert.doesNotMatch(executableSql, /^\s*DELETE\s+(?:[\w]+\s+FROM|FROM)\b/im, `${path} must not delete rows`);
       assert.doesNotMatch(executableSql, /^\s*TRUNCATE\b/im, `${path} must not truncate data`);
       assert.doesNotMatch(executableSql, /^\s*DROP\s+(?:TABLE|DATABASE|SCHEMA)\b/im, `${path} must not drop data objects`);
     }
-    if (!path.endsWith("016_prb_retire_web_client_tables.sql")) {
+    if (
+      !path.endsWith("016_prb_retire_web_client_tables.sql")
+      && !path.endsWith("026_prb_use_legacy_idserial.sql")
+    ) {
       assert.doesNotMatch(executableSql, /^\s*UPDATE\s+(?:\[?dbo\]?\.|dbo\.)/im, `${path} must not update legacy dbo rows`);
     }
   }
@@ -66,16 +70,42 @@ test("runtime company scoping no longer depends on PRB_CompanyMembership", () =>
     assert.doesNotMatch(readFileSync(path, "utf8"), /PRB_CompanyMembership/, `${path} must use dbo.mUser.fkCompId`);
     assert.doesNotMatch(readFileSync(path, "utf8"), /PRB_ActionRights/, `${path} must use PRB_UserRights for action access`);
     assert.doesNotMatch(readFileSync(path, "utf8"), /PRB_Lookup|PRB_CompanyLookup/, `${path} must use dbo.VCComboData for lookup values`);
+    assert.doesNotMatch(
+      readFileSync(path, "utf8"),
+      /\b(?:FROM|UPDATE|INSERT\s+INTO|DELETE\s+FROM)\s+\[?mkt\]?\.\[?PRB_IdCounter/i,
+      `${path} must allocate PRISM IDs through dbo.IdSerial`,
+    );
   }
   const companySource = readFileSync(join(sourceRoot, "lib/prism-company.ts"), "utf8");
   assert.match(companySource, /VersionNo=22/);
   assert.match(companySource, /state\.objects === 2/);
   const databaseSource = readFileSync(join(sourceRoot, "lib/prism-database.ts"), "utf8");
-  assert.match(databaseSource, /VersionNo=25/);
   assert.match(databaseSource, /dbo\.VCComboData/);
+  assert.match(databaseSource, /VersionNo=26/);
+  assert.match(databaseSource, /dbo\.IdSerial/);
   const rightsSource = readFileSync(join(sourceRoot, "lib/prism-user-rights.ts"), "utf8");
   assert.match(rightsSource, /VersionNo=23/);
   assert.match(rightsSource, /ActionCode/);
+});
+
+test("ID-serial migration preserves PRB counters before dropping the module table", () => {
+  const sql = withoutComments(readFileSync(join(migrationRoot, "026_prb_use_legacy_idserial.sql"), "utf8"));
+  assert.match(sql, /IF DB_NAME\(\)\s*<>\s*@ExpectedDatabase/i);
+  assert.match(sql, /mkt\.PRB_SchemaVersion WHERE VersionNo=25/i);
+  assert.match(sql, /'PRB!'\+CounterName/i);
+  assert.match(sql, /serialIndex\.is_unique=1/i);
+  assert.match(sql, /INSERT INTO dbo\.IdSerial/i);
+  assert.match(sql, /UPDATE existing\s+SET LastId=source\.LastId/i);
+  assert.match(sql, /MAX\(pkEnquiryId\)/i);
+  assert.match(sql, /MAX\(pkInteractionId\)/i);
+  assert.match(sql, /MAX\(pkQuoteId\)/i);
+  assert.match(sql, /MAX\(LogId\)/i);
+  assert.match(sql, /GRANT UPDATE ON OBJECT::dbo\.IdSerial/i);
+  assert.match(sql, /DROP TABLE mkt\.PRB_IdCounter/i);
+  assert.match(sql, /VALUES \(26,\s*N'Use dbo\.IdSerial for PRISM ID counters'/i);
+  assert.doesNotMatch(sql, /ALTER TABLE dbo\.IdSerial/i);
+  assert.doesNotMatch(sql, /DROP TABLE\s+(?!mkt\.PRB_IdCounter)/i);
+  assert.doesNotMatch(sql, /^\s*UPDATE\s+(?:\[?dbo\]?\.|dbo\.)\s*(?!IdSerial)/im);
 });
 
 test("company membership retirement validates mappings and drops only the module table", () => {

@@ -44,16 +44,18 @@ export async function assertPrbSchema(pool: ConnectionPool): Promise<void> {
       "The PRB_ database migration must be run by a Prism database administrator before web access is enabled.",
     );
   }
-  const lookupStorage = await pool.request().query<{ schemaReady: number }>(`
+  const requiredStorage = await pool.request().query<{ schemaReady: number }>(`
     SELECT CASE
-      WHEN EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo=25)
+      WHEN EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo=26)
        AND OBJECT_ID(N'dbo.VCComboData', N'U') IS NOT NULL
+       AND OBJECT_ID(N'dbo.IdSerial', N'U') IS NOT NULL
+       AND OBJECT_ID(N'mkt.PRB_IdCounter', N'U') IS NULL
       THEN 1 ELSE 0 END AS [schemaReady]
   `);
-  if (lookupStorage.recordset[0]?.schemaReady !== 1) {
+  if (requiredStorage.recordset[0]?.schemaReady !== 1) {
     throw new ApiError(
       503,
-      "PRISM lookup migration 025 must be run by a database administrator before web access is enabled.",
+      "PRISM database migration 026 must be run by a database administrator before web access is enabled.",
     );
   }
 }
@@ -64,17 +66,16 @@ export async function nextPrbId(
 ): Promise<number> {
   const result = await transaction
     .request()
-    .input("CounterName", sql.NVarChar(80), counterName)
+    .input("SerialKey", sql.VarChar(100), `PRB!${counterName}`)
     .query<{ LastId: string | number }>(`
-      UPDATE [mkt].[PRB_IdCounter] WITH (UPDLOCK, ROWLOCK)
-      SET [LastId] = [LastId] + 1,
-          [ModifiedAt] = SYSUTCDATETIME()
+      UPDATE [dbo].[IdSerial] WITH (UPDLOCK, ROWLOCK)
+      SET [LastId] = [LastId] + 1
       OUTPUT INSERTED.[LastId]
-      WHERE [CounterName] = @CounterName
+      WHERE [pkSerialId] = @SerialKey
     `);
   const rawId = result.recordset[0]?.LastId;
   if (rawId === undefined) {
-    throw new ApiError(503, `The PRB_ counter "${counterName}" is not seeded.`);
+    throw new ApiError(503, `The Prism ID serial "PRB!${counterName}" is not seeded.`);
   }
   return Number(rawId);
 }

@@ -79,9 +79,9 @@ This table is the PRISM account identity master. The app reads user identity, ac
 |---:|---|---|---|---|
 | 15 | Example Admin | example.admin | Y | Y |
 
-### `dbo.IdSerial` — legacy ID-number allocator
+### `dbo.IdSerial` — legacy and PRISM ID-number allocator
 
-This table keeps the next-number counters used to assign IDs to certain legacy records. When the web app creates a legacy customer, contact, or project at a user’s request, it advances the appropriate serial counter so the new ID does not collide with IDs used by the desktop system. It is an existing support table, not a place where marketing workflow records are stored.
+This table keeps the next-number counters used to assign IDs. The desktop application uses its existing serial keys for legacy records. PRISM uses separate `PRB!`-prefixed keys for enquiries, interactions, quotes, and audit entries, so those counters do not overlap the desktop keys. Migration 026 moved the PRISM counters here without changing the legacy table's columns.
 
 | `pkSerialId` | `LastId` |
 |---|---:|
@@ -99,13 +99,7 @@ This table records which PRISM Pre-Booking database migrations have been install
 |---:|---|
 | 4 | Independent web client and contact records |
 
-### `mkt.PRB_IdCounter` — IDs for web-only records
-
-This table keeps separate number counters for web-owned records such as independent web clients and contacts. When the app creates one of these records, it advances the appropriate counter inside the transaction. This prevents two users from receiving the same web record ID and avoids using the desktop ID allocator for web-only data.
-
-| `CounterName` | `LastId` |
-|---|---:|
-| WebClient | 100 |
+`mkt.PRB_IdCounter` is retired by migration 026. PRISM's counter values now live in dedicated, PRB-prefixed rows in `dbo.IdSerial`.
 
 ### `mkt.PRB_Enquiry` — marketing enquiry record
 

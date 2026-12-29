@@ -30,6 +30,10 @@ update or delete pre-existing legacy customer, contact, or project rows.
 Review and rehearse it on a restored database before production; it stops and
 rolls back if a negative reference cannot be mapped or a desktop project has
 negative client/contact IDs.
+Migration 026 copies PRISM ID counters into separately named rows in
+`dbo.IdSerial`, raises active counters to at least the highest existing PRISM
+IDs, then drops only `mkt.PRB_IdCounter`. It does not change the `dbo.IdSerial`
+columns or legacy counter rows.
 
 Migrations 017 and 018 are additional DBA-review scripts, not scripts the
 application runs. Migration 017 links PRISM accounts to existing `dbo.mUser`
@@ -170,6 +174,14 @@ before approving the customer installation:
     character limits, company mappings, short-code collisions, and database
     dependencies before dropping only `mkt.PRB_Lookup` and
     `mkt.PRB_CompanyLookup`. Stop the API, back up and rehearse on a restored
+    database, then run it only after DBA review. Start the updated app only after
+    it succeeds; the application never runs this script.
+21. `026_prb_use_legacy_idserial.sql` — moves every PRB counter value into a
+    dedicated `PRB!`-prefixed row in `dbo.IdSerial`, preserves higher existing
+    values, and checks active PRISM tables for IDs above their counters. It
+    verifies the copy and database dependencies, grants the app role permission
+    to update `dbo.IdSerial`, then drops only `mkt.PRB_IdCounter`. It adds no
+    columns to the legacy table. Stop the API, back up and rehearse on a restored
     database, then run it only after DBA review. Start the updated app only after
     it succeeds; the application never runs this script.
 

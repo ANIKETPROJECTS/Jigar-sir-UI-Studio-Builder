@@ -9,3 +9,4 @@
 - [Table presentation](table-presentation.md) — present row-and-column structures directly on white, without surrounding cards.
 - [PRISM IIS static asset releases](prism-iis-assets.md) — prevent stale or missing hashed bundles from being rewritten to the SPA HTML page.
 - [PRISM lookup consolidation](prism-lookup-consolidation.md) — use `dbo.VCComboData` unchanged with company-prefixed purposes and legacy length limits; otherwise retain `PRB_Lookup` alone.
+- [PRISM ID counters](prism-id-counters.md) — allocate PRISM record IDs through dedicated `PRB!` rows in `dbo.IdSerial`; do not add legacy columns or reuse desktop serial keys.
