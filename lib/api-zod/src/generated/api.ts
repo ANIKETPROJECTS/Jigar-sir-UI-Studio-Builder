@@ -1087,6 +1087,32 @@ export const LoginPrismUserResponse = zod.object({
 
 
 /**
+ * @summary Change a PRISM web password after verifying the current password
+ */
+export const changePrismPasswordBodyUserLoginIdMax = 20;
+
+
+export const changePrismPasswordBodyCurrentPasswordMin = 12;
+export const changePrismPasswordBodyCurrentPasswordMax = 256;
+
+export const changePrismPasswordBodyNewPasswordMin = 12;
+export const changePrismPasswordBodyNewPasswordMax = 128;
+
+
+
+export const ChangePrismPasswordBody = zod.object({
+  "UserLoginId": zod.string().min(1).max(changePrismPasswordBodyUserLoginIdMax),
+  "CompanyId": zod.int().min(1),
+  "currentPassword": zod.string().min(changePrismPasswordBodyCurrentPasswordMin).max(changePrismPasswordBodyCurrentPasswordMax),
+  "newPassword": zod.string().min(changePrismPasswordBodyNewPasswordMin).max(changePrismPasswordBodyNewPasswordMax)
+})
+
+export const ChangePrismPasswordResponse = zod.object({
+  "changed": zod.literal(true)
+})
+
+
+/**
  * @summary Create the first PRISM web administrator
  */
 export const bootstrapPrismAdminBodyUserLoginIdMax = 20;

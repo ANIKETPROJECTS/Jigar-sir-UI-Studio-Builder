@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation } from 'wouter';
-import { Briefcase, Building2, ChartNoAxesCombined, ChevronDown, ContactRound, FilePlus2, FolderPlus, LogOut, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Sun, UserPlus } from 'lucide-react';
+import { Briefcase, Building2, ChartNoAxesCombined, ChevronDown, ContactRound, FilePlus2, FolderPlus, KeyRound, LogOut, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Sun, UserPlus } from 'lucide-react';
 import workspaceIcon from '@/assets/navigation/workspace.png';
 import enquiriesIcon from '@/assets/navigation/enquiries.png';
 import quotesIcon from '@/assets/navigation/quotes.png';
@@ -19,6 +19,7 @@ import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, C
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { UserAvatar, StageChip } from '@/components/common';
 import { NewEnquiryDialog } from '@/components/new-enquiry-dialog';
+import { ChangePrismPasswordDialog } from '@/components/change-prism-password-dialog';
 import { useAuth, useDb, useUi } from '@/mock/store';
 import { canPerformAction, isArchivedRecord } from '@/mock/live-data';
 
@@ -66,6 +67,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const go = useGuardedNavigate();
   const [pending, setPending] = useState<null | (() => void)>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
   const nav = (to: string) => go(to, (fn) => setPending(() => fn));
   const hasNewAction = canPerformAction('enquiries', 'create') || canPerformAction('clients', 'create') || canPerformAction('projects', 'create');
 
@@ -190,6 +192,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               <DropdownMenuContent align="end" className="w-56">
                 <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Signed in as {auth.user?.UserName ?? auth.user?.UserLoginId}</DropdownMenuLabel>
                 <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => setPasswordDialogOpen(true)} data-testid="button-open-my-password-change">
+                  <KeyRound className="mr-2 h-4 w-4" /> Change my PRISM web password
+                </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => void auth.logout()} data-testid="button-sign-out">
                   <LogOut className="mr-2 h-4 w-4" /> Sign out
                 </DropdownMenuItem>
@@ -256,6 +261,13 @@ export function AppShell({ children }: { children: ReactNode }) {
       </CommandDialog>
 
       <NewEnquiryDialog />
+      {auth.user?.CompanyId && (
+        <ChangePrismPasswordDialog
+          open={passwordDialogOpen}
+          onOpenChange={setPasswordDialogOpen}
+          currentUser={{ UserLoginId: auth.user.UserLoginId, CompanyId: auth.user.CompanyId }}
+        />
+      )}
 
       <AlertDialog open={!!pending} onOpenChange={(o) => !o && setPending(null)}>
         <AlertDialogContent>

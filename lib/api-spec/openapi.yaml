@@ -302,6 +302,32 @@ paths:
                 $ref: "#/components/schemas/AuthSession"
         "401":
           description: Invalid sign-in details
+  /auth/change-password:
+    post:
+      operationId: changePrismPassword
+      tags: [auth]
+      summary: Change a PRISM web password after verifying the current password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthPasswordChangeInput"
+      responses:
+        "200":
+          description: PRISM web password changed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthPasswordChangeResult"
+        "400":
+          description: Invalid password change request
+        "401":
+          description: Current password could not be verified
+        "403":
+          description: Signed-in account does not match the requested account
+        "503":
+          description: PRISM web sign-in is unavailable
   /auth/bootstrap:
     post:
       operationId: bootstrapPrismAdmin
@@ -760,6 +786,19 @@ components:
         UserLoginId: { type: string, minLength: 1, maxLength: 20 }
         password: { type: string, minLength: 12, maxLength: 256 }
         CompanyId: { type: integer, minimum: 1 }
+    AuthPasswordChangeInput:
+      type: object
+      required: [UserLoginId, CompanyId, currentPassword, newPassword]
+      properties:
+        UserLoginId: { type: string, minLength: 1, maxLength: 20 }
+        CompanyId: { type: integer, minimum: 1 }
+        currentPassword: { type: string, minLength: 12, maxLength: 256 }
+        newPassword: { type: string, minLength: 12, maxLength: 128 }
+    AuthPasswordChangeResult:
+      type: object
+      required: [changed]
+      properties:
+        changed: { type: boolean, enum: [true] }
     AuthBootstrapInput:
       type: object
       required: [UserLoginId, password, bootstrapToken]

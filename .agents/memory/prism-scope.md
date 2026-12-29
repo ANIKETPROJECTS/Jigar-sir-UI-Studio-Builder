@@ -45,8 +45,8 @@ All PRISM users, including admins, are employees. Employee creation has two cred
 
 For new credentialed employees, create the employee profile and `dbo.mUser` row together; set `AdminFlg='Y'` only when `Is admin` is checked. The user explicitly chose to use the entered password for both desktop PRISM and PRISM web sign-in, with the desktop password stored as entered in `dbo.mUser.UserPwd`.
 
-**Why:** The user confirmed that all credentialed employees need `dbo.mUser` identities and approved the existing desktop system's readable password field for new account creation.
-**How to apply:** Keep the submitted password out of logs, responses, and audit records. Store only a password hash for PRISM web sign-in; write the original value only to the desktop field at account creation. Never read or return the desktop password.
+**Why:** The user confirmed that all credentialed employees need `dbo.mUser` identities and approved the existing desktop system's readable password field for new account creation. Web sign-in needs a protected credential and lockout state, while desktop PRISM uses its own existing password field and compatibility rules.
+**How to apply:** Keep the submitted password out of logs, responses, and audit records. Store only a password hash for PRISM web sign-in; write the original value only to the desktop field at account creation. Self-service changes update the web hash only. Keep `mkt.PRB_WebLogin` for web password hashes and lockout state; never read or return the desktop password.
 
 Permanently deleting an archived employee removes their PRISM employee profile and project assignments, disables any linked PRISM sign-in, retains the `dbo.mUser` desktop account, and preserves audit history.
 

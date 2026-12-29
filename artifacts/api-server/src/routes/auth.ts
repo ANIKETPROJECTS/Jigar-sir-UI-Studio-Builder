@@ -2,6 +2,8 @@ import { Router, type IRouter, type Response } from "express";
 import sql from "mssql";
 import {
   BootstrapPrismAdminBody,
+  ChangePrismPasswordBody,
+  ChangePrismPasswordResponse,
   GetAuthSessionResponse,
   LoginPrismUserBody,
   type AuthUser,
@@ -342,6 +344,142 @@ router.post("/auth/login", async (request, response) => {
     const user = { ...toAuthUser(userRow), CompanyId: companyId };
     createSessionCookie(response, user);
     response.json(authSession(user, false, companies));
+  } catch (error) {
+    if (transaction) await transaction.rollback().catch(() => undefined);
+    sendAuthError(response, error);
+  }
+});
+
+router.post("/auth/change-password", async (request, response) => {
+  setNoStore(response);
+  const parsed = ChangePrismPasswordBody.safeParse(request.body);
+  if (!parsed.success) {
+    response.status(400).json({ error: "Provide the login, current password, and a new password with at least 12 characters." });
+    return;
+  }
+
+  const input = parsed.data;
+  const sessionUser = getSessionUser(request);
+  let transaction: sql.Transaction | null = null;
+  try {
+    const pool = requirePrismPool();
+    await assertPrbSchema(pool);
+    if (!(await webUserManagementInstalled())) {
+      throw new ApiError(503, "Run the reviewed user-account migration before changing passwords.");
+    }
+
+    const userResult = await pool.request()
+      .input("loginId", sql.VarChar(20), input.UserLoginId.trim())
+      .query<{ UserId: number; UserName: string; UserLoginId: string; AdminFlg: string }>(`
+        SELECT pkUserId AS UserId, UserName, UserLoginId, AdminFlg
+        FROM dbo.mUser
+        WHERE UserLoginId=@loginId AND Active='Y'
+      `);
+    const userRow = userResult.recordset[0];
+    if (!userRow) {
+      response.status(401).json({ error: "The current password could not be verified for this PRISM account." });
+      return;
+    }
+
+    const userId = Number(userRow.UserId);
+    const companyId = await resolveCompany(userId, input.CompanyId);
+    if (companyId === null) {
+      response.status(401).json({ error: "The current password could not be verified for this PRISM account." });
+      return;
+    }
+    if (sessionUser && (sessionUser.UserId !== userId || sessionUser.CompanyId !== companyId)) {
+      response.status(403).json({ error: "You can change only your own PRISM web password." });
+      return;
+    }
+
+    transaction = new sql.Transaction(pool);
+    await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+
+    const activeUserResult = await transaction.request()
+      .input("userId", sql.BigInt, userId)
+      .input("loginId", sql.VarChar(20), input.UserLoginId.trim())
+      .query<{ Active: string }>(`
+        SELECT Active
+        FROM dbo.mUser WITH (UPDLOCK, HOLDLOCK)
+        WHERE pkUserId=@userId AND UserLoginId=@loginId
+      `);
+    if (activeUserResult.recordset[0]?.Active.trim().toUpperCase() !== "Y") {
+      await transaction.commit();
+      transaction = null;
+      response.status(401).json({ error: "The current password could not be verified for this PRISM account." });
+      return;
+    }
+
+    const loginResult = await transaction.request()
+      .input("userId", sql.BigInt, userId)
+      .query<{
+        PwdHash: string;
+        LockedFlg: string;
+        LockedUntil: Date | null;
+        ActiveFlg: string;
+      }>(`
+        SELECT PwdHash, LockedFlg, LockedUntil, ActiveFlg
+        FROM mkt.PRB_WebLogin WITH (UPDLOCK, HOLDLOCK)
+        WHERE fkLoginUserId=@userId
+      `);
+    const login = loginResult.recordset[0];
+    if (
+      !login ||
+      login.ActiveFlg.trim().toUpperCase() !== "Y" ||
+      (login.LockedFlg.trim().toUpperCase() === "Y" &&
+        login.LockedUntil !== null &&
+        login.LockedUntil.getTime() > Date.now())
+    ) {
+      await transaction.commit();
+      transaction = null;
+      response.status(401).json({ error: "The current password could not be verified for this PRISM account." });
+      return;
+    }
+
+    if (!verifyWebPassword(input.currentPassword, login.PwdHash)) {
+      await transaction.request()
+        .input("userId", sql.BigInt, userId)
+        .query(`
+          UPDATE mkt.PRB_WebLogin
+          SET FailedLoginCount=FailedLoginCount + 1,
+              LockedFlg=CASE WHEN FailedLoginCount + 1 >= 5 THEN 'Y' ELSE 'N' END,
+              LockedUntil=CASE
+                WHEN FailedLoginCount + 1 >= 5 THEN DATEADD(MINUTE, 15, SYSUTCDATETIME())
+                ELSE NULL
+              END,
+              ModifiedDate=SYSUTCDATETIME()
+          WHERE fkLoginUserId=@userId
+        `);
+      await transaction.commit();
+      transaction = null;
+      response.status(401).json({ error: "The current password could not be verified for this PRISM account." });
+      return;
+    }
+
+    const passwordHash = hashWebPassword(input.newPassword);
+    await transaction.request()
+      .input("userId", sql.BigInt, userId)
+      .input("passwordHash", sql.NVarChar(512), passwordHash)
+      .query(`
+        UPDATE mkt.PRB_WebLogin
+        SET PwdHash=@passwordHash, FailedLoginCount=0, LockedFlg='N',
+            LockedUntil=NULL, ModifiedDate=SYSUTCDATETIME()
+        WHERE fkLoginUserId=@userId
+      `);
+    await insertPrbAudit(transaction, {
+      userId,
+      tableName: "mkt.PRB_WebLogin",
+      recordId: String(userId),
+      action: "UPDATE",
+      entityType: "authentication",
+      recordLabel: userRow.UserName.trim(),
+      summary: `Changed PRISM web password for ${userRow.UserName.trim()}`,
+      newValue: JSON.stringify({ userId, loginId: userRow.UserLoginId.trim(), credential: "web" }),
+    });
+    await transaction.commit();
+    transaction = null;
+
+    response.json(ChangePrismPasswordResponse.parse({ changed: true }));
   } catch (error) {
     if (transaction) await transaction.rollback().catch(() => undefined);
     sendAuthError(response, error);

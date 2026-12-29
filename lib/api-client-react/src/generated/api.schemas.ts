@@ -791,6 +791,30 @@ export interface AuthLoginInput {
   CompanyId?: number;
 }
 
+export interface AuthPasswordChangeInput {
+  /**
+     * @minLength 1
+     * @maxLength 20
+     */
+  UserLoginId: string;
+  /** @minimum 1 */
+  CompanyId: number;
+  /**
+     * @minLength 12
+     * @maxLength 256
+     */
+  currentPassword: string;
+  /**
+     * @minLength 12
+     * @maxLength 128
+     */
+  newPassword: string;
+}
+
+export interface AuthPasswordChangeResult {
+  changed: true;
+}
+
 export interface AuthBootstrapInput {
   /**
      * @minLength 1

@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/mock/store";
+import { ChangePrismPasswordDialog } from "@/components/change-prism-password-dialog";
 
 function CenterPanel({
   children,
@@ -50,6 +51,7 @@ function SignInPanel() {
   const [bootstrapToken, setBootstrapToken] = useState("");
   const [companyId, setCompanyId] = useState("");
   const [error, setError] = useState("");
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const setup = auth.setupRequired;
   const companies = auth.session?.companies ?? [];
 
@@ -147,7 +149,28 @@ function SignInPanel() {
           )}
           {setup ? "Create Management account" : "Sign in"}
         </Button>
+        {!setup && (
+          <Button
+            className="w-full"
+            type="button"
+            variant="link"
+            onClick={() => setChangePasswordOpen(true)}
+            data-testid="button-open-login-password-change"
+          >
+            Change PRISM web password
+          </Button>
+        )}
       </form>
+      {!setup && (
+        <ChangePrismPasswordDialog
+          open={changePasswordOpen}
+          onOpenChange={setChangePasswordOpen}
+          companies={companies}
+          initialLoginId={userLoginId}
+          initialCompanyId={companyId ? Number(companyId) : undefined}
+          onChanged={() => setPassword("")}
+        />
+      )}
     </CenterPanel>
   );
 }
