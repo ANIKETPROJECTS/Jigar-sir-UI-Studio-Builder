@@ -36,7 +36,7 @@ const NAV = [
   { href: '/users', label: 'Employees', menu: 'users', icon: usersIcon, match: (p: string) => p.startsWith('/users') },
 ];
 
-const hiddenModules = new Set(['enquiries', 'quotes', 'contacts']);
+const hiddenModules = new Set(['enquiries', 'quotes', 'contacts', 'activity']);
 
 function NavigationIcon({ src, className }: { src: string; className?: string }) {
   return <span aria-hidden="true" className={cn('inline-block shrink-0 bg-current', className)} style={{ mask: `url("${src}") center / contain no-repeat`, WebkitMask: `url("${src}") center / contain no-repeat` }} />;
