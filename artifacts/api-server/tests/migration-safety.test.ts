@@ -90,6 +90,7 @@ test("company membership retirement validates mappings and drops only the module
 test("permissions migration copies action rows into UserRights before dropping ActionRights", () => {
   const sql = withoutComments(readFileSync(join(migrationRoot, "023_prb_consolidate_action_rights.sql"), "utf8"));
   assert.match(sql, /mkt\.PRB_SchemaVersion WHERE VersionNo=22/i);
+  assert.equal((sql.match(/EXEC sys\.sp_executesql N'/gi) ?? []).length, 2);
   assert.match(sql, /ADD ActionCode nvarchar\(16\) NOT NULL/i);
   assert.match(sql, /PRIMARY KEY \(fkRightsUserId, ClientCode, MenuCode, ActionCode\)/i);
   assert.match(sql, /INSERT INTO mkt\.PRB_UserRights[\s\S]*FROM mkt\.PRB_ActionRights AS actionRight/i);

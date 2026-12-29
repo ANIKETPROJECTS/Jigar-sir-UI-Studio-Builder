@@ -96,60 +96,66 @@ BEGIN TRY
   )
     RAISERROR ('PRB_ActionRights contains an unsupported ActionCode. Review it before retrying.', 16, 1);
 
-  ALTER TABLE mkt.PRB_UserRights
-    ADD ActionCode nvarchar(16) NOT NULL
-      CONSTRAINT DF_PRB_UserRights_ActionCode DEFAULT (N'') WITH VALUES;
+  -- SQL Server binds the whole batch before this new column exists, so defer
+  -- every statement that refers to ActionCode until after the ALTER TABLE.
+  EXEC sys.sp_executesql N'
+    ALTER TABLE mkt.PRB_UserRights
+      ADD ActionCode nvarchar(16) NOT NULL
+        CONSTRAINT DF_PRB_UserRights_ActionCode DEFAULT (N'''') WITH VALUES;
+  ';
 
-  ALTER TABLE mkt.PRB_UserRights
-    DROP CONSTRAINT PK_PRB_UserRights;
+  EXEC sys.sp_executesql N'
+    ALTER TABLE mkt.PRB_UserRights
+      DROP CONSTRAINT PK_PRB_UserRights;
 
-  ALTER TABLE mkt.PRB_UserRights
-    ADD CONSTRAINT PK_PRB_UserRights
-      PRIMARY KEY (fkRightsUserId, ClientCode, MenuCode, ActionCode);
+    ALTER TABLE mkt.PRB_UserRights
+      ADD CONSTRAINT PK_PRB_UserRights
+        PRIMARY KEY (fkRightsUserId, ClientCode, MenuCode, ActionCode);
 
-  ALTER TABLE mkt.PRB_UserRights WITH CHECK
-    ADD CONSTRAINT CK_PRB_UserRights_ActionCode
-      CHECK (ActionCode IN (N'', N'create', N'edit', N'delete'));
+    ALTER TABLE mkt.PRB_UserRights WITH CHECK
+      ADD CONSTRAINT CK_PRB_UserRights_ActionCode
+        CHECK (ActionCode IN (N'''', N''create'', N''edit'', N''delete''));
 
-  INSERT INTO mkt.PRB_UserRights
-    (fkRightsUserId, ClientCode, MenuCode, ActionCode, AllowFlg, ScopeFlg,
-     fkUserIDO, fkUserID, CreateDate, ModifiedDate)
-  SELECT actionRight.fkRightsUserId, actionRight.ClientCode, actionRight.MenuCode,
-         actionRight.ActionCode, actionRight.AllowFlg, COALESCE(sectionRight.ScopeFlg, N'own'),
-         actionRight.fkUserIDO, actionRight.fkUserID,
-         actionRight.CreateDate, actionRight.ModifiedDate
-  FROM mkt.PRB_ActionRights AS actionRight
-  LEFT JOIN mkt.PRB_UserRights AS sectionRight
-    ON sectionRight.fkRightsUserId=actionRight.fkRightsUserId
-   AND sectionRight.ClientCode=actionRight.ClientCode
-   AND sectionRight.MenuCode=actionRight.MenuCode
-   AND sectionRight.ActionCode=N''
-  WHERE NOT EXISTS (
-    SELECT 1 FROM mkt.PRB_UserRights AS existing
-    WHERE existing.fkRightsUserId=actionRight.fkRightsUserId
-      AND existing.ClientCode=actionRight.ClientCode
-      AND existing.MenuCode=actionRight.MenuCode
-      AND existing.ActionCode=actionRight.ActionCode
-  );
-
-  IF EXISTS (
-    SELECT 1
+    INSERT INTO mkt.PRB_UserRights
+      (fkRightsUserId, ClientCode, MenuCode, ActionCode, AllowFlg, ScopeFlg,
+       fkUserIDO, fkUserID, CreateDate, ModifiedDate)
+    SELECT actionRight.fkRightsUserId, actionRight.ClientCode, actionRight.MenuCode,
+           actionRight.ActionCode, actionRight.AllowFlg, COALESCE(sectionRight.ScopeFlg, N''own''),
+           actionRight.fkUserIDO, actionRight.fkUserID,
+           actionRight.CreateDate, actionRight.ModifiedDate
     FROM mkt.PRB_ActionRights AS actionRight
-    LEFT JOIN mkt.PRB_UserRights AS mergedRight
-      ON mergedRight.fkRightsUserId=actionRight.fkRightsUserId
-     AND mergedRight.ClientCode=actionRight.ClientCode
-     AND mergedRight.MenuCode=actionRight.MenuCode
-     AND mergedRight.ActionCode=actionRight.ActionCode
-    WHERE mergedRight.fkRightsUserId IS NULL
-       OR mergedRight.AllowFlg<>actionRight.AllowFlg
-       OR mergedRight.fkUserIDO<>actionRight.fkUserIDO
-       OR mergedRight.fkUserID<>actionRight.fkUserID
-       OR mergedRight.CreateDate<>actionRight.CreateDate
-       OR mergedRight.ModifiedDate<>actionRight.ModifiedDate
-  )
-    RAISERROR ('Not all action permissions were copied to PRB_UserRights. No table was dropped.', 16, 1);
+    LEFT JOIN mkt.PRB_UserRights AS sectionRight
+      ON sectionRight.fkRightsUserId=actionRight.fkRightsUserId
+     AND sectionRight.ClientCode=actionRight.ClientCode
+     AND sectionRight.MenuCode=actionRight.MenuCode
+     AND sectionRight.ActionCode=N''''
+    WHERE NOT EXISTS (
+      SELECT 1 FROM mkt.PRB_UserRights AS existing
+      WHERE existing.fkRightsUserId=actionRight.fkRightsUserId
+        AND existing.ClientCode=actionRight.ClientCode
+        AND existing.MenuCode=actionRight.MenuCode
+        AND existing.ActionCode=actionRight.ActionCode
+    );
 
-  DROP TABLE mkt.PRB_ActionRights;
+    IF EXISTS (
+      SELECT 1
+      FROM mkt.PRB_ActionRights AS actionRight
+      LEFT JOIN mkt.PRB_UserRights AS mergedRight
+        ON mergedRight.fkRightsUserId=actionRight.fkRightsUserId
+       AND mergedRight.ClientCode=actionRight.ClientCode
+       AND mergedRight.MenuCode=actionRight.MenuCode
+       AND mergedRight.ActionCode=actionRight.ActionCode
+      WHERE mergedRight.fkRightsUserId IS NULL
+         OR mergedRight.AllowFlg<>actionRight.AllowFlg
+         OR mergedRight.fkUserIDO<>actionRight.fkUserIDO
+         OR mergedRight.fkUserID<>actionRight.fkUserID
+         OR mergedRight.CreateDate<>actionRight.CreateDate
+         OR mergedRight.ModifiedDate<>actionRight.ModifiedDate
+    )
+      RAISERROR (''Not all action permissions were copied to PRB_UserRights. No table was dropped.'', 16, 1);
+
+    DROP TABLE mkt.PRB_ActionRights;
+  ';
 
   IF NOT EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo=23)
     INSERT INTO mkt.PRB_SchemaVersion (VersionNo, Description)
