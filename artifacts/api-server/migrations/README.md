@@ -93,11 +93,13 @@ before approving the customer installation:
     contacts, and customer-contact links into the legacy Prism master tables,
     remaps PRISM enquiries, pre-projects, project roles, company ownership,
     archive rows, and audit IDs, then drops the web-only tables and counters.
-    It advances the legacy customer/contact ID serials but leaves all
-    pre-existing customer/contact/project rows unchanged. Back up and rehearse
-    on an isolated restore; unresolved references or an invalid ID serial
-    abort and roll back the entire migration. Run after 015 if pre-project
-    storage is installed.
+     It maps imported audit users by login to `dbo.mUser`; if no match exists,
+     it uses an active legacy account, preferring an AdminFlg account. It
+     advances the legacy customer/contact ID serials but leaves all pre-existing
+     customer/contact/project rows unchanged. Back up and rehearse on an
+     isolated restore; unresolved references or an invalid ID serial abort and
+     roll back the entire migration. Run after 015 if pre-project storage is
+     installed.
 12. `017_prb_use_legacy_user_accounts.sql` — switches PRISM account references
     to `dbo.mUser`, makes the employee account link optional, and keeps web
     password hashes in `mkt.PRB_WebLogin`. It also creates employee profiles

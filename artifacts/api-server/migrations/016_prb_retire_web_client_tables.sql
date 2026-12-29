@@ -13,8 +13,10 @@ END;
 
   This inserts rows in dbo.mCustomer, dbo.mContact, and dbo.mCustomer_Contact
   and advances dbo.IdSerial. It does not update/delete pre-existing dbo master
-  or project rows. Existing dbo.mProject references to negative IDs stop this
-  migration for manual review. Back up and test on a restored database first.
+  or project rows. Audit users are matched to dbo.mUser by web login; unmatched
+  legacy audit IDs use an active dbo.mUser account (AdminFlg='Y' preferred).
+  Existing dbo.mProject references to negative IDs stop this migration for
+  manual review. Back up and test on a restored database first.
 */
 SET XACT_ABORT ON;
 BEGIN TRY
@@ -52,6 +54,14 @@ BEGIN TRY
        OR NOT EXISTS (SELECT 1 FROM dbo.IdSerial WHERE pkSerialId = 'MCONTACT!PKCONTID')
       RAISERROR ('Legacy customer/contact ID serials are missing. No web rows were migrated.', 16, 1);
 
+    DECLARE @FallbackAuditUserId bigint, @ResolvedAuditUserId bigint;
+    SELECT TOP (1) @FallbackAuditUserId = pkUserId
+    FROM dbo.mUser
+    WHERE Active = 'Y'
+    ORDER BY CASE WHEN AdminFlg = 'Y' THEN 0 ELSE 1 END, pkUserId;
+    IF @FallbackAuditUserId IS NULL
+      RAISERROR ('No active dbo.mUser account is available for migrated customer/contact audit fields.', 16, 1);
+
     IF COL_LENGTH(N'dbo.mCustomer', N'CustTele') IS NULL
        AND EXISTS (SELECT 1 FROM mkt.PRB_WebClient WHERE LTRIM(RTRIM(CustTele)) <> '')
       RAISERROR ('Legacy mCustomer has no CustTele column but web clients contain telephone values. Review before migrating.', 16, 1);
@@ -87,6 +97,26 @@ BEGIN TRY
       @ClientCreated, @ClientModified;
     WHILE @@FETCH_STATUS = 0
     BEGIN
+      SET @ResolvedAuditUserId = NULL;
+      SELECT TOP (1) @ResolvedAuditUserId = legacyUser.pkUserId
+      FROM mkt.PRB_WebUser AS webUser
+      INNER JOIN dbo.mUser AS legacyUser ON legacyUser.UserLoginId=webUser.LoginId
+      WHERE webUser.WebUserId=@ClientOwner
+      ORDER BY legacyUser.pkUserId;
+      IF @ResolvedAuditUserId IS NOT NULL SET @ClientOwner=@ResolvedAuditUserId;
+      ELSE IF NOT EXISTS (SELECT 1 FROM dbo.mUser WHERE pkUserId=@ClientOwner)
+        SET @ClientOwner=@FallbackAuditUserId;
+
+      SET @ResolvedAuditUserId = NULL;
+      SELECT TOP (1) @ResolvedAuditUserId = legacyUser.pkUserId
+      FROM mkt.PRB_WebUser AS webUser
+      INNER JOIN dbo.mUser AS legacyUser ON legacyUser.UserLoginId=webUser.LoginId
+      WHERE webUser.WebUserId=@ClientEditor
+      ORDER BY legacyUser.pkUserId;
+      IF @ResolvedAuditUserId IS NOT NULL SET @ClientEditor=@ResolvedAuditUserId;
+      ELSE IF NOT EXISTS (SELECT 1 FROM dbo.mUser WHERE pkUserId=@ClientEditor)
+        SET @ClientEditor=@FallbackAuditUserId;
+
       DELETE FROM @Allocated;
       UPDATE dbo.IdSerial WITH (UPDLOCK, ROWLOCK)
       SET LastId = LastId + 1
@@ -147,6 +177,26 @@ BEGIN TRY
       @ContactEditor, @ContactCreated, @ContactModified;
     WHILE @@FETCH_STATUS = 0
     BEGIN
+      SET @ResolvedAuditUserId = NULL;
+      SELECT TOP (1) @ResolvedAuditUserId = legacyUser.pkUserId
+      FROM mkt.PRB_WebUser AS webUser
+      INNER JOIN dbo.mUser AS legacyUser ON legacyUser.UserLoginId=webUser.LoginId
+      WHERE webUser.WebUserId=@ContactOwner
+      ORDER BY legacyUser.pkUserId;
+      IF @ResolvedAuditUserId IS NOT NULL SET @ContactOwner=@ResolvedAuditUserId;
+      ELSE IF NOT EXISTS (SELECT 1 FROM dbo.mUser WHERE pkUserId=@ContactOwner)
+        SET @ContactOwner=@FallbackAuditUserId;
+
+      SET @ResolvedAuditUserId = NULL;
+      SELECT TOP (1) @ResolvedAuditUserId = legacyUser.pkUserId
+      FROM mkt.PRB_WebUser AS webUser
+      INNER JOIN dbo.mUser AS legacyUser ON legacyUser.UserLoginId=webUser.LoginId
+      WHERE webUser.WebUserId=@ContactEditor
+      ORDER BY legacyUser.pkUserId;
+      IF @ResolvedAuditUserId IS NOT NULL SET @ContactEditor=@ResolvedAuditUserId;
+      ELSE IF NOT EXISTS (SELECT 1 FROM dbo.mUser WHERE pkUserId=@ContactEditor)
+        SET @ContactEditor=@FallbackAuditUserId;
+
       DELETE FROM @Allocated;
       UPDATE dbo.IdSerial WITH (UPDLOCK, ROWLOCK)
       SET LastId = LastId + 1
@@ -181,11 +231,29 @@ BEGIN TRY
     INSERT INTO dbo.mCustomer_Contact
       (cpkCustId, cpkSrno, fkContId, DefaultFlg, fkUserIDO, fkUserID,
        CreateDate, ModifiedDate)
-    SELECT clientMap.NewId, link.cpkSrno, contactMap.NewId, link.DefaultFlg,
-           link.fkUserIDO, link.fkUserID, link.CreateDate, link.ModifiedDate
+     SELECT clientMap.NewId, link.cpkSrno, contactMap.NewId, link.DefaultFlg,
+            COALESCE(mappedOwner.pkUserId, ownerUser.pkUserId, @FallbackAuditUserId),
+            COALESCE(mappedEditor.pkUserId, editorUser.pkUserId, @FallbackAuditUserId),
+            link.CreateDate, link.ModifiedDate
     FROM mkt.PRB_WebClientContact AS link
     INNER JOIN #WebClientMap AS clientMap ON clientMap.OldId = link.fkWebClientId
-    INNER JOIN #WebContactMap AS contactMap ON contactMap.OldId = link.fkWebContactId;
+     INNER JOIN #WebContactMap AS contactMap ON contactMap.OldId = link.fkWebContactId
+     LEFT JOIN dbo.mUser AS ownerUser ON ownerUser.pkUserId=link.fkUserIDO
+     LEFT JOIN dbo.mUser AS editorUser ON editorUser.pkUserId=link.fkUserID
+     OUTER APPLY (
+       SELECT TOP (1) legacyUser.pkUserId
+       FROM mkt.PRB_WebUser AS webUser
+       INNER JOIN dbo.mUser AS legacyUser ON legacyUser.UserLoginId=webUser.LoginId
+       WHERE webUser.WebUserId=link.fkUserIDO
+       ORDER BY legacyUser.pkUserId
+     ) AS mappedOwner
+     OUTER APPLY (
+       SELECT TOP (1) legacyUser.pkUserId
+       FROM mkt.PRB_WebUser AS webUser
+       INNER JOIN dbo.mUser AS legacyUser ON legacyUser.UserLoginId=webUser.LoginId
+       WHERE webUser.WebUserId=link.fkUserID
+       ORDER BY legacyUser.pkUserId
+     ) AS mappedEditor;
 
     IF EXISTS (
       SELECT 1 FROM mkt.PRB_Enquiry AS e

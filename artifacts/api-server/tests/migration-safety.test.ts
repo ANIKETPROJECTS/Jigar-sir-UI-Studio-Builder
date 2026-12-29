@@ -87,6 +87,9 @@ test("client-table retirement migrates web-only records before dropping their ta
   assert.match(sql, /INSERT INTO dbo\.mCustomer/i);
   assert.match(sql, /INSERT INTO dbo\.mContact/i);
   assert.match(sql, /INSERT INTO dbo\.mCustomer_Contact/i);
+  assert.match(sql, /DECLARE @FallbackAuditUserId bigint/i);
+  assert.match(sql, /legacyUser\.UserLoginId=webUser\.LoginId/i);
+  assert.match(sql, /@FallbackAuditUserId/i);
   assert.match(sql, /MCUSTOMER!PKCUSTID/);
   assert.match(sql, /MCONTACT!PKCONTID/);
   assert.match(sql, /UPDATE e\s+SET fkCustId = clientMap\.NewId/i);
