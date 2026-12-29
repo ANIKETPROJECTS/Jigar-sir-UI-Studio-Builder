@@ -38,9 +38,9 @@ Project approval and completion lock project details for everyone, including adm
 **Why:** The user specified hardcoded locking rules without new database tables, and confirmed that nobody may change locked details.
 **How to apply:** Enforce locks in the API as well as the UI. Keep credits and links editable subject to ordinary project permissions; coordinate separate desktop booking enforcement independently.
 
-Every PRISM account must have an employee profile; an employee profile may exist without a PRISM account. Store account identity in `dbo.mUser` and employee profiles in `mkt.Employee`. Keep employee profiles visible and manageable only to their owning manager, and do not assign existing users to managers automatically.
+All PRISM users, including admins, are employees. The supported employee types are employees with credentials, employees without credentials, and employees with credentials and admin status. Store account identity in `dbo.mUser` and employee profiles in `mkt.Employee`. Keep employee profiles visible and manageable only to their owning manager, and do not assign existing users to managers automatically.
 
-**Why:** The user confirmed that each account is an employee, that employees may have no account, and that accountless profiles stay in `mkt.Employee`.
+**Why:** The user clarified that every PRISM user, including admins, is an employee and explicitly limited the supported employee types to those three.
 **How to apply:** Enforce employee-profile ownership on every employee-management operation and user-facing employee list. Account-required assignments must use active web accounts; reference-only fields may use employee profiles.
 
 Permanently deleting an archived employee removes their PRISM employee profile and project assignments, disables any linked PRISM sign-in, retains the `dbo.mUser` desktop account, and preserves audit history.
