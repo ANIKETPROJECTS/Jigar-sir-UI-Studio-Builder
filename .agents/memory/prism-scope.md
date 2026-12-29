@@ -43,6 +43,12 @@ Every PRISM account must have an employee profile; an employee profile may exist
 **Why:** The user confirmed that each account is an employee, that employees may have no account, and that accountless profiles stay in `mkt.Employee`.
 **How to apply:** Enforce employee-profile ownership on every employee-management operation and user-facing employee list. Account-required assignments must use active web accounts; reference-only fields may use employee profiles.
 
+Permanently deleting an archived employee removes their PRISM employee profile and project assignments, disables any linked PRISM sign-in, retains the `dbo.mUser` desktop account, and preserves audit history.
+
+**Why:** The user chose to disable PRISM while keeping the desktop login, remove PRISM project assignments, and retain history when adding employee deletion.
+
+**How to apply:** Restrict permanent employee deletion to archived profiles owned by the current manager. Keep `dbo.mUser`, bookings, and audit rows intact; record the employee profile and removed PRISM assignments in a new audit entry. Do not execute the required SQL permission migration from the app-development environment.
+
 The user now wants `dbo.mUser` to replace `mkt.PRB_WebUser` as PRISM's account master. The user states that `AdminFlg='Y'` identifies an administrator whose extra authority is changing other users' passwords, including other administrators' passwords.
 
 **Why:** The user explicitly chose the legacy user table and described the administrator rule from the business owner.

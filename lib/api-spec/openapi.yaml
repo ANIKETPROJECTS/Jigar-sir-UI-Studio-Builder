@@ -60,6 +60,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ManagedWebUser"
+  /prism/employees/purge:
+    post:
+      operationId: purgePrismEmployee
+      tags: [prism]
+      summary: Permanently delete an archived employee profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmployeePurgeInput"
+      responses:
+        "204":
+          description: Employee profile permanently deleted
   /healthz:
     get:
       operationId: healthCheck
@@ -369,6 +383,11 @@ components:
       properties:
         id: { type: integer, description: Employee profile ID }
         operation: { type: string, enum: [archive, restore] }
+    EmployeePurgeInput:
+      type: object
+      required: [id]
+      properties:
+        id: { type: integer, minimum: 1, description: Archived employee profile ID }
     HealthStatus:
       type: object
       properties:

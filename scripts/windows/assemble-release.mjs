@@ -125,6 +125,7 @@ try {
     "017_prb_use_legacy_user_accounts.sql",
     "018_prb_drop_webuser.sql",
     "019_prb_use_legacy_project_master.sql",
+    "020_prb_employee_permanent_delete.sql",
   ]) {
     cpSync(join(migrationRoot, name), join(output, "database", "pending-review", name));
   }
@@ -140,7 +141,8 @@ try {
     "pending-review/016_prb_retire_web_client_tables.sql,",
     "pending-review/017_prb_use_legacy_user_accounts.sql,",
     "pending-review/018_prb_drop_webuser.sql, and",
-    "pending-review/019_prb_use_legacy_project_master.sql.",
+    "pending-review/019_prb_use_legacy_project_master.sql, and",
+    "pending-review/020_prb_employee_permanent_delete.sql.",
     "",
     "For a new web-module schema, use 001, 002, 003, 004, 005, 006, 007,",
     "012, 013, then 014. Review prerequisites and the target database before",
@@ -164,6 +166,11 @@ try {
     "mkt.PRB_ProjectEmployee, then drops the two separate pre-project tables.",
     "Stop the application, back up and rehearse on a restored database, and run",
     "only after DBA review. The application never runs this migration.",
+    "",
+    "020 grants the PRISM application role DELETE permission on employee profiles",
+    "and project assignments for archived-employee removal. It changes permissions",
+    "only and deletes no data. Apply only after DBA review; the application never",
+    "runs this migration.",
     "",
     "Existing-schema upgrade scripts 009-011 are intentionally not included.",
     "",
@@ -200,6 +207,8 @@ try {
     "It stops if old PRISM-only account IDs have no dbo.mUser match; review or remove those obsolete records before retrying.",
     "database\\pending-review\\018 drops only mkt.PRB_WebUser and its rows after dependency checks. This cannot be undone without a backup.",
     "Apply 017 and 018 only after DBA review, backup, and a restored-database rehearsal.",
+    "database\\pending-review\\020 grants employee-profile and project-assignment DELETE permissions to the app role; it deletes no data.",
+    "Apply 020 only after DBA review; the application never runs it.",
     "Do not run database scripts automatically or include customer credentials.",
     "Inspect built website assets before release for customer-specific content.",
     "The website includes prism-release-manifest.json with file hashes and a browser-console diagnostic for missing JavaScript/CSS assets.",

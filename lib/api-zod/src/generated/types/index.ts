@@ -46,6 +46,7 @@ export * from './employeeArchiveInput';
 export * from './employeeArchiveInputOperation';
 export * from './employeeDirectoryEntry';
 export * from './employeeDirectoryEntryArchivedFlg';
+export * from './employeePurgeInput';
 export * from './enquiry';
 export * from './enquiryCommand';
 export * from './enquiryCommandAction';

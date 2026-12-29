@@ -67,6 +67,14 @@ export interface EmployeeArchiveInput {
   operation: EmployeeArchiveInputOperation;
 }
 
+export interface EmployeePurgeInput {
+  /**
+     * Archived employee profile ID
+     * @minimum 1
+     */
+  id: number;
+}
+
 export interface HealthStatus {
   status: string;
 }

@@ -126,6 +126,11 @@ before approving the customer installation:
     assignments into the legacy project master and single assignment table,
     then retires both pre-project tables. Stop the app first; review dependency
     and status checks, back up, and rehearse on a restored database.
+15. `020_prb_employee_permanent_delete.sql` — grants the PRISM application role
+    DELETE permission on employee profiles and project assignments for the
+    archived-employee purge feature. It changes permissions only and deletes no
+    data; a DBA must review and run it before the feature can delete employee
+    profiles.
 
 After each file, confirm success before opening the next. Existing-schema
 upgrades 009–011 are not part of the clean-install order. Use them only after

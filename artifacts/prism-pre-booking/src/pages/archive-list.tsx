@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { getListPrismUsersQueryKey, useArchivePrismEmployee, useListPrismUsers } from "@workspace/api-client-react";
+import { getListPrismUsersQueryKey, useArchivePrismEmployee, useListPrismUsers, usePurgePrismEmployee } from "@workspace/api-client-react";
 import { Archive, RotateCcw, Search, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -34,8 +34,15 @@ export default function ArchiveList() {
   const qc = useQueryClient();
   const employeesQuery = useListPrismUsers({ query: { enabled: canPerformAction("users", "edit") } });
   const employeeArchive = useArchivePrismEmployee();
+  const employeePurge = usePurgePrismEmployee();
   const [query, setQuery] = useState("");
   const [purgeTarget, setPurgeTarget] = useState<(typeof db.archiveItems)[number] | null>(null);
+  const [employeePurgeTarget, setEmployeePurgeTarget] = useState<{
+    id: number;
+    name: string;
+    hasDesktopAccount: boolean;
+    hasPrismLogin: boolean;
+  } | null>(null);
   const [busyKey, setBusyKey] = useState("");
   const items = db.archiveItems.filter((item) => {
     const term = query.trim().toLowerCase();
@@ -43,6 +50,7 @@ export default function ArchiveList() {
   });
   const archivedEmployees = (employeesQuery.data ?? []).filter((employee) =>
     employee.employeeArchived &&
+    employee.employeeId != null &&
     (!query.trim() || `${employee.name} ${employee.loginId} ${employee.employeeId}`.toLowerCase().includes(query.trim().toLowerCase())));
   const recordsPagination = useListPagination(items, query);
   const employeesPagination = useListPagination(archivedEmployees, query, [10, 25, 50]);
@@ -54,6 +62,26 @@ export default function ArchiveList() {
         toast({ title: "Employee restored", description: name });
       },
       onError: (error) => toast({ title: "Employee could not be restored", description: error instanceof Error ? error.message : "Try again.", variant: "destructive" }),
+    });
+  }
+
+  function permanentlyDeleteEmployee() {
+    if (!employeePurgeTarget) return;
+    const target = employeePurgeTarget;
+    employeePurge.mutate({ data: { id: target.id } }, {
+      onSuccess: () => {
+        setEmployeePurgeTarget(null);
+        void qc.invalidateQueries({ queryKey: getListPrismUsersQueryKey() });
+        toast({
+          title: "Employee permanently deleted",
+          description: `${target.name}: project assignments removed; ${target.hasPrismLogin ? "PRISM sign-in disabled" : "no PRISM login was active"}; ${target.hasDesktopAccount ? "desktop account retained" : "no desktop account was linked"}; audit history retained.`,
+        });
+      },
+      onError: (error) => toast({
+        title: "Employee could not be deleted",
+        description: error instanceof Error ? error.message : "Try again.",
+        variant: "destructive",
+      }),
     });
   }
 
@@ -96,12 +124,26 @@ export default function ArchiveList() {
         </div>
         {archivedEmployees.length > 0 && <section className="mb-6 mt-6 border-b pb-2">
           <h2 className="text-base font-semibold">Archived employees</h2>
-          <p className="mt-1 text-xs text-muted-foreground">Only employees you created are shown. Restoring returns their previous sign-in status; permanent deletion is unavailable to protect account history.</p>
+          <p className="mt-1 text-xs text-muted-foreground">Only employees you created are shown. Deletion removes the PRISM profile and project assignments. Any linked desktop user and audit history remain, and any PRISM sign-in is disabled.</p>
           <div className="mt-3 divide-y">
-            {employeesPagination.rows.map((employee) => <div key={employee.id} className="flex items-center justify-between gap-3 py-3">
-              <div><div className="text-sm font-semibold">{employee.name}</div><div className="text-xs text-muted-foreground">Employee ID {employee.employeeId} · {employee.loginId}</div></div>
-              <Button type="button" variant="outline" size="sm" disabled={employeeArchive.isPending} onClick={() => restoreEmployee(employee.id, employee.name)}><RotateCcw className="mr-1 h-3.5 w-3.5" /> Restore</Button>
-            </div>)}
+            {employeesPagination.rows.map((employee) => {
+              const profileId = employee.employeeId;
+              if (profileId == null) return null;
+              return <div key={employee.id} className="flex items-center justify-between gap-3 py-3">
+                <div><div className="text-sm font-semibold">{employee.name}</div><div className="text-xs text-muted-foreground">Employee ID {profileId}{employee.loginId ? ` · ${employee.loginId}` : ""}</div></div>
+                <div className="flex items-center gap-1">
+                  <Button type="button" variant="outline" size="sm" disabled={employeeArchive.isPending || employeePurge.isPending} onClick={() => restoreEmployee(profileId, employee.name)}><RotateCcw className="mr-1 h-3.5 w-3.5" /> Restore</Button>
+                  <Button type="button" variant="ghost" size="sm" className="gap-1.5 text-destructive" disabled={employeeArchive.isPending || employeePurge.isPending} onClick={() => setEmployeePurgeTarget({
+                    id: profileId,
+                    name: employee.name,
+                    hasDesktopAccount: employee.accountId != null,
+                    hasPrismLogin: employee.hasWebAccount,
+                  })} data-testid={`button-purge-employee-${profileId}`}>
+                    <Trash2 className="h-3.5 w-3.5" /> Delete permanently
+                  </Button>
+                </div>
+              </div>;
+            })}
             <ListPagination
               label="archived employees"
               page={employeesPagination.page}
@@ -200,6 +242,29 @@ export default function ArchiveList() {
               onClick={(event) => {
                 event.preventDefault();
                 if (purgeTarget) void run(purgeTarget, "purge");
+              }}
+            >
+              <Trash2 className="mr-2 h-4 w-4" /> Delete permanently
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog open={!!employeePurgeTarget} onOpenChange={(open) => !employeePurge.isPending && !open && setEmployeePurgeTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Permanently delete this employee?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently removes the archived PRISM employee profile for “{employeePurgeTarget?.name}” and removes their PRISM project assignments. {employeePurgeTarget?.hasPrismLogin ? "Their PRISM sign-in will be disabled." : "No PRISM sign-in is linked to this employee."} {employeePurgeTarget?.hasDesktopAccount ? "Their desktop user will remain." : "No desktop user is linked to this employee."} Audit history remains. This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={employeePurge.isPending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={employeePurge.isPending}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={(event) => {
+                event.preventDefault();
+                permanentlyDeleteEmployee();
               }}
             >
               <Trash2 className="mr-2 h-4 w-4" /> Delete permanently

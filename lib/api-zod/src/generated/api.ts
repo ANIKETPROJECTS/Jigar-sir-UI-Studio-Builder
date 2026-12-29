@@ -108,6 +108,19 @@ export const ArchivePrismEmployeeResponse = zod.object({
 
 
 /**
+ * @summary Permanently delete an archived employee profile
+ */
+
+
+
+export const PurgePrismEmployeeBody = zod.object({
+  "id": zod.int().min(1).describe('Archived employee profile ID')
+})
+
+export const PurgePrismEmployeeResponse = zod.void()
+
+
+/**
  * Returns server health status
  * @summary Health check
  */

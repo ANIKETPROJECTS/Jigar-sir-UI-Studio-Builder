@@ -43,6 +43,7 @@ test("current migrations target a selected database without SQLCMD or USE", () =
       && !path.endsWith("017_prb_use_legacy_user_accounts.sql")
       && !path.endsWith("018_prb_drop_webuser.sql")
       && !path.endsWith("019_prb_use_legacy_project_master.sql")
+      && !path.endsWith("020_prb_employee_permanent_delete.sql")
     ) {
       assert.doesNotMatch(executableSql, /^\s*DELETE\s+(?:[\w]+\s+FROM|FROM)\b/im, `${path} must not delete rows`);
       assert.doesNotMatch(executableSql, /^\s*TRUNCATE\b/im, `${path} must not truncate data`);
@@ -101,6 +102,17 @@ test("project retirement copies legacy project and assignment data before droppi
   assert.doesNotMatch(sql, /DROP TABLE dbo\./i);
   assert.doesNotMatch(sql, /DELETE FROM dbo\./i);
   assert.doesNotMatch(sql, /UPDATE dbo\./i);
+});
+
+test("employee purge permission migration grants only the permissions required by the app", () => {
+  const sql = withoutComments(readFileSync(join(migrationRoot, "020_prb_employee_permanent_delete.sql"), "utf8"));
+  assert.match(sql, /VersionNo\s*=\s*19/i);
+  assert.match(sql, /GRANT DELETE ON OBJECT::mkt\.Employee TO prism_app_crud/i);
+  assert.match(sql, /GRANT DELETE ON OBJECT::mkt\.PRB_ProjectEmployee TO prism_app_crud/i);
+  assert.match(sql, /VALUES \(20,\s*N'Allow app to permanently delete archived employee profiles'/i);
+  assert.doesNotMatch(sql, /^\s*DELETE\s+(?:\w+\s+FROM|FROM)\b/im);
+  assert.doesNotMatch(sql, /^\s*(?:ALTER|DROP)\s+TABLE\b/im);
+  assert.doesNotMatch(sql, /(?:UPDATE|DELETE)\s+dbo\./i);
 });
 
 test("API runtime has no PRB_WebUser table dependency", () => {

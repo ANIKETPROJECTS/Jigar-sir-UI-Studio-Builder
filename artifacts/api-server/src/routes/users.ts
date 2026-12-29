@@ -1,13 +1,13 @@
 import { Router, type IRouter, type Response } from "express";
 import sql from "mssql";
-import { ArchivePrismEmployeeBody, SavePrismUserBody, type ManagedWebUser } from "@workspace/api-zod";
+import { ArchivePrismEmployeeBody, PurgePrismEmployeeBody, SavePrismUserBody, type ManagedWebUser } from "@workspace/api-zod";
 import { getSessionUser, hashWebPassword, setNoStore } from "../lib/prism-auth";
 import { ApiError, insertPrbAudit, requirePrismPool } from "../lib/prism-database";
 import { getPrismMenuScope } from "../lib/prism-repository";
 import { loadCurrentWebUser, webUserManagementInstalled } from "../lib/prism-web-users";
 import { logger } from "../lib/logger";
 import { assertActionRight } from "../lib/prism-action-rights";
-import { assertEmployeeOwner, employeeStorageInstalled } from "../lib/prism-employees";
+import { assertEmployeeOwner, employeeStorageInstalled, projectEmployeeAssignmentsInstalled } from "../lib/prism-employees";
 import { companyIsolationInstalled } from "../lib/prism-company";
 
 const router: IRouter = Router();
@@ -608,6 +608,155 @@ router.post("/prism/employees/archive", async (request, response) => {
     const saved = (await listUsers(actor.UserId, actor.CompanyId!)).find(row => row.employeeId === employeeId);
     if (!saved) throw new ApiError(500, "The employee profile could not be loaded.");
     response.json(saved);
+  } catch (error) {
+    if (transaction) await transaction.rollback().catch(() => undefined);
+    fail(response, error);
+  }
+});
+
+router.post("/prism/employees/purge", async (request, response): Promise<void> => {
+  setNoStore(response);
+  let transaction: sql.Transaction | null = null;
+  try {
+    const actor = await authorize(request);
+    await assertActionRight(actor, "users", "edit");
+    if (!(await employeeStorageInstalled())) {
+      throw new ApiError(503, "Run migration 006 before permanently deleting employee profiles.");
+    }
+    const parsed = PurgePrismEmployeeBody.safeParse(request.body);
+    if (!parsed.success) throw new ApiError(400, "Invalid employee deletion request.");
+    const { id: employeeId } = parsed.data;
+    const assignmentsReady = await projectEmployeeAssignmentsInstalled();
+    const pool = requirePrismPool();
+    const permissionCheck = await pool.request().query<{
+      employeeDelete: number | null;
+      assignmentDelete: number | null;
+    }>(`
+      SELECT HAS_PERMS_BY_NAME(N'mkt.Employee', N'OBJECT', N'DELETE') AS employeeDelete,
+             CASE WHEN OBJECT_ID(N'mkt.PRB_ProjectEmployee', N'U') IS NULL THEN 1
+                  ELSE HAS_PERMS_BY_NAME(N'mkt.PRB_ProjectEmployee', N'OBJECT', N'DELETE')
+             END AS assignmentDelete
+    `);
+    const permissions = permissionCheck.recordset[0];
+    if (permissions?.employeeDelete !== 1 || (assignmentsReady && permissions.assignmentDelete !== 1)) {
+      throw new ApiError(503, "Employee deletion permissions are missing. Have the database administrator review and apply migration 020.");
+    }
+
+    transaction = new sql.Transaction(pool);
+    await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    const row = (await transaction.request()
+      .input("employeeId", sql.BigInt, employeeId)
+      .input("actorId", sql.BigInt, actor.UserId)
+      .query<{
+        EmployeeId: number;
+        AccountUserId: number | null;
+        LegacyAccountId: number | null;
+        OwnerAdminUserId: number;
+        EmployeeName: string;
+        ContactNumber: string;
+        ArchivedFlg: string;
+        ActiveFlg: string | null;
+      }>(`
+        SELECT employee.EmployeeId, employee.WebUserId AS AccountUserId,
+               prismUser.pkUserId AS LegacyAccountId, employee.OwnerAdminUserId,
+               employee.EmployeeName, employee.ContactNumber, employee.ArchivedFlg,
+               webLogin.ActiveFlg
+        FROM mkt.Employee AS employee WITH (UPDLOCK, HOLDLOCK)
+        LEFT JOIN dbo.mUser AS prismUser WITH (UPDLOCK, HOLDLOCK)
+          ON prismUser.pkUserId=employee.WebUserId
+        LEFT JOIN mkt.PRB_WebLogin AS webLogin WITH (UPDLOCK, HOLDLOCK)
+          ON webLogin.fkLoginUserId=employee.WebUserId
+        WHERE employee.EmployeeId=@employeeId AND employee.OwnerAdminUserId=@actorId
+      `)).recordset[0];
+    if (!row) throw new ApiError(404, "The employee profile could not be found.");
+    if (row.ArchivedFlg !== "Y") {
+      throw new ApiError(409, "Only archived employees can be permanently deleted.");
+    }
+    if (row.AccountUserId !== null && row.LegacyAccountId === null) {
+      throw new ApiError(409, "The linked desktop user is missing. Keep this employee archived and ask the database administrator to review the account link.");
+    }
+
+    let removedAssignments: {
+      projectId: number;
+      assignedByUserId: number;
+      createdAt: string;
+      modifiedAt: string;
+    }[] = [];
+    if (assignmentsReady && row.AccountUserId !== null) {
+      const assignments = await transaction.request()
+        .input("accountId", sql.BigInt, row.AccountUserId)
+        .query<{
+          fkProjId: number;
+          fkAssignedByAdminUserId: number;
+          CreatedAt: Date;
+          ModifiedAt: Date;
+        }>(`
+          SELECT fkProjId, fkAssignedByAdminUserId, CreatedAt, ModifiedAt
+          FROM mkt.PRB_ProjectEmployee WITH (UPDLOCK, HOLDLOCK)
+          WHERE fkEmployeeWebUserId=@accountId
+        `);
+      removedAssignments = assignments.recordset.map((assignment) => ({
+        projectId: Number(assignment.fkProjId),
+        assignedByUserId: Number(assignment.fkAssignedByAdminUserId),
+        createdAt: assignment.CreatedAt.toISOString(),
+        modifiedAt: assignment.ModifiedAt.toISOString(),
+      }));
+      await transaction.request()
+        .input("accountId", sql.BigInt, row.AccountUserId)
+        .query(`
+          DELETE FROM mkt.PRB_ProjectEmployee
+          WHERE fkEmployeeWebUserId=@accountId
+        `);
+    }
+
+    if (row.AccountUserId !== null) {
+      await transaction.request()
+        .input("accountId", sql.BigInt, row.AccountUserId)
+        .query(`
+          UPDATE mkt.PRB_WebLogin
+          SET ActiveFlg='N', ModifiedDate=SYSUTCDATETIME()
+          WHERE fkLoginUserId=@accountId
+        `);
+    }
+
+    await transaction.request()
+      .input("employeeId", sql.BigInt, employeeId)
+      .query(`
+        DELETE FROM mkt.Employee
+        WHERE EmployeeId=@employeeId;
+      `);
+    await insertPrbAudit(transaction, {
+      userId: actor.UserId,
+      tableName: "mkt.Employee",
+      recordId: String(employeeId),
+      action: "DELETE",
+      entityType: "users",
+      recordLabel: row.EmployeeName.trim(),
+      summary: `Permanently deleted employee profile ${row.EmployeeName.trim()}`,
+      oldValue: JSON.stringify({
+        employee: {
+          id: Number(row.EmployeeId),
+          accountId: row.AccountUserId === null ? null : Number(row.AccountUserId),
+          ownerAdminUserId: Number(row.OwnerAdminUserId),
+          name: row.EmployeeName.trim(),
+          contactNumber: row.ContactNumber.trim(),
+          archived: true,
+        },
+        prismLoginActive: row.ActiveFlg === "Y",
+        removedProjectAssignments: removedAssignments,
+      }),
+      newValue: JSON.stringify({
+        employeeProfileDeleted: true,
+        prismAccessDisabled: row.AccountUserId !== null,
+        desktopAccountRetained: row.AccountUserId !== null,
+        auditHistoryRetained: true,
+        removedProjectAssignmentCount: removedAssignments.length,
+      }),
+    });
+
+    await transaction.commit();
+    transaction = null;
+    response.sendStatus(204);
   } catch (error) {
     if (transaction) await transaction.rollback().catch(() => undefined);
     fail(response, error);
