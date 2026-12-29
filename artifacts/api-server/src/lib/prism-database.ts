@@ -44,6 +44,18 @@ export async function assertPrbSchema(pool: ConnectionPool): Promise<void> {
       "The PRB_ database migration must be run by a Prism database administrator before web access is enabled.",
     );
   }
+  const lookupStorage = await pool.request().query<{ schemaReady: number }>(`
+    SELECT CASE
+      WHEN EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo=25)
+       AND OBJECT_ID(N'dbo.VCComboData', N'U') IS NOT NULL
+      THEN 1 ELSE 0 END AS [schemaReady]
+  `);
+  if (lookupStorage.recordset[0]?.schemaReady !== 1) {
+    throw new ApiError(
+      503,
+      "PRISM lookup migration 025 must be run by a database administrator before web access is enabled.",
+    );
+  }
 }
 
 export async function nextPrbId(

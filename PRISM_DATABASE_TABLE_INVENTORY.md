@@ -5,11 +5,11 @@
 
 ## Important scope note
 
-**This is a historical inventory, not the current deletion checklist.** Migrations 016–019 retire the separate web client/contact tables, `mkt.PRB_WebUser`, and the two pre-project tables. Current PRISM projects—including Discussion-stage projects—belong in `dbo.mProject`, with assignments in `mkt.PRB_ProjectEmployee`. Confirm the actual database state and current migration scripts before dropping any object.
+**This is a historical inventory, not the current deletion checklist.** Migrations 016–019 retire the separate web client/contact tables, `mkt.PRB_WebUser`, and the two pre-project tables. Migration 025 moves company-scoped lookup options into `dbo.VCComboData` and retires `mkt.PRB_Lookup` and `mkt.PRB_CompanyLookup`. Current PRISM projects—including Discussion-stage projects—belong in `dbo.mProject`, with assignments in `mkt.PRB_ProjectEmployee`. Confirm the actual database state and current migration scripts before dropping any object.
 
 Migration 024 retires the unused `mkt.PRB_MessageOut` and `mkt.PRB_MsgTemplate` tables only when both are empty and database dependency checks pass. The active API records conversations in `mkt.PRB_EnquiryInteraction`; it does not send outbound messages or use templates.
 
-This document lists the **7 existing `dbo` tables that the application references** and **all 23 `mkt.PRB_*` tables defined by migrations 001–004**. It is not a complete catalog of every table in the Prism database: I did not query the live database catalog, and the legacy database may contain many other desktop-application tables that this web module does not use.
+This document lists the existing `dbo` tables that the application references and the `mkt.PRB_*` tables defined by the migration history. It is not a complete catalog of every table in the Prism database: I did not query the live database catalog, and the legacy database may contain many other desktop-application tables that this web module does not use.
 
 The `dbo` tables below are existing desktop-system tables. The `mkt.PRB_*` tables belong to the Pre-Booking web module. The migrations create new objects in `mkt`; they do not change the structure of existing `dbo` tables. The web app can still read some legacy data and perform specific legacy CRUD operations when a signed-in user initiates them in the app.
 
@@ -19,9 +19,9 @@ Every example below is **fictional** and is included only to show how a row migh
 
 | Group | Count | What it represents |
 |---|---:|---|
-| Existing `dbo` tables referenced by this app | 7 | Legacy clients, contacts, projects, project statuses, users, and ID allocation |
-| New `mkt.PRB_*` tables created by migrations | 23 | Web enquiries, conversations, quotes, project marketing data, access control, web accounts, and related support data |
-| New tables prepared but not directly read or written by current API code | 3 | `PRB_Config`, `PRB_MessageOut`, and `PRB_MsgTemplate` |
+| Existing `dbo` tables referenced by this app | 8 | Legacy clients, contacts, projects, project statuses, users, ID allocation, and combo values |
+| Initial `mkt.PRB_*` tables defined by migrations 001–004 | 23 | Web enquiries, conversations, quotes, project marketing data, access control, web accounts, and related support data |
+| PRB tables retired by later migrations | 12 | Web client/contact masters, web users, pre-project tables, membership, action rights, outbound-message tables, and lookup tables |
 
 ## Existing desktop tables used by the web app
 
@@ -66,6 +66,10 @@ This table provides the legacy project statuses used by the desktop system. The 
 | `pkProjStatusId` | `ProjStatusCode` |
 |---:|---|
 | 2 | Active |
+
+### `dbo.VCComboData` — legacy combo values and PRISM lookup options
+
+This existing desktop table also stores PRISM's editable lookup options after migration 025. PRISM scopes each category to a company using a purpose value such as `PRB_1_ProjType`; `VCCode` stores a short code and `VCData` stores the display label. The migration uses the existing columns and primary key.
 
 ### `dbo.mUser` — existing desktop user list
 
@@ -191,13 +195,9 @@ This table was designed to store reusable message text by client, template code,
 |---|---|---|---|---|
 | DEFAULT | ENQUIRY_FOLLOWUP | email | Following up on your enquiry | Y |
 
-### `mkt.PRB_Lookup` — configurable dropdown and code values
+### `mkt.PRB_Lookup` and `mkt.PRB_CompanyLookup` — retired lookup tables
 
-This table stores named values for app-defined categories, such as source, service, or other lookup purposes. The purpose and code identify the category and stable value; the name and sort order control what users see and where it appears. The app reads these values for pickers and supports adding permitted shared lookup values.
-
-| `ClientCode` | `Purpose` | `Code` | `Name` | `SortOrder` |
-|---|---|---|---|---:|
-| DEFAULT | Source | REFERRAL | Referral | 1 |
+Migration 025 copies company-mapped options into `dbo.VCComboData`, then drops both tables after checking database dependencies. The current API reads and adds editable lookup options through `dbo.VCComboData`; these PRB tables remain only in the historical migration chain.
 
 ### `mkt.PRB_Config` — web-module configuration values (prepared)
 

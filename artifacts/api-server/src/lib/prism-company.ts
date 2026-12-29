@@ -15,11 +15,10 @@ export async function companyIsolationInstalled(): Promise<boolean> {
   const result = await requirePrismPool().request().query<{ marker: number; objects: number }>(`
     SELECT CASE WHEN EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo=22) THEN 1 ELSE 0 END AS marker,
       CASE WHEN OBJECT_ID(N'mkt.PRB_CompanyRecord', N'U') IS NULL THEN 0 ELSE 1 END
-      + CASE WHEN OBJECT_ID(N'mkt.PRB_CompanyLookup', N'U') IS NULL THEN 0 ELSE 1 END
       + CASE WHEN OBJECT_ID(N'mkt.PRB_CompanyAudit', N'U') IS NULL THEN 0 ELSE 1 END AS objects
   `);
   const state = result.recordset[0];
-  if (state?.marker === 1 && state.objects === 3) return true;
+  if (state?.marker === 1 && state.objects === 2) return true;
   if (state?.marker !== 0 || state.objects !== 0)
     throw new ApiError(503, "Company setup is incomplete. Ask a database administrator to review migrations 012 and 022.");
   return false;

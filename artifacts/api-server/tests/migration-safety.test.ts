@@ -48,6 +48,7 @@ test("current migrations target a selected database without SQLCMD or USE", () =
       && !path.endsWith("022_prb_retire_company_membership.sql")
       && !path.endsWith("023_prb_consolidate_action_rights.sql")
       && !path.endsWith("024_prb_retire_message_tables.sql")
+      && !path.endsWith("025_prb_use_legacy_combo_data.sql")
     ) {
       assert.doesNotMatch(executableSql, /^\s*DELETE\s+(?:[\w]+\s+FROM|FROM)\b/im, `${path} must not delete rows`);
       assert.doesNotMatch(executableSql, /^\s*TRUNCATE\b/im, `${path} must not truncate data`);
@@ -64,10 +65,14 @@ test("runtime company scoping no longer depends on PRB_CompanyMembership", () =>
   for (const path of tsFiles(sourceRoot)) {
     assert.doesNotMatch(readFileSync(path, "utf8"), /PRB_CompanyMembership/, `${path} must use dbo.mUser.fkCompId`);
     assert.doesNotMatch(readFileSync(path, "utf8"), /PRB_ActionRights/, `${path} must use PRB_UserRights for action access`);
+    assert.doesNotMatch(readFileSync(path, "utf8"), /PRB_Lookup|PRB_CompanyLookup/, `${path} must use dbo.VCComboData for lookup values`);
   }
   const companySource = readFileSync(join(sourceRoot, "lib/prism-company.ts"), "utf8");
   assert.match(companySource, /VersionNo=22/);
-  assert.match(companySource, /state\.objects === 3/);
+  assert.match(companySource, /state\.objects === 2/);
+  const databaseSource = readFileSync(join(sourceRoot, "lib/prism-database.ts"), "utf8");
+  assert.match(databaseSource, /VersionNo=25/);
+  assert.match(databaseSource, /dbo\.VCComboData/);
   const rightsSource = readFileSync(join(sourceRoot, "lib/prism-user-rights.ts"), "utf8");
   assert.match(rightsSource, /VersionNo=23/);
   assert.match(rightsSource, /ActionCode/);
@@ -119,6 +124,31 @@ test("message-table retirement requires empty tables and drops only those two ta
   assert.match(sql, /VALUES \(24,\s*N'Retire unused outbound message tables'/i);
   assert.doesNotMatch(sql, /DROP TABLE dbo\./i);
   assert.doesNotMatch(sql, /^\s*DELETE\s+/im);
+});
+
+test("lookup migration copies company-scoped values into VCComboData before retiring PRB lookup tables", () => {
+  const sql = withoutComments(readFileSync(join(migrationRoot, "025_prb_use_legacy_combo_data.sql"), "utf8"));
+  assert.match(sql, /mkt\.PRB_SchemaVersion WHERE VersionNo=24/i);
+  assert.match(sql, /PRB_CompanyLookup AS owned/i);
+  assert.match(sql, /dbo\.VCComboData/i);
+  assert.match(sql, /HASHBYTES\('SHA1'/i);
+  assert.match(sql, /VCData/);
+  assert.match(sql, /GRANT SELECT ON OBJECT::dbo\.VCComboData/i);
+  assert.match(sql, /GRANT INSERT ON OBJECT::dbo\.VCComboData/i);
+  assert.match(sql, /sys\.foreign_keys/i);
+  assert.match(sql, /sys\.sql_expression_dependencies/i);
+  assert.match(sql, /sys\.sql_modules/i);
+  assert.match(sql, /sys\.synonyms/i);
+  const copyIndex = sql.indexOf("INSERT INTO dbo.VCComboData");
+  const dropCompanyIndex = sql.indexOf("DROP TABLE mkt.PRB_CompanyLookup");
+  const dropLookupIndex = sql.indexOf("DROP TABLE mkt.PRB_Lookup");
+  assert.ok(copyIndex >= 0 && dropCompanyIndex > copyIndex && dropLookupIndex > dropCompanyIndex);
+  const droppedTables = [...sql.matchAll(/DROP TABLE\s+([^\s;]+)/gi)].map((match) => match[1]).sort();
+  assert.deepEqual(droppedTables, ["mkt.PRB_CompanyLookup", "mkt.PRB_Lookup"]);
+  assert.match(sql, /VALUES \(25,\s*N'Use company-scoped dbo\.VCComboData for PRISM lookup values'/i);
+  assert.doesNotMatch(sql, /ALTER TABLE\s+dbo\.VCComboData/i);
+  assert.doesNotMatch(sql, /DROP TABLE dbo\./i);
+  assert.doesNotMatch(sql, /^\s*(?:UPDATE|DELETE)\s+(?:\w+\s+FROM|FROM)?\s*dbo\./im);
 });
 
 test("API and maintenance reset no longer reference outbound message tables", () => {

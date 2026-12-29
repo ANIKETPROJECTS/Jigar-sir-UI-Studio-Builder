@@ -3,10 +3,10 @@
 
   This script preserves:
     - dbo legacy masters, including dbo.mProject
-    - PRB_SchemaVersion, PRB_Config, PRB_Lookup, PRB_StatusMap
+    - PRB_SchemaVersion, PRB_Config, PRB_StatusMap, dbo.VCComboData
     - PRB_NumberSeries, PRB_IdCounter
     - PRB_WebLogin, Employee, PRB_UserRights
-    - company ownership, lookup ownership, legacy client/contact/project
+    - company ownership, company-scoped lookup values, legacy client/contact/project
       ownership, and audit history
 
   It clears PRISM enquiries, interactions, quotes, project-side marketing

@@ -162,6 +162,16 @@ before approving the customer installation:
     it no longer references these tables, stop the API, back up and rehearse on
     a restored database, then apply migration 024. Start the updated application
     only after it succeeds. The script never runs from the application.
+20. `025_prb_use_legacy_combo_data.sql` — copies company-scoped lookup options
+    into the existing `dbo.VCComboData` table without changing its columns or
+    primary key. It encodes company and purpose in `VCPurpose`, stores a short
+    code in `VCCode`, and keeps the display label in `VCData`. Sort orders at or
+    above 100 map to 99.999 to fit the legacy decimal field. The migration checks
+    character limits, company mappings, short-code collisions, and database
+    dependencies before dropping only `mkt.PRB_Lookup` and
+    `mkt.PRB_CompanyLookup`. Stop the API, back up and rehearse on a restored
+    database, then run it only after DBA review. Start the updated app only after
+    it succeeds; the application never runs this script.
 
 After each file, confirm success before opening the next. Existing-schema
 upgrades 009–011 are not part of the clean-install order. Use them only after

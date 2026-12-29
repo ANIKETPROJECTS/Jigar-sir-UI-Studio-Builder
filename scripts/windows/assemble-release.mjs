@@ -130,6 +130,7 @@ try {
     "022_prb_retire_company_membership.sql",
     "023_prb_consolidate_action_rights.sql",
     "024_prb_retire_message_tables.sql",
+    "025_prb_use_legacy_combo_data.sql",
   ]) {
     cpSync(join(migrationRoot, name), join(output, "database", "pending-review", name));
   }
@@ -150,7 +151,8 @@ try {
     "pending-review/021_prb_employee_account_creation.sql, and",
     "pending-review/022_prb_retire_company_membership.sql, and",
     "pending-review/023_prb_consolidate_action_rights.sql, and",
-    "pending-review/024_prb_retire_message_tables.sql.",
+    "pending-review/024_prb_retire_message_tables.sql, and",
+    "pending-review/025_prb_use_legacy_combo_data.sql.",
     "",
     "For a new web-module schema, use 001, 002, 003, 004, 005, 006, 007,",
     "012, 013, then 014. Review prerequisites and the target database before",
@@ -190,6 +192,9 @@ try {
     "",
     "024 drops only empty mkt.PRB_MessageOut and mkt.PRB_MsgTemplate after checking dependencies.",
     "Update the app to remove its cleanup references first; stop the API and apply 024 only after DBA review and rehearsal.",
+    "",
+    "025 copies company-scoped lookup values into dbo.VCComboData without changing its columns, then drops only mkt.PRB_Lookup and mkt.PRB_CompanyLookup.",
+    "Stop the API, back up and rehearse on a restored database, then apply 025 after DBA review before starting the updated app.",
     "",
     "Existing-schema upgrade scripts 009-011 are intentionally not included.",
     "",
@@ -234,6 +239,8 @@ try {
     "Stop the API before 023; apply after 022, backup, DBA review, and rehearsal, then start the updated app.",
     "database\\pending-review\\024 drops only empty mkt.PRB_MessageOut and mkt.PRB_MsgTemplate after checking dependencies.",
     "Update the app to remove its cleanup references first; stop the API and apply 024 only after DBA review and rehearsal.",
+    "database\\pending-review\\025 copies lookup values to dbo.VCComboData without changing its columns, then drops only the two PRB lookup tables.",
+    "Stop the API, back up and rehearse 025 on a restored database, and run only after DBA review; start the updated app after success.",
     "Do not run database scripts automatically or include customer credentials.",
     "Inspect built website assets before release for customer-specific content.",
     "The website includes prism-release-manifest.json with file hashes and a browser-console diagnostic for missing JavaScript/CSS assets.",

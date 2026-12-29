@@ -28,6 +28,7 @@ import {
 import { validateProjectPersistence } from "./prism-project-lifecycle";
 import { assertCompanyMember, assertCompanyRecord, companyIsolationInstalled, registerCompanyChildren, registerCompanyRecord } from "./prism-company";
 import { clientRecordStore, isNewIndependentWebClientId } from "./prism-record-store";
+import { legacyComboCode, legacyComboPurpose, normalizeLegacyComboLabel } from "./prism-combo-data";
 
 type SqlRow = Record<string, unknown>;
 
@@ -2428,57 +2429,77 @@ async function addLookup(
   lookupType: "ContType" | "ProjType" | "RoleCode" | "AccServiceType",
   value: string,
 ): Promise<number> {
-  const name = value.trim();
-  if (!name) throw new ApiError(400, "Enter a lookup value.");
-  const companiesReady = await companyIsolationInstalled();
-  if (companiesReady) {
-    await transaction.request().input("actorId", sql.BigInt, actorId)
-      .input("Purpose", sql.NVarChar(80), lookupType).input("Code", sql.NVarChar(80), name)
-      .query(`
-        INSERT INTO mkt.PRB_CompanyLookup (fkCompanyId, Purpose, Code)
-        SELECT prismUser.fkCompId, @Purpose, @Code
-        FROM dbo.mUser AS prismUser
-        WHERE prismUser.pkUserId=@actorId AND NOT EXISTS (
-          SELECT 1 FROM mkt.PRB_CompanyLookup AS existing WITH (UPDLOCK, HOLDLOCK)
-          WHERE existing.fkCompanyId=prismUser.fkCompId AND existing.Purpose=@Purpose AND existing.Code=@Code
-        )
-      `);
+  let name: string;
+  try {
+    name = normalizeLegacyComboLabel(value);
+  } catch (error) {
+    throw new ApiError(400, error instanceof Error ? error.message : "Enter a lookup value.");
   }
-  const result = await transaction
-    .request()
-    .input("Purpose", sql.NVarChar(80), lookupType)
-    .input("Code", sql.NVarChar(80), name)
-    .query<{ Exists: number }>(`
-      SELECT CASE WHEN EXISTS (
-        SELECT 1 FROM [mkt].[PRB_Lookup] WITH (UPDLOCK, HOLDLOCK)
-        WHERE [ClientCode] = N'DEFAULT' AND [Purpose] = @Purpose AND [Code] = @Code
-      ) THEN 1 ELSE 0 END AS [Exists]
+  const fieldLimit = lookupType === "ContType" ? 15 : lookupType === "ProjType" ? 10 : 50;
+  if (name.length > fieldLimit) {
+    const category = lookupType === "ContType" ? "Contact types" : lookupType === "ProjType" ? "Project types" : "Lookup values";
+    throw new ApiError(400, `${category} can be at most ${fieldLimit} characters in the legacy database.`);
+  }
+  const companyResult = await transaction.request()
+    .input("actorId", sql.BigInt, actorId)
+    .query<{ CompanyId: number }>(`
+      SELECT fkCompId AS CompanyId
+      FROM dbo.mUser
+      WHERE pkUserId=@actorId
     `);
-  if (result.recordset[0]?.Exists === 1) return 0;
+  const companyId = Number(companyResult.recordset[0]?.CompanyId);
+  if (!Number.isSafeInteger(companyId) || companyId <= 0) {
+    throw new ApiError(403, "The signed-in user has no valid company for lookup values.");
+  }
+  const purpose = legacyComboPurpose(companyId, lookupType);
+  let code: string | null = null;
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const candidate = legacyComboCode(name, attempt);
+    const occupied = await transaction.request()
+      .input("Purpose", sql.VarChar(50), purpose)
+      .input("Code", sql.VarChar(10), candidate)
+      .input("Name", sql.VarChar(50), name)
+      .query<{ IsSameValue: number; IsOccupied: number }>(`
+        SELECT CASE WHEN VCData=@Name THEN 1 ELSE 0 END AS IsSameValue,
+               1 AS IsOccupied
+        FROM dbo.VCComboData WITH (UPDLOCK, HOLDLOCK)
+        WHERE VCPurpose=@Purpose AND VCCode=@Code
+      `);
+    const occupiedRow = occupied.recordset[0];
+    if (occupiedRow?.IsSameValue === 1) return 0;
+    if (!occupiedRow) {
+      code = candidate;
+      break;
+    }
+  }
+  if (!code) throw new ApiError(409, "A unique short code could not be assigned to this lookup value.");
   const now = new Date();
-  await transaction
-    .request()
-    .input("Purpose", sql.NVarChar(80), lookupType)
-    .input("Code", sql.NVarChar(80), name)
-    .input("Name", sql.NVarChar(120), name)
-    .input("UserId", sql.BigInt, actorId)
-    .input("Now", sql.DateTime2(3), now)
-    .query(`
-      INSERT INTO [mkt].[PRB_Lookup]
-        ([ClientCode], [Purpose], [Code], [Name], [SortOrder], [Active],
-         [fkUserIDO], [fkUserID], [CreateDate], [ModifiedDate])
+  const inserted = await transaction.request()
+    .input("Purpose", sql.VarChar(50), purpose)
+    .input("Code", sql.VarChar(10), code)
+    .input("Name", sql.VarChar(50), name)
+    .input("SortOrder", sql.Decimal(5, 3), 99.999)
+    .input("Description", sql.VarChar(100), "")
+    .input("Now", sql.DateTime, now)
+    .query<{ StoredName: string }>(`
+      INSERT INTO dbo.VCComboData
+        (VCPurpose, VCCode, VCData, VCSrtOrd, VCActive, VCDesc, CrtDt, ModDt)
+      OUTPUT INSERTED.VCData AS StoredName
       VALUES
-        (N'DEFAULT', @Purpose, @Code, @Name, 999, 'Y', @UserId, @UserId, @Now, @Now)
+        (@Purpose, @Code, @Name, @SortOrder, 'Y', @Description, @Now, @Now)
     `);
+  if (inserted.recordset[0]?.StoredName?.trim() !== name) {
+    throw new ApiError(400, "This value cannot be represented by the legacy VCComboData character set.");
+  }
   await insertPrbAudit(transaction, {
     userId: actorId,
-    tableName: "mkt.PRB_Lookup",
-    recordId: `${lookupType}:${name}`,
+    tableName: "dbo.VCComboData",
+    recordId: `${purpose}:${code}`,
     action: "INSERT",
     entityType: "lookups",
     recordLabel: name,
     summary: `Added ${lookupType} lookup value ${name}`,
-    newValue: JSON.stringify({ Purpose: lookupType, Code: name }),
+    newValue: JSON.stringify({ VCPurpose: purpose, VCCode: code, VCData: name }),
   });
   return 0;
 }

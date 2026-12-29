@@ -25,6 +25,7 @@ import { listArchiveItems, listArchivedKeys } from "./prism-archive";
 import { companyIsolationInstalled } from "./prism-company";
 import { filterCompanySnapshot } from "./prism-company-policy";
 import { consolidatedUserRightsInstalled, requireConsolidatedUserRights } from "./prism-user-rights";
+import { legacyComboPurpose } from "./prism-combo-data";
 
 type SqlRow = Record<string, unknown>;
 
@@ -206,6 +207,16 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
   const employeesReady = userManagementInstalled && await employeeStorageInstalled();
   const projectAssignmentsReady = employeesReady && await projectEmployeeAssignmentsInstalled();
   const companiesReady = await companyIsolationInstalled();
+  const userCompanyId = user.CompanyId;
+  if (!Number.isSafeInteger(userCompanyId) || userCompanyId === undefined || userCompanyId <= 0) {
+    throw new ApiError(403, "The signed-in user has no valid company for lookup values.");
+  }
+  const lookupPurposes = {
+    ContType: legacyComboPurpose(userCompanyId, "ContType"),
+    ProjType: legacyComboPurpose(userCompanyId, "ProjType"),
+    RoleCode: legacyComboPurpose(userCompanyId, "RoleCode"),
+    AccServiceType: legacyComboPurpose(userCompanyId, "AccServiceType"),
+  };
   const employeeOwnerResult = employeesReady
     ? await pool.request().input("CurrentUserId", sql.BigInt, user.UserId)
         .query<{ OwnerAdminUserId: number }>(`
@@ -250,13 +261,29 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
             ORDER BY EmployeeName, EmployeeId
           `)
       : Promise.resolve({ recordset: [] as SqlRow[] }),
-    pool.request().input("companyId", sql.BigInt, user.CompanyId).query<SqlRow>(`
-      SELECT lookup.[Purpose], lookup.[Name], lookup.[Code], lookup.[SortOrder]
-      FROM [mkt].[PRB_Lookup] AS lookup
-      WHERE lookup.[ClientCode] = N'DEFAULT' AND lookup.[Active] = 'Y'
-        ${companiesReady ? "AND EXISTS (SELECT 1 FROM mkt.PRB_CompanyLookup AS owned WHERE owned.fkCompanyId=@companyId AND owned.Purpose=lookup.Purpose AND owned.Code=lookup.Code)" : ""}
-      ORDER BY lookup.[Purpose], lookup.[SortOrder], lookup.[Name]
-    `),
+    pool.request()
+      .input("ContTypePurpose", sql.VarChar(50), lookupPurposes.ContType)
+      .input("ProjTypePurpose", sql.VarChar(50), lookupPurposes.ProjType)
+      .input("RoleCodePurpose", sql.VarChar(50), lookupPurposes.RoleCode)
+      .input("AccServiceTypePurpose", sql.VarChar(50), lookupPurposes.AccServiceType)
+      .query<SqlRow>(`
+        SELECT N'ContType' AS Purpose, VCData AS Name, VCCode AS Code, VCSrtOrd AS SortOrder
+        FROM dbo.VCComboData
+        WHERE VCPurpose=@ContTypePurpose AND VCActive='Y'
+        UNION ALL
+        SELECT N'ProjType', VCData, VCCode, VCSrtOrd
+        FROM dbo.VCComboData
+        WHERE VCPurpose=@ProjTypePurpose AND VCActive='Y'
+        UNION ALL
+        SELECT N'RoleCode', VCData, VCCode, VCSrtOrd
+        FROM dbo.VCComboData
+        WHERE VCPurpose=@RoleCodePurpose AND VCActive='Y'
+        UNION ALL
+        SELECT N'AccServiceType', VCData, VCCode, VCSrtOrd
+        FROM dbo.VCComboData
+        WHERE VCPurpose=@AccServiceTypePurpose AND VCActive='Y'
+        ORDER BY Purpose, SortOrder, Name
+      `),
     pool
       .request()
       .input("FiscalYear", sql.NVarChar(10), fiscalYear)
