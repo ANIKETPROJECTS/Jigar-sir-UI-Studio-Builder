@@ -23,6 +23,12 @@ The Prism database uses compatibility level 100 and a case-insensitive collation
 
 **How to apply:** Keep migration and application SQL compatible with level 100, and ensure column names remain distinct when compared case-insensitively. Validate scripts without executing database writes.
 
+PRISM uses one module scope per customer database. Do not use `ClientCode` as an additional scope or keep `mkt.PRB_Config`; company ownership is handled separately.
+
+**Why:** The user chose to remove the unused configuration table and the `ClientCode` scope because each PRISM installation uses its own database.
+
+**How to apply:** Keep active runtime queries and final schema free of `ClientCode` and `PRB_Config`. Preserve older migration files needed to upgrade existing installations, and remove the legacy scope through a later guarded migration.
+
 Deleted records should go to a separate Archive section, where they can be restored or permanently deleted.
 
 **Why:** The user asked for an Archive section with restore and permanent-delete options.

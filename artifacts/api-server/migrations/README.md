@@ -212,6 +212,15 @@ before approving the customer installation:
     rehearse on a restored database, then apply after DBA review; start the
     updated app only after migration 029 succeeds. The application never runs
     this migration automatically.
+25. `030_prb_remove_client_code_scope.sql` — verifies that the current rows use
+    only `DEFAULT`, then preserves `PRB_StatusMap`, `PRB_NumberSeries`, and
+    `PRB_UserRights` records while removing their `ClientCode` columns and
+    rebuilding their primary keys. It drops `mkt.PRB_Config` and permanently
+    removes its configuration rows. It stops if the simplified keys would
+    collide or a database dependency uses the retired scope. Stop the API,
+    back up and rehearse on a restored database, then run after migration 029
+    succeeds and only after DBA review. Start the updated app only after
+    migration 030 succeeds; the application never runs this migration.
 
 After each file, confirm success before opening the next. Existing-schema
 upgrades 009–011 are not part of the clean-install order. Use them only after

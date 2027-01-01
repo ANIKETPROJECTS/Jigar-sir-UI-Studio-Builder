@@ -870,7 +870,7 @@ async function saveProject(
     .query<{ fkProjStatusId: number | string | null }>(`
       SELECT [fkProjStatusId]
       FROM [mkt].[PRB_StatusMap] WITH (UPDLOCK, HOLDLOCK)
-      WHERE [ClientCode] = N'DEFAULT' AND [MktStatus] = @MktStatus AND [Active] = 'Y'
+      WHERE [MktStatus] = @MktStatus AND [Active] = 'Y'
     `);
   const legacyStatusId = statusResult.recordset[0]?.fkProjStatusId;
   if (legacyStatusId === null || legacyStatusId === undefined) {
@@ -1360,15 +1360,14 @@ async function nextBusinessNumber(
     .query(`
       IF NOT EXISTS (
         SELECT 1 FROM [mkt].[PRB_NumberSeries] WITH (UPDLOCK, HOLDLOCK)
-        WHERE [ClientCode] = N'DEFAULT'
-          AND [SeriesCode] = @SeriesCode AND [FaYear] = @FaYear
+        WHERE [SeriesCode] = @SeriesCode AND [FaYear] = @FaYear
       )
       BEGIN
         INSERT INTO [mkt].[PRB_NumberSeries]
-          ([ClientCode], [SeriesCode], [FaYear], [LastNo], [FormatStr],
+          ([SeriesCode], [FaYear], [LastNo], [FormatStr],
            [fkUserIDO], [fkUserID], [CreateDate], [ModifiedDate])
         VALUES
-          (N'DEFAULT', @SeriesCode, @FaYear, 0, @FormatStr,
+          (@SeriesCode, @FaYear, 0, @FormatStr,
            @UserId, @UserId, @Now, @Now)
       END
     `);
@@ -1381,8 +1380,7 @@ async function nextBusinessNumber(
       UPDATE [mkt].[PRB_NumberSeries] WITH (UPDLOCK, ROWLOCK)
       SET [LastNo] = [LastNo] + 1, [ModifiedDate] = SYSUTCDATETIME(), [fkUserID] = @UserId
       OUTPUT INSERTED.[LastNo], INSERTED.[FormatStr]
-      WHERE [ClientCode] = N'DEFAULT'
-        AND [SeriesCode] = @SeriesCode AND [FaYear] = @FaYear
+      WHERE [SeriesCode] = @SeriesCode AND [FaYear] = @FaYear
     `);
   const row = result.recordset[0];
   if (!row) throw new ApiError(503, `The ${seriesCode} number series could not be advanced.`);
@@ -1442,7 +1440,7 @@ async function saveEnquiry(
     .input("ActorId", sql.BigInt, actorId)
     .query<{ AllowFlg: string }>(`
       SELECT AllowFlg FROM mkt.PRB_UserRights
-      WHERE fkRightsUserId=@ActorId AND ClientCode=N'DEFAULT'
+      WHERE fkRightsUserId=@ActorId
         AND MenuCode=N'projects' AND ActionCode=N'edit'
     `);
   const canEditProjectAssignments = projectEditRight.recordset[0]?.AllowFlg === "Y";

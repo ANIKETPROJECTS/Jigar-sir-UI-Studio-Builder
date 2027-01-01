@@ -61,6 +61,21 @@ export async function assertPrbSchema(pool: ConnectionPool): Promise<void> {
       "PRISM database migration 027 must be run by a database administrator before web access is enabled.",
     );
   }
+  const clientCodeRetired = await pool.request().query<{ schemaReady: number }>(`
+    SELECT CASE
+      WHEN EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo=30)
+       AND OBJECT_ID(N'mkt.PRB_Config', N'U') IS NULL
+       AND COL_LENGTH(N'mkt.PRB_StatusMap', N'ClientCode') IS NULL
+       AND COL_LENGTH(N'mkt.PRB_NumberSeries', N'ClientCode') IS NULL
+       AND COL_LENGTH(N'mkt.PRB_UserRights', N'ClientCode') IS NULL
+      THEN 1 ELSE 0 END AS [schemaReady]
+  `);
+  if (clientCodeRetired.recordset[0]?.schemaReady !== 1) {
+    throw new ApiError(
+      503,
+      "PRISM database migration 030 must be run by a database administrator before this application version can be used.",
+    );
+  }
 }
 
 export async function nextPrbId(

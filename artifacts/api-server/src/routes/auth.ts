@@ -201,16 +201,16 @@ router.post("/auth/bootstrap", async (request, response) => {
         .input("id", sql.BigInt, user.UserId)
         .input("companyId", sql.BigInt, companyId)
         .query(`
-          INSERT INTO mkt.PRB_UserRights (fkRightsUserId, ClientCode, MenuCode, ActionCode, AllowFlg, ScopeFlg, fkUserIDO, fkUserID, CreateDate, ModifiedDate)
-          SELECT @id, N'DEFAULT', menu.MenuCode, N'', 'Y', N'all', @id, @id, SYSUTCDATETIME(), SYSUTCDATETIME()
+          INSERT INTO mkt.PRB_UserRights (fkRightsUserId, MenuCode, ActionCode, AllowFlg, ScopeFlg, fkUserIDO, fkUserID, CreateDate, ModifiedDate)
+          SELECT @id, menu.MenuCode, N'', 'Y', N'all', @id, @id, SYSUTCDATETIME(), SYSUTCDATETIME()
           FROM (VALUES (N'workspace'),(N'enquiries'),(N'quotes'),(N'clients'),(N'contacts'),(N'projects'),(N'users')) AS menu(MenuCode)
-          WHERE NOT EXISTS (SELECT 1 FROM mkt.PRB_UserRights AS rights WHERE rights.fkRightsUserId=@id AND rights.ClientCode=N'DEFAULT' AND rights.MenuCode=menu.MenuCode AND rights.ActionCode=N'');
-          INSERT INTO mkt.PRB_UserRights (fkRightsUserId, ClientCode, MenuCode, ActionCode, AllowFlg, ScopeFlg, fkUserIDO, fkUserID, CreateDate, ModifiedDate)
-          SELECT @id, N'DEFAULT', menu.MenuCode, action.ActionCode, 'Y', N'own', @id, @id, SYSUTCDATETIME(), SYSUTCDATETIME()
+          WHERE NOT EXISTS (SELECT 1 FROM mkt.PRB_UserRights AS rights WHERE rights.fkRightsUserId=@id AND rights.MenuCode=menu.MenuCode AND rights.ActionCode=N'');
+          INSERT INTO mkt.PRB_UserRights (fkRightsUserId, MenuCode, ActionCode, AllowFlg, ScopeFlg, fkUserIDO, fkUserID, CreateDate, ModifiedDate)
+          SELECT @id, menu.MenuCode, action.ActionCode, 'Y', N'own', @id, @id, SYSUTCDATETIME(), SYSUTCDATETIME()
           FROM (VALUES (N'workspace'),(N'enquiries'),(N'quotes'),(N'clients'),(N'contacts'),(N'projects'),(N'users')) AS menu(MenuCode)
           CROSS JOIN (VALUES (N'create'),(N'edit'),(N'delete')) AS action(ActionCode)
           WHERE (action.ActionCode<>N'delete' OR menu.MenuCode NOT IN (N'workspace', N'users'))
-            AND NOT EXISTS (SELECT 1 FROM mkt.PRB_UserRights AS rights WHERE rights.fkRightsUserId=@id AND rights.ClientCode=N'DEFAULT' AND rights.MenuCode=menu.MenuCode AND rights.ActionCode=action.ActionCode);
+            AND NOT EXISTS (SELECT 1 FROM mkt.PRB_UserRights AS rights WHERE rights.fkRightsUserId=@id AND rights.MenuCode=menu.MenuCode AND rights.ActionCode=action.ActionCode);
         `);
     }
     await insertPrbAudit(transaction, {

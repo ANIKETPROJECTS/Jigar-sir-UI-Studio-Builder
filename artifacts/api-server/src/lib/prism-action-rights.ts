@@ -31,7 +31,7 @@ export async function assertActionRight(
     .input("action", sql.NVarChar(16), action)
     .query<{ allowFlg: string | null }>(`
       SELECT AllowFlg AS allowFlg FROM mkt.PRB_UserRights
-      WHERE fkRightsUserId = @userId AND ClientCode = N'DEFAULT'
+      WHERE fkRightsUserId = @userId
         AND MenuCode = @section AND ActionCode = @action
     `);
   if (result.recordset[0]?.allowFlg === "Y") return;

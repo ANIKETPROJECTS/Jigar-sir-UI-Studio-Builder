@@ -107,7 +107,6 @@ export async function getPrismMenuScope(
       SELECT [ScopeFlg]
       FROM [mkt].[PRB_UserRights]
       WHERE [fkRightsUserId] = @UserId
-        AND [ClientCode] = N'DEFAULT'
         AND [AllowFlg] = 'Y'
         AND [MenuCode] = @MenuCode
         AND [ActionCode] = N''
@@ -175,7 +174,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
     const rights = await pool.request().input("userId", sql.BigInt, user.UserId)
       .query<SqlRow>(`
         SELECT MenuCode, ActionCode, AllowFlg FROM mkt.PRB_UserRights
-        WHERE fkRightsUserId=@userId AND ClientCode=N'DEFAULT' AND ActionCode<>N''
+        WHERE fkRightsUserId=@userId AND ActionCode<>N''
       `);
     actionPermissions = rights.recordset
       .filter(row => stringValue(row, "AllowFlg") === "Y" && Boolean(menus.get(stringValue(row, "MenuCode"))))
@@ -274,7 +273,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
       .query<SqlRow>(`
         SELECT [SeriesCode], [LastNo]
         FROM [mkt].[PRB_NumberSeries]
-        WHERE [ClientCode] = N'DEFAULT' AND [FaYear] = @FiscalYear
+        WHERE [FaYear] = @FiscalYear
           AND [SeriesCode] IN (N'ENQ', N'QUOTE')
       `),
   ]);
@@ -454,7 +453,7 @@ export async function loadPrismSnapshot(user: AuthUser): Promise<PrismBootstrap>
           SELECT fkProjId, fkEmployeeWebUserId, fkAssignedByAdminUserId FROM mkt.PRB_ProjectEmployee
         ) AS projectEmployee ON projectEmployee.[fkProjId]=p.[pkProjId]` : ""}
         LEFT JOIN [mkt].[PRB_StatusMap] AS sm
-          ON sm.[ClientCode] = N'DEFAULT' AND sm.[MktStatus] = pm.[MktStatus]
+          ON sm.[MktStatus] = pm.[MktStatus]
         ORDER BY p.[ProjName], p.[pkProjId]
       `),
       pool.request().query<SqlRow>(`

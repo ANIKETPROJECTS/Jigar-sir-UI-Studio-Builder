@@ -51,6 +51,7 @@ test("current migrations target a selected database without SQLCMD or USE", () =
       && !path.endsWith("025_prb_use_legacy_combo_data.sql")
       && !path.endsWith("026_prb_use_legacy_idserial.sql")
       && !path.endsWith("027_prb_audit_company_in_audit_log.sql")
+      && !path.endsWith("030_prb_remove_client_code_scope.sql")
     ) {
       assert.doesNotMatch(executableSql, /^\s*DELETE\s+(?:[\w]+\s+FROM|FROM)\b/im, `${path} must not delete rows`);
       assert.doesNotMatch(executableSql, /^\s*TRUNCATE\b/im, `${path} must not truncate data`);
@@ -320,6 +321,37 @@ test("user profile migration adds only the approved employee fields and AdminFlg
   assert.match(sql, /VALUES \(29,\s*N'Separate account and employee profile fields'/i);
   assert.doesNotMatch(sql, /ALTER TABLE dbo\.mUser/i);
   assert.doesNotMatch(sql, /^\s*(?:DELETE|DROP)\b/im);
+});
+
+test("ClientCode retirement preserves scoped data and removes the unused config table", () => {
+  const sql = withoutComments(readFileSync(join(migrationRoot, "030_prb_remove_client_code_scope.sql"), "utf8"));
+  assert.match(sql, /IF DB_NAME\(\)\s*<>\s*@ExpectedDatabase/i);
+  assert.match(sql, /mkt\.PRB_SchemaVersion WHERE VersionNo=29/i);
+  assert.match(sql, /ClientCode<>N''DEFAULT''/i);
+  assert.match(sql, /GROUP BY MktStatus\s+HAVING COUNT_BIG\(\*\)>1/i);
+  assert.match(sql, /GROUP BY SeriesCode, FaYear\s+HAVING COUNT_BIG\(\*\)>1/i);
+  assert.match(sql, /GROUP BY fkRightsUserId, MenuCode, ActionCode\s+HAVING COUNT_BIG\(\*\)>1/i);
+  assert.match(sql, /PRIMARY KEY \(MktStatus\)/i);
+  assert.match(sql, /PRIMARY KEY \(SeriesCode, FaYear\)/i);
+  assert.match(sql, /PRIMARY KEY \(fkRightsUserId, MenuCode, ActionCode\)/i);
+  assert.match(sql, /ALTER TABLE mkt\.PRB_StatusMap DROP COLUMN ClientCode/i);
+  assert.match(sql, /ALTER TABLE mkt\.PRB_NumberSeries DROP COLUMN ClientCode/i);
+  assert.match(sql, /ALTER TABLE mkt\.PRB_UserRights DROP COLUMN ClientCode/i);
+  assert.match(sql, /DROP TABLE mkt\.PRB_Config/i);
+  assert.match(sql, /VALUES \(30,\s*N'Remove ClientCode scope and unused PRB_Config'/i);
+  assert.doesNotMatch(sql, /^\s*DELETE\s+(?:\w+\s+FROM|FROM)\b/im);
+  assert.doesNotMatch(sql, /^\s*UPDATE\s+(?:\[?dbo\]?\.|dbo\.)/im);
+
+  const sourceRoot = fileURLToPath(new URL("../src", import.meta.url));
+  for (const path of tsFiles(sourceRoot)) {
+    const source = readFileSync(path, "utf8");
+    if (path.endsWith("/prism-database.ts")) {
+      assert.match(source, /VersionNo=30/);
+      assert.match(source, /COL_LENGTH\(N'mkt\.PRB_UserRights', N'ClientCode'\) IS NULL/);
+      continue;
+    }
+    assert.doesNotMatch(source, /ClientCode|PRB_Config/, `${path} must not use retired PRISM scope`);
+  }
 });
 
 test("API runtime has no PRB_WebUser table dependency", () => {

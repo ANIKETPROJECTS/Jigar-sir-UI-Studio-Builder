@@ -2,7 +2,7 @@ import { Router, type IRouter, type Response } from "express";
 import sql from "mssql";
 import { ArchivePrismEmployeeBody, PurgePrismEmployeeBody, SavePrismUserBody, type ManagedWebUser } from "@workspace/api-zod";
 import { getSessionUser, hashWebPassword, setNoStore } from "../lib/prism-auth";
-import { ApiError, insertPrbAudit, requirePrismPool } from "../lib/prism-database";
+import { ApiError, assertPrbSchema, insertPrbAudit, requirePrismPool } from "../lib/prism-database";
 import { getPrismMenuScope } from "../lib/prism-repository";
 import { loadCurrentWebUser, webUserManagementInstalled } from "../lib/prism-web-users";
 import { logger } from "../lib/logger";
@@ -51,6 +51,7 @@ function fail(response: Response, error: unknown): void {
 async function authorize(request: Parameters<typeof getSessionUser>[0]) {
   const session = getSessionUser(request);
   if (!session) throw new ApiError(401, "Sign in to manage accounts and employees.");
+  await assertPrbSchema(requirePrismPool());
   if (!(await webUserManagementInstalled())) {
     throw new ApiError(503, "Run the reviewed user-account migration before managing users.");
   }
@@ -90,7 +91,7 @@ async function listUsers(actorId: number, companyId: number): Promise<ManagedWeb
         FROM dbo.mUser AS prismUser
         LEFT JOIN mkt.PRB_WebLogin AS webLogin ON webLogin.fkLoginUserId=prismUser.pkUserId
         LEFT JOIN mkt.PRB_UserRights AS rights
-          ON rights.fkRightsUserId=prismUser.pkUserId AND rights.ClientCode=N'DEFAULT' AND rights.AllowFlg='Y' AND rights.ActionCode=N''
+          ON rights.fkRightsUserId=prismUser.pkUserId AND rights.AllowFlg='Y' AND rights.ActionCode=N''
         ${employeesReady ? "LEFT JOIN mkt.Employee AS employee ON employee.WebUserId=prismUser.pkUserId" : ""}
         WHERE prismUser.fkCompId=@companyId
         ORDER BY prismUser.UserName, prismUser.pkUserId, rights.MenuCode
@@ -152,7 +153,7 @@ async function listUsers(actorId: number, companyId: number): Promise<ManagedWeb
       fkRightsUserId: number; MenuCode: string; ActionCode: string; AllowFlg: string;
     }>(`
       SELECT fkRightsUserId, MenuCode, ActionCode, AllowFlg
-      FROM mkt.PRB_UserRights WHERE ClientCode=N'DEFAULT' AND ActionCode<>N''
+      FROM mkt.PRB_UserRights WHERE ActionCode<>N''
     `);
     for (const row of rights.recordset) {
       if (row.AllowFlg === "Y") {
@@ -518,7 +519,7 @@ router.post("/prism/users", async (request, response) => {
     if (oldWebLogin) {
       const rows = await t.request().input("id", sql.BigInt, accountId).query<{ MenuCode: string; ScopeFlg: string }>(`
           SELECT MenuCode, ScopeFlg FROM mkt.PRB_UserRights
-          WHERE fkRightsUserId=@id AND ClientCode=N'DEFAULT' AND AllowFlg='Y' AND ActionCode=N''
+          WHERE fkRightsUserId=@id AND AllowFlg='Y' AND ActionCode=N''
         `);
       for (const row of rows.recordset) previousScopes.set(row.MenuCode, row.ScopeFlg);
     }
@@ -526,7 +527,7 @@ router.post("/prism/users", async (request, response) => {
     const previousPermissions = oldWebLogin && actionRightsReady
       ? (await t.request().input("id", sql.BigInt, accountId).query<{ MenuCode: string; ActionCode: string }>(`
           SELECT MenuCode, ActionCode FROM mkt.PRB_UserRights
-          WHERE fkRightsUserId=@id AND ClientCode=N'DEFAULT' AND AllowFlg='Y' AND ActionCode<>N''
+          WHERE fkRightsUserId=@id AND AllowFlg='Y' AND ActionCode<>N''
         `)).recordset.map(row => `${row.MenuCode}:${row.ActionCode}`)
       : [];
 
@@ -617,14 +618,14 @@ router.post("/prism/users", async (request, response) => {
         .input("scope", sql.NVarChar(16), previousScopes.get(section) ?? "own")
         .input("actor", sql.BigInt, actor.UserId)
         .query(`
-          IF EXISTS (SELECT 1 FROM mkt.PRB_UserRights WHERE fkRightsUserId=@id AND ClientCode=N'DEFAULT' AND MenuCode=@menu AND ActionCode=N'')
+          IF EXISTS (SELECT 1 FROM mkt.PRB_UserRights WHERE fkRightsUserId=@id AND MenuCode=@menu AND ActionCode=N'')
             UPDATE mkt.PRB_UserRights
             SET AllowFlg=@allowed, ScopeFlg=@scope, fkUserID=@actor, ModifiedDate=SYSUTCDATETIME()
-            WHERE fkRightsUserId=@id AND ClientCode=N'DEFAULT' AND MenuCode=@menu AND ActionCode=N'';
+            WHERE fkRightsUserId=@id AND MenuCode=@menu AND ActionCode=N'';
           ELSE
             INSERT INTO mkt.PRB_UserRights
-              (fkRightsUserId, ClientCode, MenuCode, ActionCode, AllowFlg, ScopeFlg, fkUserIDO, fkUserID, CreateDate, ModifiedDate)
-            VALUES (@id, N'DEFAULT', @menu, N'', @allowed, @scope, @actor, @actor, SYSUTCDATETIME(), SYSUTCDATETIME());
+              (fkRightsUserId, MenuCode, ActionCode, AllowFlg, ScopeFlg, fkUserIDO, fkUserID, CreateDate, ModifiedDate)
+            VALUES (@id, @menu, N'', @allowed, @scope, @actor, @actor, SYSUTCDATETIME(), SYSUTCDATETIME());
         `);
     }
     if (actionRightsReady) {
@@ -637,13 +638,13 @@ router.post("/prism/users", async (request, response) => {
             .input("actor", sql.BigInt, actor.UserId)
             .query(`
               IF EXISTS (SELECT 1 FROM mkt.PRB_UserRights
-                WHERE fkRightsUserId=@id AND ClientCode=N'DEFAULT' AND MenuCode=@menu AND ActionCode=@action)
+                WHERE fkRightsUserId=@id AND MenuCode=@menu AND ActionCode=@action)
                 UPDATE mkt.PRB_UserRights SET AllowFlg=@allowed, fkUserID=@actor, ModifiedDate=SYSUTCDATETIME()
-                WHERE fkRightsUserId=@id AND ClientCode=N'DEFAULT' AND MenuCode=@menu AND ActionCode=@action;
+                WHERE fkRightsUserId=@id AND MenuCode=@menu AND ActionCode=@action;
               ELSE
                 INSERT INTO mkt.PRB_UserRights
-                  (fkRightsUserId, ClientCode, MenuCode, ActionCode, AllowFlg, ScopeFlg, fkUserIDO, fkUserID, CreateDate, ModifiedDate)
-                VALUES (@id, N'DEFAULT', @menu, @action, @allowed, N'own', @actor, @actor, SYSUTCDATETIME(), SYSUTCDATETIME());
+                  (fkRightsUserId, MenuCode, ActionCode, AllowFlg, ScopeFlg, fkUserIDO, fkUserID, CreateDate, ModifiedDate)
+                VALUES (@id, @menu, @action, @allowed, N'own', @actor, @actor, SYSUTCDATETIME(), SYSUTCDATETIME());
             `);
         }
       }
