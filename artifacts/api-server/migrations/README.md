@@ -203,6 +203,16 @@ before approving the customer installation:
     the application role UPDATE only on those two columns. The application
     never runs migration 028 automatically.
 
+24. `029_prb_user_employee_profiles.sql` — adds required `ShortName` and
+    nullable `Email` fields to `mkt.Employee`. It backfills existing short names
+    from a linked `dbo.mUser.UserAlias` or the employee name, without changing
+    account rows. It grants the app role UPDATE only on `dbo.mUser.AdminFlg`, so
+    existing Admin users can grant or remove password-change authority. It adds
+    no columns to `dbo.mUser` and deletes no data. Stop the API, back up and
+    rehearse on a restored database, then apply after DBA review; start the
+    updated app only after migration 029 succeeds. The application never runs
+    this migration automatically.
+
 After each file, confirm success before opening the next. Existing-schema
 upgrades 009–011 are not part of the clean-install order. Use them only after
 the DBA inspects the customer's existing web-schema versions and columns.

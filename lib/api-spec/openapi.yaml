@@ -362,19 +362,21 @@ components:
   schemas:
     ManagedWebUser:
       type: object
-      required: [id, loginId, name, admin, marketing, active, sections, hasWebAccount, employeeOnly, employeeProfileEditable]
+      required: [id, accountId, hasAccount, hasPrismLogin, isEmployee, employeeProfileEditable, loginId, name, shortName, admin, active, sections]
       properties:
         id: { type: integer }
         accountId: { type: ["integer", "null"] }
-        hasWebAccount: { type: boolean }
-        employeeOnly: { type: boolean }
+        hasAccount: { type: boolean }
+        hasPrismLogin: { type: boolean }
+        isEmployee: { type: boolean }
         employeeProfileEditable: { type: boolean }
         loginId: { type: string }
         name: { type: string }
+        shortName: { type: string }
         admin: { type: boolean }
-        marketing: { type: boolean }
-        employeeId: { type: integer }
-        contactNumber: { type: string }
+        employeeId: { type: ["integer", "null"] }
+        contactNumber: { type: ["string", "null"] }
+        email: { type: ["string", "null"] }
         employeeArchived: { type: boolean }
         active: { type: boolean }
         sections:
@@ -385,17 +387,18 @@ components:
           items: { type: string }
     ManagedWebUserInput:
       type: object
-      required: [id, loginId, name, admin, marketing, active, sections]
+      required: [id, loginId, name, shortName, isEmployee, admin, active, sections]
       properties:
         id: { type: integer }
         accountId: { type: ["integer", "null"], minimum: 1 }
         createAccount: { type: boolean }
-        employeeOnly: { type: boolean }
+        isEmployee: { type: boolean }
         loginId: { type: string, maxLength: 20 }
         name: { type: string, minLength: 1, maxLength: 200 }
+        shortName: { type: string, minLength: 1, maxLength: 15 }
         admin: { type: boolean }
-        marketing: { type: boolean }
         contactNumber: { type: string, maxLength: 30 }
+        email: { type: ["string", "null"], maxLength: 254 }
         active: { type: boolean }
         sections:
           type: array
@@ -447,13 +450,15 @@ components:
         OwnerAdminUserId: { type: ["integer", "null"] }
         Role:
           type: string
-          enum: [Marketing Executive, Marketing Head, Admin]
+          enum: [User, Admin]
     EmployeeDirectoryEntry:
       type: object
-      required: [EmployeeId, EmployeeName, ContactNumber, AccountUserId, OwnerAdminUserId, ArchivedFlg]
+      required: [EmployeeId, EmployeeName, ShortName, Email, ContactNumber, AccountUserId, OwnerAdminUserId, ArchivedFlg]
       properties:
         EmployeeId: { type: integer }
         EmployeeName: { type: string }
+        ShortName: { type: string }
+        Email: { type: ["string", "null"] }
         ContactNumber: { type: string }
         AccountUserId: { type: ["integer", "null"] }
         OwnerAdminUserId: { type: integer }

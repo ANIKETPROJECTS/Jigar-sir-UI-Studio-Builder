@@ -29,23 +29,16 @@ export default function ProjectForm() {
   const existing = db.projects.find((p) => p.ProjId === id);
   const studioAccounts = db.users;
   const studioAccountIdsKey = studioAccounts.map((user) => user.UserId).join(',');
-  const signedInUser = db.users.find((user) => user.UserId === authUser?.UserId);
-  const canManageTeam = canPerformAction('users', 'edit');
-  const isEmployee = !canManageTeam && signedInUser?.EmployeeId != null;
-  const employeeOptions = db.users.filter((user) =>
-    user.EmployeeId != null
-    && (canManageTeam
-      ? user.OwnerAdminUserId === authUser?.UserId
-      : signedInUser?.OwnerAdminUserId != null && user.OwnerAdminUserId === signedInUser.OwnerAdminUserId),
-  );
-  const defaultStudioInCharge = canManageTeam
-    ? authUser?.UserId ?? studioAccounts[0]?.UserId ?? 0
-    : signedInUser?.OwnerAdminUserId ?? authUser?.UserId ?? studioAccounts[0]?.UserId ?? 0;
+  const canAssignAnyAccount = db.menuScopes.projects === 'all';
+  const accountOptions = canAssignAnyAccount
+    ? db.users
+    : db.users.filter((account) => account.UserId === authUser?.UserId);
+  const defaultStudioInCharge = authUser?.UserId ?? studioAccounts[0]?.UserId ?? 0;
   const blockedByArchive = !isNew && isArchivedRecord('project', id);
   const canSave = canPerformAction('projects', isNew ? 'create' : 'edit') && !blockedByArchive;
   const start = existing ?? {
     ...blankProject(Number(search.get('cust')) || 0, defaultStudioInCharge),
-    fkProjectInChargeUserId: isEmployee ? authUser?.UserId ?? null : null,
+    fkProjectInChargeUserId: canAssignAnyAccount ? null : authUser?.UserId ?? null,
   };
   const [p, setP] = useState<Project>(start);
   const initial = useRef(JSON.stringify(start));
@@ -101,12 +94,6 @@ export default function ProjectForm() {
     if (hasErr) {
       setTab('Basic');
       toast({ title: 'Please fix the Basic tab', variant: 'destructive' });
-      return;
-    }
-    if (isNew && isEmployee && p.fkProjectInChargeUserId === null) {
-      setTried(true);
-      setTab('Marketing');
-      toast({ title: 'Choose a Project In-charge employee', variant: 'destructive' });
       return;
     }
     try {
@@ -302,37 +289,45 @@ export default function ProjectForm() {
                   </div>
                   </fieldset>
                   <div className="mt-4 space-y-1.5">
-                    <FieldLabel required={isNew && isEmployee}>Project In-charge</FieldLabel>
-                    {isEmployee && isNew ? (
+                    <FieldLabel>Project In-charge account</FieldLabel>
+                    {canAssignAnyAccount ? (
                       <>
                         <NativeSelect
-                          value={p.fkProjectInChargeUserId ?? ''}
-                          disabled={!db.employeeAssignmentsReady || !canSave}
+                          value={p.projectEmployeeAssignmentRestricted ? '__restricted__' : p.fkProjectInChargeUserId ?? ''}
+                          disabled={!db.employeeAssignmentsReady || !canSave || p.projectEmployeeAssignmentRestricted || locked}
                           onChange={(value) => set('fkProjectInChargeUserId', value === '' ? null : Number(value))}
                           testid="select-project-incharge"
                         >
-                          <option value="">Choose Project In-charge</option>
-                          {employeeOptions.map((employee) => (
-                            <option key={employee.UserId} value={employee.UserId}>{employee.UserName}</option>
-                          ))}
+                          {p.projectEmployeeAssignmentRestricted
+                            ? <option value="__restricted__" disabled>Assigned by another user</option>
+                            : <>
+                                <option value="">Unassigned</option>
+                                {p.fkProjectInChargeUserId != null && !accountOptions.some((account) => account.UserId === p.fkProjectInChargeUserId) && (
+                                  <option value={p.fkProjectInChargeUserId} disabled>Assigned account unavailable</option>
+                                )}
+                                {accountOptions.map((account) => <option key={account.UserId} value={account.UserId}>{account.UserName}</option>)}
+                              </>}
                         </NativeSelect>
-                        {!db.employeeAssignmentsReady && (
-                          <p className="text-xs text-amber-700">Run migration 007 before assigning project employees.</p>
-                        )}
-                        {tried && p.fkProjectInChargeUserId === null && (
-                          <p className="text-xs text-destructive">Choose an active employee before saving this project.</p>
-                        )}
+                        <p className="text-xs text-muted-foreground">
+                          {p.projectEmployeeAssignmentRestricted
+                            ? 'This assignment is managed by another user.'
+                            : !db.employeeAssignmentsReady
+                              ? 'Run migration 007 before assigning project accounts.'
+                              : locked
+                                ? 'Assignments remain locked after project approval.'
+                                : 'Choose any active PRISM account. Employee profiles without accounts are not assignable.'}
+                        </p>
                       </>
-                    ) : isEmployee ? (
+                    ) : (
                       <div className="flex flex-wrap items-center gap-3">
                         {p.projectEmployeeAssignmentRestricted ? (
-                          <span className={cn(inputCls, 'text-muted-foreground')}>Assigned to another employee</span>
+                          <span className={cn(inputCls, 'text-muted-foreground')}>Assigned to another account</span>
                         ) : p.fkProjectInChargeUserId === authUser?.UserId ? (
                           <span className={cn(inputCls, 'text-muted-foreground')}>Assigned to you</span>
                         ) : !db.employeeAssignmentsReady ? (
                           <span className={cn(inputCls, 'text-muted-foreground')}>Run migration 007 before claiming projects.</span>
-                        ) : ['Work Done', 'Closed'].includes(p.MktStatus) ? (
-                          <span className={cn(inputCls, 'text-muted-foreground')}>Completed or closed projects cannot be claimed.</span>
+                        ) : !['Discussion', 'Project Approved', 'Work In Progress'].includes(p.MktStatus) ? (
+                          <span className={cn(inputCls, 'text-muted-foreground')}>This project stage cannot be self-assigned.</span>
                         ) : (
                           <Button
                             type="button"
@@ -341,43 +336,13 @@ export default function ProjectForm() {
                             onClick={() => authUser && set('fkProjectInChargeUserId', authUser.UserId)}
                             data-testid="button-self-assign-project"
                           >
-                            Assign this project to me
+                            Assign this project to my account
                           </Button>
                         )}
                       </div>
-                    ) : (
-                      <>
-                        <NativeSelect
-                          value={p.projectEmployeeAssignmentRestricted ? '__restricted__' : p.fkProjectInChargeUserId ?? ''}
-                          disabled={!db.employeeAssignmentsReady || !canSave || p.projectEmployeeAssignmentRestricted || locked}
-                          onChange={(v) => set('fkProjectInChargeUserId', v === '' ? null : Number(v))}
-                          testid="select-project-incharge"
-                        >
-                          {p.projectEmployeeAssignmentRestricted
-                             ? <option value="__restricted__" disabled>Assigned by another manager</option>
-                            : <>
-                                <option value="">Unassigned</option>
-                                {p.fkProjectInChargeUserId != null && !employeeOptions.some((employee) => employee.UserId === p.fkProjectInChargeUserId) && (
-                                  <option value={p.fkProjectInChargeUserId} disabled>Assigned employee unavailable</option>
-                                )}
-                                {employeeOptions.map((employee) => <option key={employee.UserId} value={employee.UserId}>{employee.UserName}</option>)}
-                              </>}
-                        </NativeSelect>
-                        <p className="text-xs text-muted-foreground">
-                          {p.projectEmployeeAssignmentRestricted
-                             ? 'This employee assignment belongs to another manager and is hidden.'
-                            : !db.employeeAssignmentsReady
-                              ? 'Run migration 007 before assigning employees to projects.'
-                               : !canPerformAction('projects', 'edit')
-                                 ? 'Your project permissions do not allow changing the assignment.'
-                                : locked
-                                  ? 'Management assignments remain locked after project approval.'
-                                   : 'Assign an employee with an active PRISM account. They can access this project and its client.'}
-                        </p>
-                      </>
                     )}
                     <p className="text-xs text-muted-foreground">
-                      Employees may assign a new project to themselves or an active teammate under the same Management administrator. Existing projects can only be claimed when unassigned; one employee can hold a project at a time.
+                      Assignments go to PRISM login accounts, not employee profiles. Users with project-wide scope can assign any active account; users with own scope can claim an unassigned project for themselves.
                     </p>
                   </div>
                 </div>

@@ -25,10 +25,15 @@ const SECTIONS = [
   { key: 'clients', label: 'Clients' },
   { key: 'contacts', label: 'Contacts' },
   { key: 'projects', label: 'Projects' },
-  { key: 'users', label: 'Employees' },
+  { key: 'users', label: 'Users' },
 ] as const;
 const ALL = SECTIONS.map((section) => section.key);
 const ACTIONS = ['create', 'edit', 'delete'] as const;
+const USER_KIND_OPTIONS: Array<{ value: UserKind; label: string; hint: string }> = [
+  { value: 'employee_account', label: 'Employee with account', hint: 'Employee profile and login account' },
+  { value: 'account_only', label: 'Account only', hint: 'Login account without an employee profile' },
+  { value: 'employee_only', label: 'Employee only', hint: 'Employee profile without login credentials' },
+];
 const ACTION_LABEL: Record<string, string> = { create: 'Create', edit: 'Edit', delete: 'Delete' };
 const isProtectedDelete = (section: string, action: string) =>
   action === 'delete' && (section === 'workspace' || section === 'users');
@@ -47,12 +52,15 @@ type Draft = {
   id: number;
   accountId: number | null;
   employeeId?: number;
-  employeeOnly: boolean;
+  isEmployee: boolean;
+  withAccount: boolean;
   employeeProfileEditable: boolean;
-  hasWebAccount: boolean;
+  hasPrismLogin: boolean;
   contactNumber: string;
+  email: string;
   loginId: string;
   name: string;
+  shortName: string;
   admin: boolean;
   active: boolean;
   sections: string[];
@@ -61,16 +69,21 @@ type Draft = {
   confirm: string;
 };
 
-const blankEmployee = (kind: 'without_credentials' | 'with_credentials' | 'admin' = 'without_credentials'): Draft => ({
+type UserKind = 'employee_account' | 'account_only' | 'employee_only';
+
+const blankUser = (kind: UserKind = 'employee_account'): Draft => ({
   id: 0,
   accountId: null,
-  employeeOnly: kind === 'without_credentials',
+  isEmployee: kind !== 'account_only',
+  withAccount: kind !== 'employee_only',
   employeeProfileEditable: true,
-  hasWebAccount: false,
+  hasPrismLogin: false,
   contactNumber: '',
+  email: '',
   loginId: '',
   name: '',
-  admin: kind === 'admin',
+  shortName: '',
+  admin: false,
   active: true,
   sections: [],
   permissions: [],
@@ -109,14 +122,15 @@ export default function UserManagement() {
     const search = query.trim().toLowerCase();
     return (data ?? [])
       .filter((row) => !row.employeeArchived)
-      .filter((row) => !search || row.name.toLowerCase().includes(search) || row.loginId.toLowerCase().includes(search))
+      .filter((row) => !search || row.name.toLowerCase().includes(search)
+        || row.shortName.toLowerCase().includes(search) || row.loginId.toLowerCase().includes(search))
       .sort((left, right) => left.name.localeCompare(right.name));
   }, [data, query]);
   const pagination = useListPagination(activeRows, query);
-  const openEmployee = () => {
+  const openUser = () => {
     setFormError(null);
     setResetPassword(false);
-    setDraft(blankEmployee());
+    setDraft(blankUser());
   };
   const openExisting = (row: ManagedWebUser) => {
     setFormError(null);
@@ -124,13 +138,16 @@ export default function UserManagement() {
     setDraft({
       id: row.id,
       accountId: row.accountId ?? null,
-      employeeId: row.employeeId,
-      employeeOnly: row.employeeOnly,
+      employeeId: row.employeeId ?? undefined,
+      isEmployee: row.isEmployee,
+      withAccount: row.hasAccount,
       employeeProfileEditable: row.employeeProfileEditable,
-      hasWebAccount: row.hasWebAccount,
+      hasPrismLogin: row.hasPrismLogin,
       contactNumber: row.contactNumber ?? '',
+      email: row.email ?? '',
       loginId: row.loginId,
       name: row.name,
+      shortName: row.shortName,
       admin: row.admin,
       active: row.active,
       sections: [...row.sections],
@@ -141,13 +158,39 @@ export default function UserManagement() {
   };
 
   const isNew = draft?.id === 0;
-  const createsAccount = Boolean(draft && isNew && !draft.employeeOnly && draft.accountId === null);
-  const needsInitialPassword = Boolean(draft && !draft.employeeOnly && (!draft.hasWebAccount || createsAccount));
+  const createsAccount = Boolean(draft && draft.withAccount && draft.accountId === null);
+  const needsInitialPassword = Boolean(draft && draft.withAccount && (!draft.hasPrismLogin || createsAccount));
   const passwordRequired = needsInitialPassword || resetPassword;
   const set = (patch: Partial<Draft>) => setDraft((current) => current ? { ...current, ...patch } : current);
+  const selectedKind = (current: Draft): UserKind =>
+    current.isEmployee ? current.withAccount ? 'employee_account' : 'employee_only' : 'account_only';
+  const allowedKinds = (current: Draft): UserKind[] => {
+    if (current.id === 0) return ['employee_account', 'account_only', 'employee_only'];
+    if (current.accountId !== null) {
+      return current.isEmployee ? ['employee_account'] : ['account_only', 'employee_account'];
+    }
+    return ['employee_only', 'employee_account'];
+  };
+  const setKind = (kind: UserKind) => setDraft((current) => {
+    if (!current) return current;
+    const withAccount = kind !== 'employee_only';
+    return {
+      ...current,
+      isEmployee: kind !== 'account_only',
+      withAccount,
+      admin: withAccount ? current.admin : false,
+      loginId: withAccount ? current.loginId : '',
+      password: withAccount ? current.password : '',
+      confirm: withAccount ? current.confirm : '',
+      sections: withAccount ? current.sections : [],
+      permissions: withAccount ? current.permissions : [],
+      contactNumber: kind === 'account_only' ? '' : current.contactNumber,
+      email: kind === 'account_only' ? '' : current.email,
+    };
+  });
 
   const toggleSection = (key: string) => setDraft((current) => {
-    if (!current || current.employeeOnly) return current;
+    if (!current || !current.withAccount) return current;
     if (current.sections.includes(key)) {
       const removed = new Set([key]);
       let changed = true;
@@ -179,7 +222,7 @@ export default function UserManagement() {
   });
 
   const toggleAction = (section: string, action: string) => setDraft((current) => {
-    if (!current || current.employeeOnly || isProtectedDelete(section, action)) return current;
+    if (!current || !current.withAccount || isProtectedDelete(section, action)) return current;
     const permission = `${section}:${action}`;
     const permissions = current.permissions.includes(permission)
       ? current.permissions.filter((item) => item !== permission)
@@ -195,14 +238,21 @@ export default function UserManagement() {
     event.preventDefault();
     if (!draft) return;
     const name = draft.name.trim();
-    const maxNameLength = createsAccount ? 20 : 200;
+    const maxNameLength = draft.withAccount ? 20 : 200;
     if (!name || name.length > maxNameLength) {
-      return setFormError(`Employee name is required (up to ${maxNameLength} characters).`);
+      return setFormError(`Name is required (up to ${maxNameLength} characters).`);
     }
-    if (draft.employeeProfileEditable && (!draft.contactNumber.trim() || draft.contactNumber.trim().length > 30)) {
+    if (!draft.shortName.trim() || draft.shortName.trim().length > 15) {
+      return setFormError('Short name is required (up to 15 characters).');
+    }
+    if (draft.isEmployee && draft.employeeProfileEditable && (!draft.contactNumber.trim() || draft.contactNumber.trim().length > 30)) {
       return setFormError('Employee contact number is required (up to 30 characters).');
     }
-    if (!draft.employeeOnly && (!draft.loginId.trim() || draft.loginId.trim().length > 20)) {
+    if (draft.isEmployee && draft.employeeProfileEditable && draft.email.trim() &&
+        (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.email.trim()) || draft.email.trim().length > 254)) {
+      return setFormError('Enter a valid employee email address, or leave it blank.');
+    }
+    if (draft.withAccount && (!draft.loginId.trim() || draft.loginId.trim().length > 20)) {
       return setFormError('Login ID must contain 1 to 20 characters.');
     }
     if (passwordRequired) {
@@ -217,19 +267,22 @@ export default function UserManagement() {
       {
         data: {
           id: draft.id,
-          accountId: draft.employeeOnly ? null : draft.accountId,
+          accountId: draft.accountId,
           createAccount: createsAccount,
-          employeeOnly: draft.employeeOnly,
-          loginId: draft.employeeOnly ? '' : draft.loginId.trim(),
+          isEmployee: draft.isEmployee,
+          loginId: draft.withAccount ? draft.loginId.trim() : '',
           name,
-          admin: draft.admin,
-          marketing: true,
+          shortName: draft.shortName.trim(),
+          admin: draft.withAccount && draft.admin,
           active: draft.active,
-          sections: draft.employeeOnly ? [] : ALL.filter((section) => draft.sections.includes(section)),
-          permissions: draft.employeeOnly ? [] : draft.permissions.filter((permission) =>
+          sections: draft.withAccount ? ALL.filter((section) => draft.sections.includes(section)) : [],
+          permissions: draft.withAccount ? draft.permissions.filter((permission) =>
             VALID.has(permission) && draft.sections.includes(permission.split(':')[0]!),
-          ),
-          contactNumber: draft.contactNumber.trim(),
+          ) : [],
+          ...(draft.isEmployee ? {
+            contactNumber: draft.contactNumber.trim(),
+            email: draft.email.trim() || null,
+          } : {}),
           ...(passwordRequired ? { password: draft.password } : {}),
         },
       },
@@ -237,12 +290,12 @@ export default function UserManagement() {
         onSuccess: (saved) => {
           void queryClient.invalidateQueries({ queryKey: getListPrismUsersQueryKey() });
           toast({
-            title: isNew ? 'Employee added' : 'Employee saved',
-            description: draft.employeeOnly
-              ? `${saved.name} has no sign-in credentials.`
+            title: isNew ? 'User added' : 'User saved',
+            description: !draft.withAccount
+              ? `${saved.name} has an employee profile without a login account.`
               : createsAccount
-                ? `${saved.name} can sign in to desktop PRISM and PRISM.`
-                : saved.hasWebAccount ? `${saved.name}'s sign-in access was saved.` : `${saved.name}'s PRISM sign-in is enabled.`,
+                ? `${saved.name} has a login account${saved.isEmployee ? ' and an employee profile' : ''}.`
+                : saved.hasPrismLogin ? `${saved.name}'s account and access were saved.` : `${saved.name}'s PRISM sign-in is enabled.`,
           });
           setDraft(null);
         },
@@ -253,7 +306,7 @@ export default function UserManagement() {
 
   const archiveEmployee = (row: ManagedWebUser) => {
     if (row.employeeId == null) return;
-    if (!window.confirm(`Move ${row.name} to Archive? A linked web sign-in will be disabled until restored.`)) return;
+    if (!window.confirm(`Move ${row.name}'s employee profile to Archive? A linked PRISM sign-in will be disabled until restored.`)) return;
     archive.mutate({ data: { id: row.employeeId, operation: 'archive' } }, {
       onSuccess: () => {
         void queryClient.invalidateQueries({ queryKey: getListPrismUsersQueryKey() });
@@ -272,14 +325,14 @@ export default function UserManagement() {
       <div className="mx-auto max-w-7xl px-4 py-6 md:px-8">
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-extrabold tracking-tight">Employees</h1>
+            <h1 className="text-2xl font-extrabold tracking-tight">Users</h1>
             <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-              Every person, including admins, is an employee. Choose credentials or no credentials; credentialed employees can be marked as admins.
+              A person can have an employee profile, a login account, or both. Employee-only profiles appear in reference lists; assignments require an active PRISM account.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button onClick={openEmployee} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover-elevate active-elevate-2" data-testid="button-new-employee">
-              <Plus className="h-4 w-4" aria-hidden /> Add employee
+            <button onClick={openUser} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover-elevate active-elevate-2" data-testid="button-new-user">
+              <Plus className="h-4 w-4" aria-hidden /> Add user
             </button>
           </div>
         </div>
@@ -287,7 +340,7 @@ export default function UserManagement() {
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <div className="relative w-full max-w-sm">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden />
-            <input aria-label="Search employees" className={cn(inputCls, 'pl-9')} placeholder="Search employee name or login ID" value={query} onChange={(event) => setQuery(event.target.value)} data-testid="input-search-users" />
+            <input aria-label="Search users" className={cn(inputCls, 'pl-9')} placeholder="Search name, short name or login ID" value={query} onChange={(event) => setQuery(event.target.value)} data-testid="input-search-users" />
           </div>
           <button onClick={() => refetch()} disabled={isFetching} className="inline-flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm font-medium hover-elevate disabled:opacity-60" data-testid="button-refresh-users">
             <RefreshCw className={cn('h-4 w-4', isFetching && 'animate-spin')} aria-hidden /> Refresh
@@ -295,30 +348,30 @@ export default function UserManagement() {
         </div>
 
         {isLoading ? (
-          <div className="space-y-2" aria-busy="true" aria-label="Loading employees">
+          <div className="space-y-2" aria-busy="true" aria-label="Loading users">
             {Array.from({ length: 5 }).map((_, index) => <div key={index} className="h-16 animate-pulse rounded-xl border bg-card" />)}
           </div>
         ) : isError ? (
           <div role="alert" className="flex flex-col items-start gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-5">
-            <div className="flex items-center gap-2 font-semibold text-destructive"><AlertTriangle className="h-4 w-4" aria-hidden /> Could not load employees</div>
+            <div className="flex items-center gap-2 font-semibold text-destructive"><AlertTriangle className="h-4 w-4" aria-hidden /> Could not load users</div>
             <p className="text-sm text-muted-foreground">{errMessage(error)}</p>
             <button onClick={() => refetch()} className="rounded-lg border bg-card px-3 py-1.5 text-sm font-medium hover-elevate" data-testid="button-retry-users">Try again</button>
           </div>
         ) : activeRows.length === 0 ? (
           <EmptyState
             icon={<UsersRound className="h-6 w-6" />}
-            title={query ? 'No employees match your search' : 'No employees yet'}
-            body={query ? 'Try a different employee name or login ID.' : 'Add an employee with or without credentials. You can mark a credentialed employee as an admin.'}
+            title={query ? 'No users match your search' : 'No users yet'}
+            body={query ? 'Try a different name or login ID.' : 'Add an employee profile, a login account, or both.'}
           />
         ) : (
           <>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
-                <caption className="sr-only">Employees and PRISM sign-in access</caption>
+                <caption className="sr-only">User accounts, employee profiles, and PRISM access</caption>
                 <thead className="hidden border-b text-left text-xs uppercase tracking-wider text-muted-foreground md:table-header-group">
                   <tr>
                     <th className="px-4 py-2.5 font-semibold">Person</th>
-                    <th className="px-4 py-2.5 font-semibold">Employee type</th>
+                    <th className="px-4 py-2.5 font-semibold">User type</th>
                     <th className="px-4 py-2.5 font-semibold">PRISM access</th>
                     <th className="px-4 py-2.5 font-semibold">Status</th>
                     <th className="px-4 py-2.5 text-right font-semibold">Actions</th>
@@ -329,23 +382,24 @@ export default function UserManagement() {
                     <tr key={row.id} className="entry-in flex flex-col gap-2 p-4 transition-colors hover:bg-accent/50 md:table-row md:p-0" data-testid={`row-user-${row.id}`}>
                       <td className="md:px-4 md:py-3">
                         <div className="font-semibold" data-testid={`text-user-name-${row.id}`}>{row.name}</div>
-                        {row.employeeOnly
-                          ? <div className="text-xs text-muted-foreground">No login ID or account credentials</div>
-                          : <div className="num text-xs text-muted-foreground">{row.loginId}</div>}
-                        {row.employeeId != null && <div className="text-xs text-muted-foreground">Employee #{row.employeeId} · {row.contactNumber}</div>}
-                        {!row.employeeOnly && row.employeeId == null && <div className="text-xs text-muted-foreground">Employee profile details not set yet</div>}
+                        <div className="text-xs text-muted-foreground">{row.shortName}</div>
+                        {row.hasAccount
+                          ? <div className="num text-xs text-muted-foreground">{row.loginId}</div>
+                          : <div className="text-xs text-muted-foreground">No login account</div>}
+                        {row.isEmployee && row.employeeId != null && <div className="text-xs text-muted-foreground">Employee #{row.employeeId}{row.contactNumber ? ` · ${row.contactNumber}` : ''}</div>}
+                        {row.isEmployee && row.email && <div className="text-xs text-muted-foreground">{row.email}</div>}
                       </td>
                       <td className="md:px-4 md:py-3">
                         <div className="flex flex-wrap gap-1">
-                          {row.employeeOnly && <Chip tone="teal">Employee without credentials</Chip>}
-                          {!row.employeeOnly && <Chip tone="teal">Employee with credentials</Chip>}
-                          {row.admin && <Chip tone="primary">Admin</Chip>}
+                          <Chip tone={row.isEmployee ? 'teal' : 'muted'}>{row.isEmployee ? 'Employee profile' : 'Account only'}</Chip>
+                          {row.isEmployee && row.hasAccount && <Chip tone="primary">Login account</Chip>}
+                          {row.admin && <Chip tone="primary">Admin · password changes</Chip>}
                         </div>
                       </td>
                       <td className="md:px-4 md:py-3">
-                        {row.employeeOnly
-                          ? <span className="text-xs text-muted-foreground">No sign-in credentials</span>
-                          : row.hasWebAccount
+                        {!row.hasAccount
+                          ? <span className="text-xs text-muted-foreground">No login account</span>
+                          : row.hasPrismLogin
                             ? <div className="flex flex-wrap gap-1">
                               {row.sections.map((section) => <span key={section} className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium">{SECTIONS.find((item) => item.key === section)?.label ?? section}</span>)}
                               {row.sections.length === 0 && <span className="text-xs text-muted-foreground">No sections</span>}
@@ -386,42 +440,31 @@ export default function UserManagement() {
       <Dialog open={!!draft} onOpenChange={(open) => !open && close()}>
         <DialogContent className="w-[calc(100vw-1.5rem)] max-h-[94dvh] overflow-y-auto p-5 sm:max-w-5xl sm:p-8">
           <DialogHeader>
-            <DialogTitle>
-              {draft
-                ? draft.employeeOnly
-                  ? isNew ? 'Add employee' : 'Edit employee'
-                  : createsAccount ? 'Add employee with credentials' : needsInitialPassword ? 'Set up PRISM sign-in' : 'Edit employee access'
-                : 'Employee'}
-            </DialogTitle>
+            <DialogTitle>{isNew ? 'Add user' : 'Edit user'}</DialogTitle>
             <DialogDescription>
-              {draft?.employeeOnly
-                ? 'This employee will not have sign-in credentials.'
-                : 'This employee can sign in to desktop PRISM and PRISM.'}
+              {draft?.withAccount
+                ? draft.isEmployee
+                  ? 'This person has an account and an employee profile.'
+                  : 'This person has a login account without an employee profile.'
+                : 'This employee profile has no login account.'}
             </DialogDescription>
           </DialogHeader>
           {draft && (
             <form onSubmit={submit} className="space-y-5" noValidate>
-              {isNew && (
+              {allowedKinds(draft).length > 1 && (
                 <fieldset>
-                  <legend className="mb-2 text-sm font-semibold">Employee type</legend>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {([
-                      { value: 'without_credentials', label: 'Employee without credentials', hint: 'No sign-in account' },
-                      { value: 'with_credentials', label: 'Employee with credentials', hint: 'Desktop and PRISM sign-in' },
-                    ] as const).map((option) => {
-                      const selectedType = draft.employeeOnly ? 'without_credentials' : 'with_credentials';
-                      const selected = selectedType === option.value;
+                  <legend className="mb-2 text-sm font-semibold">User and employee profile</legend>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    {USER_KIND_OPTIONS.filter((option) => allowedKinds(draft).includes(option.value)).map((option) => {
+                      const selected = selectedKind(draft) === option.value;
                       return (
                         <button
                           key={option.value}
                           type="button"
                           aria-pressed={selected}
-                          onClick={() => set({
-                            employeeOnly: option.value === 'without_credentials',
-                            ...(option.value === 'without_credentials' ? { admin: false, loginId: '', password: '', confirm: '', sections: [], permissions: [] } : {}),
-                          })}
+                          onClick={() => setKind(option.value)}
                           className={cn('rounded-lg border p-3 text-left transition-colors', selected ? 'border-primary bg-primary/5 ring-1 ring-primary/30' : 'hover:bg-accent/50')}
-                          data-testid={`button-employee-type-${option.value}`}
+                          data-testid={`button-user-kind-${option.value}`}
                         >
                           <span className="block text-sm font-semibold">{option.label}</span>
                           <span className="mt-1 block text-xs text-muted-foreground">{option.hint}</span>
@@ -433,42 +476,55 @@ export default function UserManagement() {
               )}
 
               <div className="grid gap-4 sm:grid-cols-2">
-                {!draft.employeeOnly && (
+                {draft.withAccount && (
                   <label className="block text-sm">
                     <span className="mb-1 block font-medium">Login ID <span className="text-destructive">*</span></span>
-                    <input className={cn(inputCls, 'num')} value={draft.loginId} maxLength={20} readOnly={!createsAccount} onChange={(event) => set({ loginId: event.target.value })} required data-testid="input-employee-login" />
+                    <input className={cn(inputCls, 'num')} value={draft.loginId} maxLength={20} readOnly={!createsAccount} onChange={(event) => set({ loginId: event.target.value })} required data-testid="input-user-login" />
                   </label>
                 )}
                 <label className="block text-sm">
-                  <span className="mb-1 block font-medium">Employee name <span className="text-destructive">*</span></span>
-                  <input className={inputCls} value={draft.name} maxLength={createsAccount ? 20 : 200} required readOnly={!draft.employeeOnly && !createsAccount} onChange={(event) => set({ name: event.target.value })} data-testid="input-user-name" />
+                  <span className="mb-1 block font-medium">Name <span className="text-destructive">*</span></span>
+                  <input className={inputCls} value={draft.name} maxLength={draft.withAccount ? 20 : 200} required readOnly={draft.accountId !== null} onChange={(event) => set({ name: event.target.value })} data-testid="input-user-name" />
                 </label>
-                <label className="block text-sm sm:col-span-2">
-                  <span className="mb-1 block font-medium">Employee contact number {draft.employeeProfileEditable && <span className="text-destructive">*</span>}</span>
-                  <input type="tel" className={inputCls} value={draft.contactNumber} maxLength={30} required={draft.employeeProfileEditable} disabled={!draft.employeeProfileEditable} onChange={(event) => set({ contactNumber: event.target.value })} data-testid="input-employee-contact" />
+                <label className="block text-sm">
+                  <span className="mb-1 block font-medium">Short name <span className="text-destructive">*</span></span>
+                  <input className={inputCls} value={draft.shortName} maxLength={15} required readOnly={draft.accountId !== null} onChange={(event) => set({ shortName: event.target.value })} data-testid="input-user-short-name" />
                 </label>
-                {!draft.employeeProfileEditable && <p className="text-xs text-muted-foreground sm:col-span-2">Another manager owns this employee profile. You can change sign-in access, but not employee details.</p>}
+                {draft.isEmployee && (
+                  <>
+                    <label className="block text-sm">
+                      <span className="mb-1 block font-medium">Contact number {draft.employeeProfileEditable && <span className="text-destructive">*</span>}</span>
+                      <input type="tel" className={inputCls} value={draft.contactNumber} maxLength={30} required={draft.employeeProfileEditable} disabled={!draft.employeeProfileEditable} onChange={(event) => set({ contactNumber: event.target.value })} data-testid="input-employee-contact" />
+                    </label>
+                    <label className="block text-sm">
+                      <span className="mb-1 block font-medium">Email <span className="text-xs font-normal text-muted-foreground">Optional</span></span>
+                      <input type="email" className={inputCls} value={draft.email} maxLength={254} disabled={!draft.employeeProfileEditable} onChange={(event) => set({ email: event.target.value })} data-testid="input-employee-email" />
+                    </label>
+                  </>
+                )}
+                {!draft.employeeProfileEditable && draft.isEmployee && <p className="text-xs text-muted-foreground sm:col-span-2">Another manager owns this employee profile. You can change account access, but not employee details.</p>}
               </div>
 
-              {draft.employeeOnly ? (
+              {!draft.withAccount ? (
                 <div className="rounded-lg border bg-muted/40 p-4 text-sm">
-                  <p className="font-semibold">No sign-in credentials</p>
-                  <p className="mt-1 text-muted-foreground">The employee profile will be saved without a login ID or password.</p>
+                  <p className="font-semibold">Employee profile without an account</p>
+                  <p className="mt-1 text-muted-foreground">This person will be available in employee reference lists, but not in assignment lists.</p>
                 </div>
               ) : (
                 <>
-                  {createsAccount && (
+                  {draft.withAccount && (
                     <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-4 hover-elevate">
                       <input
                         type="checkbox"
                         className="mt-0.5 h-5 w-5 shrink-0 accent-[hsl(var(--primary))]"
                         checked={draft.admin}
+                        disabled={currentUser?.AdminFlg !== 'Y'}
                         onChange={(event) => set({ admin: event.target.checked })}
-                        data-testid="checkbox-employee-admin"
+                        data-testid="checkbox-user-admin"
                       />
                       <span className="block text-sm">
-                        <span className="block font-semibold">Is admin</span>
-                        <span className="mt-1 block text-xs text-muted-foreground">This employee can change PRISM passwords. Section access is managed separately below.</span>
+                        <span className="block font-semibold">Admin password-change authority</span>
+                        <span className="mt-1 block text-xs text-muted-foreground">Only existing Admin users can grant or remove this flag. It allows password changes; section access is managed separately below.</span>
                       </span>
                     </label>
                   )}
@@ -522,7 +578,7 @@ export default function UserManagement() {
                 </>
               )}
 
-              {!draft.employeeOnly && !needsInitialPassword && !resetPassword && currentUser?.AdminFlg === 'Y' && (
+              {draft.withAccount && !needsInitialPassword && !resetPassword && currentUser?.AdminFlg === 'Y' && (
                 <button type="button" onClick={() => setResetPassword(true)} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium hover-elevate" data-testid="button-reset-password">
                   <KeyRound className="h-4 w-4" aria-hidden /> Change PRISM password
                 </button>
@@ -557,7 +613,7 @@ export default function UserManagement() {
                 <button type="button" onClick={close} disabled={save.isPending} className="rounded-lg border px-4 py-2 text-sm font-medium hover-elevate disabled:opacity-60" data-testid="button-cancel-user">Cancel</button>
                 <button type="submit" disabled={save.isPending} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover-elevate disabled:opacity-60" data-testid="button-save-user">
                   {save.isPending && <RefreshCw className="h-4 w-4 animate-spin" aria-hidden />}
-                  {save.isPending ? 'Saving' : isNew ? 'Add employee' : needsInitialPassword ? 'Set up sign-in' : 'Save employee'}
+                  {save.isPending ? 'Saving' : isNew ? 'Add user' : needsInitialPassword ? 'Set up sign-in' : 'Save user'}
                 </button>
               </div>
             </form>

@@ -38,7 +38,7 @@ export default function ProjectDetails() {
             <Detail label="Project type" value={project.ProjType} /><Detail label="Customer" value={customer?.CustName} /><Detail label="Contact person" value={contact?.ContPerson} />
             <Detail label="Status" value={project.MktStatus} /><Detail label="Package deal" value={project.PackageFlg === 'Y' ? 'Yes' : 'No'} />
             <Detail label="Studio in charge" value={studioInCharge?.UserName} />
-            <Detail label="Project in-charge" value={project.projectEmployeeAssignmentRestricted ? 'Assigned by another Management user' : projectInCharge?.UserName} />
+            <Detail label="Project in-charge account" value={project.projectEmployeeAssignmentRestricted ? 'Assigned by another user' : projectInCharge?.UserName} />
             <Detail label="Linked enquiry" value={enquiry ? `${enquiry.EnqNo} — ${enquiry.Requirement}` : undefined} />
             <Detail label="Deal time" value={`${project.DealHrs}h ${project.DealMin}m`} />
             <Detail label="Notes" value={project.Notes} />

@@ -7,7 +7,7 @@ export interface Audit {
   ModifiedDate: string;
 }
 
-export type UserRole = "Marketing Executive" | "Marketing Head" | "Admin";
+export type UserRole = "User" | "Admin";
 export interface MktUser {
   UserId: number;
   UserName: string;
@@ -19,6 +19,8 @@ export interface MktUser {
 export interface EmployeeDirectoryEntry {
   EmployeeId: number;
   EmployeeName: string;
+  ShortName: string;
+  Email: string | null;
   ContactNumber: string;
   AccountUserId: number | null;
   OwnerAdminUserId: number;

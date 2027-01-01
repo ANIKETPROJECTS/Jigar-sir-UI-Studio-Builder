@@ -8,7 +8,6 @@ import { getSessionUser, setNoStore } from "../lib/prism-auth";
 import { ApiError, requirePrismPool } from "../lib/prism-database";
 import { loadCurrentWebUser } from "../lib/prism-web-users";
 import { logger } from "../lib/logger";
-import { employeeStorageInstalled } from "../lib/prism-employees";
 import { getPrismMenuScope } from "../lib/prism-repository";
 import { companyIsolationInstalled } from "../lib/prism-company";
 
@@ -128,11 +127,9 @@ router.get("/prism/activity", async (request, response): Promise<void> => {
     }
 
     const pool = requirePrismPool();
-    const employeesReady = await employeeStorageInstalled();
     const companiesReady = await companyIsolationInstalled();
     const makeRequest = () => {
       const dbRequest = pool.request()
-        .input("actorId", sql.BigInt, user.UserId)
         .input("companyId", sql.BigInt, user.CompanyId)
         .input("search", sql.NVarChar(200), query.search?.trim() || null)
         .input("action", sql.NVarChar(12), query.action ?? null)
@@ -162,15 +159,6 @@ router.get("/prism/activity", async (request, response): Promise<void> => {
        LEFT JOIN [dbo].[mUser] AS w ON w.[pkUserId] = a.[fkUserId]
       WHERE 1=1
       ${companiesReady ? "AND a.fkCompanyId=@companyId" : ""}
-      ${employeesReady ? `AND NOT EXISTS (
-        SELECT 1 FROM mkt.Employee AS employee
-        WHERE employee.OwnerAdminUserId <> @actorId
-          AND (
-            employee.WebUserId = a.fkUserId OR
-            (a.TableName = N'mkt.Employee'
-              AND a.RecordId = CONVERT(nvarchar(128), employee.EmployeeId))
-          )
-      )` : ""}
     `;
     const countResult = await makeRequest()
       .query<{ TotalCount: number | string }>(`

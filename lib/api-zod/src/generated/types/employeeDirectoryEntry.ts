@@ -10,6 +10,9 @@ import type { EmployeeDirectoryEntryArchivedFlg } from './employeeDirectoryEntry
 export interface EmployeeDirectoryEntry {
   EmployeeId: number;
   EmployeeName: string;
+  ShortName: string;
+  /** @nullable */
+  Email: string | null;
   ContactNumber: string;
   /** @nullable */
   AccountUserId: number | null;

@@ -33,7 +33,7 @@ const NAV = [
   { href: '/archive', label: 'Archive', menu: 'archive', icon: archiveIcon, match: (p: string) => p.startsWith('/archive') },
   { href: '/activity', label: 'Activity Log', menu: 'activity', icon: activityIcon, match: (p: string) => p.startsWith('/activity') },
   { href: '/analytics', label: 'Analytics', menu: 'analytics', icon: null, match: (p: string) => p.startsWith('/analytics') },
-  { href: '/users', label: 'Employees', menu: 'users', icon: usersIcon, match: (p: string) => p.startsWith('/users') },
+  { href: '/users', label: 'Users', menu: 'users', icon: usersIcon, match: (p: string) => p.startsWith('/users') },
 ];
 
 const hiddenModules = new Set(['enquiries', 'quotes', 'contacts', 'activity']);
@@ -185,7 +185,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <UserAvatar userId={auth.user?.UserId ?? 0} />
                   <span className="hidden text-left leading-tight sm:block">
                     <span className="block text-xs font-bold">{auth.user?.UserName ?? auth.user?.UserLoginId}</span>
-                    <span className="block text-[10px] text-muted-foreground">{auth.user?.AdminFlg === 'Y' ? 'Admin employee' : 'Employee sign-in'}</span>
+                    <span className="block text-[10px] text-muted-foreground">{auth.user?.AdminFlg === 'Y' ? 'Admin user' : 'PRISM user'}</span>
                   </span>
                 </button>
               </DropdownMenuTrigger>

@@ -7,7 +7,12 @@ import { getPrismMenuScope } from "../lib/prism-repository";
 import { loadCurrentWebUser, webUserManagementInstalled } from "../lib/prism-web-users";
 import { logger } from "../lib/logger";
 import { actionRightsInstalled, assertActionRight } from "../lib/prism-action-rights";
-import { assertEmployeeOwner, employeeStorageInstalled, projectEmployeeAssignmentsInstalled } from "../lib/prism-employees";
+import {
+  assertEmployeeOwner,
+  employeeProfileFieldsInstalled,
+  employeeStorageInstalled,
+  projectEmployeeAssignmentsInstalled,
+} from "../lib/prism-employees";
 import { companyIsolationInstalled } from "../lib/prism-company";
 
 const router: IRouter = Router();
@@ -60,29 +65,34 @@ async function authorize(request: Parameters<typeof getSessionUser>[0]) {
 async function listUsers(actorId: number, companyId: number): Promise<ManagedWebUser[]> {
   const pool = requirePrismPool();
   const employeesReady = await employeeStorageInstalled();
+  const profileFieldsReady = employeesReady && await employeeProfileFieldsInstalled();
+  if (!employeesReady || !profileFieldsReady) {
+    throw new ApiError(503, "Run migration 029 before managing user and employee profiles.");
+  }
   const actionRightsReady = await actionRightsInstalled();
-  const [accounts, employeeOnly] = await Promise.all([
+  const [accounts, employeesWithoutAccounts] = await Promise.all([
     pool.request()
       .input("actorId", sql.BigInt, actorId)
       .input("companyId", sql.BigInt, companyId)
       .query<{
-        UserId: number; UserLoginId: string; UserName: string; AdminFlg: string; LegacyActive: string;
+        UserId: number; UserLoginId: string; UserName: string; UserAlias: string; AdminFlg: string; LegacyActive: string;
         WebLoginId: number | null; WebActive: string | null; MenuCode: string | null;
-        EmployeeId: number | null; EmployeeName: string | null; ContactNumber: string | null;
+        EmployeeId: number | null; EmployeeName: string | null; EmployeeShortName: string | null;
+        EmployeeEmail: string | null; ContactNumber: string | null;
         EmployeeOwnerId: number | null; ArchivedFlg: string | null;
       }>(`
         SELECT prismUser.pkUserId AS UserId, prismUser.UserLoginId, prismUser.UserName,
+               prismUser.UserAlias,
                prismUser.AdminFlg, prismUser.Active AS LegacyActive,
                webLogin.fkLoginUserId AS WebLoginId, webLogin.ActiveFlg AS WebActive,
                rights.MenuCode,
-               ${employeesReady ? "employee.EmployeeId, employee.EmployeeName, employee.ContactNumber, employee.OwnerAdminUserId AS EmployeeOwnerId, employee.ArchivedFlg" : "CAST(NULL AS bigint) AS EmployeeId, CAST(NULL AS nvarchar(200)) AS EmployeeName, CAST(NULL AS nvarchar(30)) AS ContactNumber, CAST(NULL AS bigint) AS EmployeeOwnerId, CAST(NULL AS char(1)) AS ArchivedFlg"}
+                ${employeesReady ? "employee.EmployeeId, employee.EmployeeName, employee.ShortName AS EmployeeShortName, employee.Email AS EmployeeEmail, employee.ContactNumber, employee.OwnerAdminUserId AS EmployeeOwnerId, employee.ArchivedFlg" : "CAST(NULL AS bigint) AS EmployeeId, CAST(NULL AS nvarchar(200)) AS EmployeeName, CAST(NULL AS nvarchar(15)) AS EmployeeShortName, CAST(NULL AS nvarchar(254)) AS EmployeeEmail, CAST(NULL AS nvarchar(30)) AS ContactNumber, CAST(NULL AS bigint) AS EmployeeOwnerId, CAST(NULL AS char(1)) AS ArchivedFlg"}
         FROM dbo.mUser AS prismUser
         LEFT JOIN mkt.PRB_WebLogin AS webLogin ON webLogin.fkLoginUserId=prismUser.pkUserId
         LEFT JOIN mkt.PRB_UserRights AS rights
           ON rights.fkRightsUserId=prismUser.pkUserId AND rights.ClientCode=N'DEFAULT' AND rights.AllowFlg='Y' AND rights.ActionCode=N''
         ${employeesReady ? "LEFT JOIN mkt.Employee AS employee ON employee.WebUserId=prismUser.pkUserId" : ""}
         WHERE prismUser.fkCompId=@companyId
-          ${employeesReady ? "AND (employee.EmployeeId IS NULL OR employee.OwnerAdminUserId=@actorId OR employee.WebUserId=@actorId)" : ""}
         ORDER BY prismUser.UserName, prismUser.pkUserId, rights.MenuCode
       `),
     employeesReady
@@ -90,14 +100,18 @@ async function listUsers(actorId: number, companyId: number): Promise<ManagedWeb
           .input("actorId", sql.BigInt, actorId)
           .input("companyId", sql.BigInt, companyId)
           .query<{
-            EmployeeId: number; EmployeeName: string; ContactNumber: string; ArchivedFlg: string;
+             EmployeeId: number; EmployeeName: string; ShortName: string; Email: string | null;
+             ContactNumber: string; ArchivedFlg: string;
           }>(`
-            SELECT EmployeeId, EmployeeName, ContactNumber, ArchivedFlg
+            SELECT EmployeeId, EmployeeName, ShortName, Email, ContactNumber, ArchivedFlg
             FROM mkt.Employee
             WHERE WebUserId IS NULL AND OwnerAdminUserId=@actorId AND fkCompId=@companyId
             ORDER BY EmployeeName, EmployeeId
           `)
-      : Promise.resolve({ recordset: [] as Array<{ EmployeeId: number; EmployeeName: string; ContactNumber: string; ArchivedFlg: string }> }),
+      : Promise.resolve({ recordset: [] as Array<{
+          EmployeeId: number; EmployeeName: string; ShortName: string; Email: string | null;
+          ContactNumber: string; ArchivedFlg: string;
+        }> }),
   ]);
 
   const byAccount = new Map<number, ManagedWebUser>();
@@ -108,19 +122,21 @@ async function listUsers(actorId: number, companyId: number): Promise<ManagedWeb
       byAccount.set(id, {
         id,
         accountId: id,
-        hasWebAccount: webEnabled,
-        employeeOnly: false,
+        hasAccount: true,
+        hasPrismLogin: webEnabled,
+        isEmployee: row.EmployeeId != null,
         employeeProfileEditable: row.EmployeeId == null || Number(row.EmployeeOwnerId) === actorId,
         loginId: row.UserLoginId.trim(),
         name: row.UserName.trim(),
+        shortName: (row.EmployeeShortName ?? row.UserAlias).trim(),
         admin: row.AdminFlg.trim().toUpperCase() === "Y",
-        marketing: row.EmployeeId != null,
         active: row.LegacyActive.trim().toUpperCase() === "Y"
           && (!webEnabled || row.WebActive?.trim().toUpperCase() === "Y"),
         sections: [],
         ...(row.EmployeeId != null ? {
           employeeId: Number(row.EmployeeId),
           contactNumber: row.ContactNumber ?? "",
+          email: row.EmployeeEmail,
           employeeArchived: row.ArchivedFlg === "Y",
         } : {}),
         ...(actionRightsReady && webEnabled ? { permissions: [] } : {}),
@@ -146,23 +162,25 @@ async function listUsers(actorId: number, companyId: number): Promise<ManagedWeb
   }
 
   const rows: ManagedWebUser[] = [...byAccount.values()];
-  for (const row of employeeOnly.recordset) {
+  for (const row of employeesWithoutAccounts.recordset) {
     const employeeId = Number(row.EmployeeId);
     rows.push({
       id: -employeeId,
       accountId: null,
-      hasWebAccount: false,
-      employeeOnly: true,
+      hasAccount: false,
+      hasPrismLogin: false,
+      isEmployee: true,
       employeeProfileEditable: true,
       loginId: "",
       name: row.EmployeeName.trim(),
+      shortName: row.ShortName.trim(),
       admin: false,
-      marketing: true,
       active: row.ArchivedFlg !== "Y",
       sections: [],
       permissions: [],
       employeeId,
       contactNumber: row.ContactNumber.trim(),
+      email: row.Email,
       employeeArchived: row.ArchivedFlg === "Y",
     });
   }
@@ -206,49 +224,65 @@ router.post("/prism/users", async (request, response) => {
     const parsed = SavePrismUserBody.safeParse(request.body);
     if (!parsed.success) throw new ApiError(400, "Invalid user or employee details.");
     const input = parsed.data;
-    const employeeOnly = input.employeeOnly === true || input.id < 0;
-    const isNewEmployee = employeeOnly && input.id === 0;
+    const isEmployee = input.isEmployee;
     const createAccount = input.createAccount === true;
     let accountId = input.accountId ?? (input.id > 0 ? input.id : null);
-    if (employeeOnly && accountId !== null) throw new ApiError(400, "An employee without an account cannot be linked to a user account.");
-    if (!employeeOnly && accountId === null && !createAccount) {
-      throw new ApiError(400, "Choose an employee type with credentials.");
+    const accountlessEmployee = isEmployee && accountId === null && !createAccount;
+    if (input.id < 0 && !isEmployee) {
+      throw new ApiError(400, "An existing employee profile cannot be removed from this screen.");
     }
-    if (createAccount && (input.id !== 0 || employeeOnly || accountId !== null)) {
-      throw new ApiError(400, "A new account can only be created with a new employee.");
+    if (!isEmployee && accountId === null && !createAccount) {
+      throw new ApiError(400, "Choose an account, an employee profile, or both.");
+    }
+    if (createAccount && (input.id > 0 || accountId !== null)) {
+      throw new ApiError(400, "A new account cannot replace an existing account.");
     }
 
     await assertActionRight(actor, "users", input.id === 0 ? "create" : "edit");
     const employeesReady = await employeeStorageInstalled();
-    if (!employeesReady) {
-      throw new ApiError(503, "Install employee migration 006 and user-account migration 017 before managing employee profiles.");
+    const profileFieldsReady = employeesReady && await employeeProfileFieldsInstalled();
+    if (!employeesReady || !profileFieldsReady) {
+      throw new ApiError(503, "Run employee profile migrations 006, 017, and 029 before managing users.");
     }
     const { sections, permissions } = validateSectionAccess(input);
     const actionRightsReady = await actionRightsInstalled();
     if (input.permissions !== undefined && !actionRightsReady) {
       throw new ApiError(503, "The detailed permissions migration must be installed before setting action permissions.");
     }
-    if (actionRightsReady && input.permissions === undefined && !employeeOnly) {
+    if (actionRightsReady && input.permissions === undefined && !accountlessEmployee) {
       throw new ApiError(400, "Action permissions are required for account access.");
     }
 
     const name = input.name.trim();
+    const shortName = input.shortName.trim();
     const loginId = input.loginId.trim();
     if (!name || name.length > 200) throw new ApiError(400, "Enter a valid name.");
-    if (employeeOnly) {
-      if (!name || input.admin || input.password) {
-        throw new ApiError(400, "An employee without an account needs an employee name and must not have login credentials.");
-      }
+    if (!shortName || shortName.length > 15) {
+      throw new ApiError(400, "Short name is required (up to 15 characters).");
+    }
+    const contactNumber = input.contactNumber?.trim() ?? "";
+    const email = input.email?.trim() || null;
+    if (isEmployee) {
       const contactNumber = input.contactNumber?.trim() ?? "";
       if (!contactNumber || contactNumber.length > 30) {
         throw new ApiError(400, "Employee contact number is required (up to 30 characters).");
       }
-    } else if (createAccount) {
+      if (email && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254)) {
+        throw new ApiError(400, "Enter a valid employee email address (up to 254 characters), or leave it blank.");
+      }
+    } else if (contactNumber || email) {
+      throw new ApiError(400, "Contact number and email are stored only on employee profiles.");
+    }
+    const hasOrCreatesAccount = accountId !== null || createAccount;
+    if (hasOrCreatesAccount && (name.length > 20 || loginId.length < 1 || loginId.length > 20)) {
+      throw new ApiError(400, "Account names must be 20 characters or fewer and login IDs must contain 1 to 20 characters.");
+    }
+    if (createAccount) {
       if (loginId.length < 1 || loginId.length > 20) {
         throw new ApiError(400, "Login ID must contain 1 to 20 characters.");
       }
-      if (name.length > 20) {
-        throw new ApiError(400, "Employee names for credentialed accounts must be 20 characters or fewer.");
+      if (input.admin && actor.AdminFlg !== "Y") {
+        throw new ApiError(403, "Only existing Admin users can create an Admin account.");
       }
       const password = input.password ?? "";
       if (password.length < 12 || password.length > 20) {
@@ -257,8 +291,8 @@ router.post("/prism/users", async (request, response) => {
       if (!/^[\x20-\x7E]+$/.test(password)) {
         throw new ApiError(400, "The shared password must use standard English letters, numbers, and symbols.");
       }
-    } else if (loginId.length < 1 || loginId.length > 20) {
-      throw new ApiError(400, "Login ID must contain 1 to 20 characters.");
+    } else if (accountlessEmployee && (loginId || input.password || input.admin)) {
+      throw new ApiError(400, "An employee without an account cannot have login credentials or Admin status.");
     }
 
     const pool = requirePrismPool();
@@ -266,16 +300,16 @@ router.post("/prism/users", async (request, response) => {
     await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
     const t = transaction;
 
-    if (employeeOnly) {
+    if (accountlessEmployee) {
       const employeeId = input.id < 0 ? -input.id : 0;
       let oldEmployee: {
-        EmployeeId: number; EmployeeName: string; ContactNumber: string;
+        EmployeeId: number; EmployeeName: string; ShortName: string; Email: string | null; ContactNumber: string;
         OwnerAdminUserId: number; ArchivedFlg: string;
       } | undefined;
-      if (!isNewEmployee) {
+      if (employeeId > 0) {
         oldEmployee = (await t.request().input("employeeId", sql.BigInt, employeeId)
-          .query<typeof oldEmployee extends undefined ? never : NonNullable<typeof oldEmployee>>(`
-            SELECT EmployeeId, EmployeeName, ContactNumber, OwnerAdminUserId, ArchivedFlg
+          .query<NonNullable<typeof oldEmployee>>(`
+            SELECT EmployeeId, EmployeeName, ShortName, Email, ContactNumber, OwnerAdminUserId, ArchivedFlg
             FROM mkt.Employee WITH (UPDLOCK, HOLDLOCK)
             WHERE EmployeeId=@employeeId AND WebUserId IS NULL
           `)).recordset[0];
@@ -284,7 +318,7 @@ router.post("/prism/users", async (request, response) => {
         if (oldEmployee.ArchivedFlg === "Y") throw new ApiError(409, "Restore this employee from Archive before editing.");
       }
       let savedEmployeeId = employeeId;
-      if (isNewEmployee) {
+      if (employeeId === 0) {
         const companyColumn = await t.request().query<{ installed: number }>(`
           SELECT CASE WHEN COL_LENGTH(N'mkt.Employee', N'fkCompId') IS NULL THEN 0 ELSE 1 END AS installed
         `);
@@ -293,24 +327,29 @@ router.post("/prism/users", async (request, response) => {
         }
         const created = await t.request()
           .input("name", sql.NVarChar(200), name)
+          .input("shortName", sql.NVarChar(15), shortName)
+          .input("email", sql.NVarChar(254), email)
           .input("contact", sql.NVarChar(30), input.contactNumber!.trim())
           .input("owner", sql.BigInt, actor.UserId)
           .input("companyId", sql.BigInt, actor.CompanyId)
           .query<{ EmployeeId: number }>(`
             INSERT INTO mkt.Employee
-              (WebUserId, EmployeeName, ContactNumber, OwnerAdminUserId, fkCompId,
+              (WebUserId, EmployeeName, ShortName, Email, ContactNumber, OwnerAdminUserId, fkCompId,
                ArchivedFlg, CreatedAt, ModifiedAt)
             OUTPUT INSERTED.EmployeeId
-            VALUES (NULL, @name, @contact, @owner, @companyId, 'N', SYSUTCDATETIME(), SYSUTCDATETIME())
+            VALUES (NULL, @name, @shortName, @email, @contact, @owner, @companyId, 'N', SYSUTCDATETIME(), SYSUTCDATETIME())
           `);
         savedEmployeeId = Number(created.recordset[0]?.EmployeeId);
       } else {
         await t.request().input("employeeId", sql.BigInt, savedEmployeeId)
           .input("name", sql.NVarChar(200), name)
+          .input("shortName", sql.NVarChar(15), shortName)
+          .input("email", sql.NVarChar(254), email)
           .input("contact", sql.NVarChar(30), input.contactNumber!.trim())
           .query(`
             UPDATE mkt.Employee
-            SET EmployeeName=@name, ContactNumber=@contact, ModifiedAt=SYSUTCDATETIME()
+            SET EmployeeName=@name, ShortName=@shortName, Email=@email,
+                ContactNumber=@contact, ModifiedAt=SYSUTCDATETIME()
             WHERE EmployeeId=@employeeId AND WebUserId IS NULL
           `);
       }
@@ -318,14 +357,19 @@ router.post("/prism/users", async (request, response) => {
         userId: actor.UserId,
         tableName: "mkt.Employee",
         recordId: String(savedEmployeeId),
-        action: isNewEmployee ? "INSERT" : "UPDATE",
+        action: employeeId === 0 ? "INSERT" : "UPDATE",
         entityType: "users",
         recordLabel: name,
         oldValue: oldEmployee ? JSON.stringify({
           name: oldEmployee.EmployeeName.trim(),
+          shortName: oldEmployee.ShortName.trim(),
+          email: oldEmployee.Email,
           contactNumber: oldEmployee.ContactNumber.trim(),
         }) : null,
-        newValue: JSON.stringify({ name, contactNumber: input.contactNumber!.trim(), hasAccount: false }),
+        newValue: JSON.stringify({
+          name, shortName, email, contactNumber: input.contactNumber!.trim(),
+          hasAccount: false, isEmployee: true,
+        }),
       });
       await t.commit();
       transaction = null;
@@ -358,7 +402,7 @@ router.post("/prism/users", async (request, response) => {
       await t.request()
         .input("id", sql.BigInt, accountId)
         .input("name", sql.VarChar(20), name)
-        .input("alias", sql.VarChar(15), loginId.slice(0, 15))
+        .input("alias", sql.VarChar(15), shortName)
         .input("loginId", sql.VarChar(20), loginId)
         .input("password", sql.VarChar(20), input.password!)
         .input("adminFlg", sql.VarChar(2), input.admin ? "Y" : "N")
@@ -389,11 +433,27 @@ router.post("/prism/users", async (request, response) => {
     if (prismUser.Active.trim().toUpperCase() !== "Y") {
       throw new ApiError(409, "This employee account is inactive.");
     }
-    const isAdmin = prismUser.AdminFlg.trim().toUpperCase() === "Y";
+    let isAdmin = prismUser.AdminFlg.trim().toUpperCase() === "Y";
     if (input.admin !== isAdmin) {
-      throw new ApiError(400, "Admin status is set when the employee account is created and cannot be changed here.");
+      if (actor.AdminFlg !== "Y") {
+        throw new ApiError(403, "Only existing Admin users can grant or remove Admin status.");
+      }
+      const adminUpdateReady = await t.request().query<{ ready: number }>(`
+        SELECT CASE WHEN HAS_PERMS_BY_NAME(N'dbo.mUser', N'OBJECT', N'UPDATE', N'AdminFlg')=1 THEN 1 ELSE 0 END AS ready
+      `);
+      if (adminUpdateReady.recordset[0]?.ready !== 1) {
+        throw new ApiError(503, "Ask the database administrator to review and apply migration 029 before changing Admin status.");
+      }
+      await t.request()
+        .input("id", sql.BigInt, accountId)
+        .input("adminFlg", sql.VarChar(2), input.admin ? "Y" : "N")
+        .query(`
+          UPDATE dbo.mUser
+          SET AdminFlg=@adminFlg, ModDt=GETDATE()
+          WHERE pkUserId=@id
+        `);
+      isAdmin = input.admin;
     }
-    const inputId = input.id;
     const oldWebLogin = (await t.request().input("id", sql.BigInt, accountId)
       .query<{ ActiveFlg: string }>(`
         SELECT ActiveFlg FROM mkt.PRB_WebLogin WITH (UPDLOCK, HOLDLOCK)
@@ -403,7 +463,7 @@ router.post("/prism/users", async (request, response) => {
       throw new ApiError(400, "Set an initial PRISM password when enabling web access for this account.");
     }
     if (oldWebLogin && input.password && actor.AdminFlg !== "Y") {
-      throw new ApiError(403, "Only an admin employee can change an existing PRISM password.");
+      throw new ApiError(403, "Only an existing Admin user can change an existing PRISM password.");
     }
     if (input.id === actor.UserId && !input.active) {
       throw new ApiError(400, "You cannot deactivate your own PRISM sign-in.");
@@ -411,24 +471,46 @@ router.post("/prism/users", async (request, response) => {
 
     const existingEmployee = employeesReady
       ? (await t.request().input("id", sql.BigInt, accountId).query<{
-          EmployeeId: number; OwnerAdminUserId: number; ContactNumber: string; ArchivedFlg: string;
+          EmployeeId: number; OwnerAdminUserId: number; ShortName: string;
+          Email: string | null; ContactNumber: string; ArchivedFlg: string;
         }>(`
-          SELECT EmployeeId, OwnerAdminUserId, ContactNumber, ArchivedFlg
+          SELECT EmployeeId, OwnerAdminUserId, ShortName, Email, ContactNumber, ArchivedFlg
           FROM mkt.Employee WITH (UPDLOCK, HOLDLOCK) WHERE WebUserId=@id
         `)).recordset[0]
       : undefined;
+    const unlinkedEmployee = input.id < 0
+      ? (await t.request().input("employeeId", sql.BigInt, -input.id)
+          .query<{
+            EmployeeId: number; OwnerAdminUserId: number; ArchivedFlg: string;
+          }>(`
+            SELECT EmployeeId, OwnerAdminUserId, ArchivedFlg
+            FROM mkt.Employee WITH (UPDLOCK, HOLDLOCK)
+            WHERE EmployeeId=@employeeId AND WebUserId IS NULL
+          `)).recordset[0]
+      : undefined;
+    if (input.id < 0 && (!unlinkedEmployee || !createAccount)) {
+      throw new ApiError(404, "The employee profile could not be linked to an account.");
+    }
+    if (unlinkedEmployee) {
+      assertEmployeeOwner(Number(unlinkedEmployee.OwnerAdminUserId), actor.UserId);
+      if (unlinkedEmployee.ArchivedFlg === "Y") {
+        throw new ApiError(409, "Restore this employee from Archive before adding an account.");
+      }
+    }
+    if (existingEmployee && !isEmployee) {
+      throw new ApiError(409, "Employee profiles cannot be removed here. Archive the employee profile instead.");
+    }
     const canEditEmployeeProfile = !existingEmployee
       || Number(existingEmployee.OwnerAdminUserId) === actor.UserId;
     if (existingEmployee && canEditEmployeeProfile) {
       assertEmployeeOwner(Number(existingEmployee.OwnerAdminUserId), actor.UserId);
-      if (existingEmployee.ArchivedFlg === "Y" && input.marketing) {
+      if (existingEmployee.ArchivedFlg === "Y" && isEmployee) {
         throw new ApiError(409, "Restore this employee from Archive before editing the profile.");
       }
     }
-    const contactNumber = input.contactNumber?.trim() ?? "";
-    const saveEmployee = true;
-    const updateEmployeeProfile = saveEmployee && canEditEmployeeProfile;
-    if (updateEmployeeProfile && (!contactNumber || contactNumber.length > 30)) {
+    const employeeContactNumber = input.contactNumber?.trim() ?? "";
+    const updateEmployeeProfile = isEmployee && canEditEmployeeProfile;
+    if (updateEmployeeProfile && (!employeeContactNumber || employeeContactNumber.length > 30)) {
       throw new ApiError(400, "Employee contact number is required (up to 30 characters).");
     }
 
@@ -489,23 +571,41 @@ router.post("/prism/users", async (request, response) => {
       if (existingEmployee) {
         await t.request().input("id", sql.BigInt, accountId)
           .input("name", sql.VarChar(20), prismUser.UserName.trim())
-          .input("contact", sql.NVarChar(30), contactNumber)
+          .input("shortName", sql.NVarChar(15), shortName)
+          .input("email", sql.NVarChar(254), email)
+          .input("contact", sql.NVarChar(30), employeeContactNumber)
           .query(`
-            UPDATE mkt.Employee SET EmployeeName=@name, ContactNumber=@contact,
+            UPDATE mkt.Employee SET EmployeeName=@name, ShortName=@shortName, Email=@email,
+              ContactNumber=@contact,
               ModifiedAt=SYSUTCDATETIME()
             WHERE WebUserId=@id AND ArchivedFlg='N'
+          `);
+      } else if (unlinkedEmployee) {
+        await t.request().input("id", sql.BigInt, accountId)
+          .input("employeeId", sql.BigInt, unlinkedEmployee.EmployeeId)
+          .input("name", sql.VarChar(20), prismUser.UserName.trim())
+          .input("shortName", sql.NVarChar(15), shortName)
+          .input("email", sql.NVarChar(254), email)
+          .input("contact", sql.NVarChar(30), employeeContactNumber)
+          .query(`
+            UPDATE mkt.Employee
+            SET WebUserId=@id, EmployeeName=@name, ShortName=@shortName,
+                Email=@email, ContactNumber=@contact, ModifiedAt=SYSUTCDATETIME()
+            WHERE EmployeeId=@employeeId AND WebUserId IS NULL AND ArchivedFlg='N'
           `);
       } else {
         await t.request().input("id", sql.BigInt, accountId)
           .input("name", sql.VarChar(20), prismUser.UserName.trim())
-          .input("contact", sql.NVarChar(30), contactNumber)
+          .input("shortName", sql.NVarChar(15), shortName)
+          .input("email", sql.NVarChar(254), email)
+          .input("contact", sql.NVarChar(30), employeeContactNumber)
           .input("owner", sql.BigInt, actor.UserId)
           .input("companyId", sql.BigInt, actor.CompanyId)
           .query(`
             INSERT INTO mkt.Employee
-              (WebUserId, EmployeeName, ContactNumber, OwnerAdminUserId, fkCompId,
+              (WebUserId, EmployeeName, ShortName, Email, ContactNumber, OwnerAdminUserId, fkCompId,
                ArchivedFlg, CreatedAt, ModifiedAt)
-            VALUES (@id, @name, @contact, @owner, @companyId, 'N', SYSUTCDATETIME(), SYSUTCDATETIME())
+            VALUES (@id, @name, @shortName, @email, @contact, @owner, @companyId, 'N', SYSUTCDATETIME(), SYSUTCDATETIME())
           `);
       }
     }
@@ -567,7 +667,12 @@ router.post("/prism/users", async (request, response) => {
         loginId: prismUser.UserLoginId.trim(),
         admin: isAdmin,
         active: input.active,
-        employeeProfile: saveEmployee,
+        isEmployee,
+        employeeProfile: isEmployee ? {
+          shortName,
+          email,
+          contactNumber: employeeContactNumber,
+        } : null,
         sections,
         permissions,
         passwordSet: Boolean(input.password),

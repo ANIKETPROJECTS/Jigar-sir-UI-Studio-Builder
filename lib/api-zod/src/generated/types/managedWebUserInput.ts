@@ -14,7 +14,7 @@ export interface ManagedWebUserInput {
      */
   accountId?: number | null;
   createAccount?: boolean;
-  employeeOnly?: boolean;
+  isEmployee: boolean;
   /** @maxLength 20 */
   loginId: string;
   /**
@@ -22,10 +22,19 @@ export interface ManagedWebUserInput {
      * @maxLength 200
      */
   name: string;
+  /**
+     * @minLength 1
+     * @maxLength 15
+     */
+  shortName: string;
   admin: boolean;
-  marketing: boolean;
   /** @maxLength 30 */
   contactNumber?: string;
+  /**
+     * @maxLength 254
+     * @nullable
+     */
+  email?: string | null;
   active: boolean;
   sections: string[];
   permissions?: string[];

@@ -309,6 +309,18 @@ test("employee account migration only grants account creation permission", () =>
   assert.doesNotMatch(sql, /^\s*(?:ALTER|DROP)\s+TABLE\b/im);
 });
 
+test("user profile migration adds only the approved employee fields and AdminFlg permission", () => {
+  const sql = withoutComments(readFileSync(join(migrationRoot, "029_prb_user_employee_profiles.sql"), "utf8"));
+  assert.match(sql, /DB_NAME\(\)\s*<>\s*@ExpectedDatabase/i);
+  assert.match(sql, /VersionNo\s*=\s*28/i);
+  assert.match(sql, /ALTER TABLE mkt\.Employee ADD ShortName nvarchar\(15\) NULL/i);
+  assert.match(sql, /ALTER TABLE mkt\.Employee ADD Email nvarchar\(254\) NULL/i);
+  assert.match(sql, /GRANT UPDATE ON OBJECT::dbo\.mUser \(AdminFlg\) TO prism_app_crud/i);
+  assert.match(sql, /VALUES \(29,\s*N'Separate account and employee profile fields'/i);
+  assert.doesNotMatch(sql, /ALTER TABLE dbo\.mUser/i);
+  assert.doesNotMatch(sql, /^\s*(?:DELETE|DROP)\b/im);
+});
+
 test("API runtime has no PRB_WebUser table dependency", () => {
   const sourceRoot = fileURLToPath(new URL("../src", import.meta.url));
   for (const path of tsFiles(sourceRoot)) {

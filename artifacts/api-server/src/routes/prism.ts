@@ -17,9 +17,7 @@ import { assertCompanyCommand, executePrismCommand } from "../lib/prism-mutation
 import { loadCurrentWebUser } from "../lib/prism-web-users";
 import { companyIsolationInstalled } from "../lib/prism-company";
 import {
-  activeEmployeeProfile,
-  employeeOwnsWorkspaceEnquiry,
-  employeeStorageInstalled,
+  canAccessProject,
   projectEmployeeAssignmentsInstalled,
 } from "../lib/prism-employees";
 import { actionRightsInstalled, assertActionRight } from "../lib/prism-action-rights";
@@ -33,41 +31,41 @@ import {
 
 const router: IRouter = Router();
 
-async function employeeHasProjectForClient(userId: number, customerId: number): Promise<boolean> {
+async function userHasProjectForClient(userId: number, customerId: number, companyId: number): Promise<boolean> {
   if (!(await projectEmployeeAssignmentsInstalled())) return false;
   const result = await requirePrismPool().request()
     .input("userId", sql.BigInt, userId)
     .input("customerId", sql.BigInt, customerId)
+    .input("companyId", sql.BigInt, companyId)
     .query<{ assigned: number }>(`
       SELECT TOP (1) 1 AS assigned
       FROM mkt.PRB_ProjectEmployee AS assignment
       INNER JOIN dbo.mProject AS project ON project.pkProjId=assignment.fkProjId
-      INNER JOIN mkt.Employee AS employee
-        ON employee.WebUserId=assignment.fkEmployeeWebUserId AND employee.ArchivedFlg='N'
       INNER JOIN dbo.mUser AS prismUser
-        ON prismUser.pkUserId=employee.WebUserId AND prismUser.Active='Y'
+         ON prismUser.pkUserId=assignment.fkEmployeeWebUserId AND prismUser.Active='Y'
       INNER JOIN mkt.PRB_WebLogin AS webLogin
         ON webLogin.fkLoginUserId=prismUser.pkUserId AND webLogin.ActiveFlg='Y'
       WHERE assignment.fkEmployeeWebUserId=@userId AND project.fkCustId=@customerId
+        AND prismUser.fkCompId=@companyId
     `);
   return result.recordset.length > 0;
 }
 
-async function employeeHasAssignedProject(userId: number, projectId: number): Promise<boolean> {
+async function userHasAssignedProject(userId: number, projectId: number, companyId: number): Promise<boolean> {
   if (!(await projectEmployeeAssignmentsInstalled())) return false;
   const result = await requirePrismPool().request()
     .input("userId", sql.BigInt, userId)
     .input("projectId", sql.BigInt, projectId)
+    .input("companyId", sql.BigInt, companyId)
     .query<{ assigned: number }>(`
       SELECT TOP (1) 1 AS assigned
       FROM mkt.PRB_ProjectEmployee AS assignment
-      INNER JOIN mkt.Employee AS employee
-        ON employee.WebUserId=assignment.fkEmployeeWebUserId AND employee.ArchivedFlg='N'
       INNER JOIN dbo.mUser AS prismUser
-        ON prismUser.pkUserId=employee.WebUserId AND prismUser.Active='Y'
+         ON prismUser.pkUserId=assignment.fkEmployeeWebUserId AND prismUser.Active='Y'
       INNER JOIN mkt.PRB_WebLogin AS webLogin
         ON webLogin.fkLoginUserId=prismUser.pkUserId AND webLogin.ActiveFlg='Y'
       WHERE assignment.fkEmployeeWebUserId=@userId AND assignment.fkProjId=@projectId
+        AND prismUser.fkCompId=@companyId
     `);
   return result.recordset.length > 0;
 }
@@ -148,15 +146,9 @@ async function assertRecordScope(
     await assertActionRight(user, "workspace", "create");
     return;
   }
-  const needsEmployeeCheck = scope === "own"
-    || command.action === "saveProject" && command.project.ProjId <= 0;
-  const employeeProfile = needsEmployeeCheck
-    ? await activeEmployeeProfile(user.UserId)
-    : null;
-  if (command.action === "saveProject" && command.project.ProjId <= 0 && employeeProfile) {
-    if (command.project.fkInChargeUserId !== user.UserId
-        && command.project.fkInChargeUserId !== employeeProfile.ownerAdminUserId) {
-      throw new ApiError(403, "Studio In Charge must be you or the employee profile owner.");
+  if (command.action === "saveProject" && command.project.ProjId <= 0 && scope === "own") {
+    if (command.project.fkInChargeUserId !== user.UserId) {
+      throw new ApiError(403, "Studio In Charge must be your account when your project scope is own.");
     }
     return;
   }
@@ -175,7 +167,7 @@ async function assertRecordScope(
       `);
     const row = result.recordset[0];
     if (!row || (Number(row.CreatedBy) !== user.UserId &&
-        !(await employeeHasProjectForClient(user.UserId, command.client.CustId)))) {
+        !(await userHasProjectForClient(user.UserId, command.client.CustId, Number(user.CompanyId ?? 0))))) {
       throw new ApiError(403, "You can edit clients you created or clients linked to an assigned project.");
     }
     return;
@@ -183,15 +175,6 @@ async function assertRecordScope(
 
   if (command.action === "saveProject") {
     if (command.project.ProjId <= 0) {
-        const employee = await employeeStorageInstalled() ? await pool.request().input("UserId", sql.BigInt, user.UserId)
-          .query<{ OwnerAdminUserId: number }>(`
-            SELECT OwnerAdminUserId FROM mkt.Employee
-            WHERE WebUserId=@UserId AND ArchivedFlg='N'
-          `) : { recordset: [] as Array<{ OwnerAdminUserId: number }> };
-        if (command.project.fkInChargeUserId !== user.UserId &&
-            Number(employee.recordset[0]?.OwnerAdminUserId) !== command.project.fkInChargeUserId) {
-          throw new ApiError(403, "Choose yourself or the employee profile owner as Studio In Charge.");
-      }
       return;
     }
     const result = await pool
@@ -205,20 +188,12 @@ async function assertRecordScope(
         WHERE p.[pkProjId] = @ProjId
       `);
     const row = result.recordset[0];
-    const employeesReady = await employeeStorageInstalled();
-    const employeeProfile = employeesReady
-      ? await pool.request()
-          .input("userId", sql.BigInt, user.UserId)
-          .query<{ exists: number }>(`
-            SELECT TOP (1) 1 AS exists
-            FROM mkt.Employee
-            WHERE WebUserId=@userId AND ArchivedFlg='N'
-          `)
-      : { recordset: [] as Array<{ exists: number }> };
-    const assigned = await employeeHasAssignedProject(user.UserId, command.project.ProjId);
-    if (!row || (employeeProfile.recordset.length > 0
-      ? !assigned
-      : Number(row.CreatedBy) !== user.UserId && !assigned)) {
+    const assigned = await userHasAssignedProject(user.UserId, command.project.ProjId, Number(user.CompanyId ?? 0));
+    if (!row || !canAccessProject(
+      user.UserId,
+      Number(row.CreatedBy),
+      assigned ? user.UserId : null,
+    )) {
       throw new ApiError(403, "You can only edit projects you created or that are assigned to you.");
     }
     return;
@@ -226,22 +201,12 @@ async function assertRecordScope(
 
   let enquiryId: number | null = null;
   if (command.action === "saveEnquiry") {
-    if (employeeProfile && command.enquiry.fkOwnerUserId !== user.UserId) {
-      throw new ApiError(403, "Employees can create Workspace enquiries only for themselves.");
-    }
     if (command.enquiry.EnquiryId <= 0) {
-      if (employeeProfile) {
-        if (command.enquiry.fkProjId !== null
-            && !(await employeeHasAssignedProject(user.UserId, command.enquiry.fkProjId))) {
-          throw new ApiError(403, "Claim the unassigned project before starting its Workspace enquiry.");
-        }
-        return;
-      }
       const ownerIsAssignedEmployee = command.enquiry.fkProjId !== null
-        && await employeeHasAssignedProject(command.enquiry.fkOwnerUserId, command.enquiry.fkProjId);
+        && await userHasAssignedProject(command.enquiry.fkOwnerUserId, command.enquiry.fkProjId, Number(user.CompanyId ?? 0));
       if (command.enquiry.fkOwnerUserId !== user.UserId
           && !ownerIsAssignedEmployee) {
-        throw new ApiError(403, "Assign the enquiry to the selected project's assigned employee.");
+        throw new ApiError(403, "Assign the enquiry to yourself or the selected project's assigned account.");
       }
       return;
     }
@@ -277,10 +242,10 @@ async function assertRecordScope(
 
   if (command.action === "saveEnquiry") {
     const ownerIsAssignedEmployee = command.enquiry.fkProjId !== null
-      && await employeeHasAssignedProject(command.enquiry.fkOwnerUserId, command.enquiry.fkProjId);
+      && await userHasAssignedProject(command.enquiry.fkOwnerUserId, command.enquiry.fkProjId, Number(user.CompanyId ?? 0));
     if (command.enquiry.fkOwnerUserId !== user.UserId
         && !ownerIsAssignedEmployee) {
-      throw new ApiError(403, "Assign the enquiry to the selected project's assigned employee.");
+      throw new ApiError(403, "Assign the enquiry to yourself or the selected project's assigned account.");
     }
   }
   if (enquiryId === null) {
@@ -298,15 +263,12 @@ async function assertRecordScope(
   const createdBy = ownerResult.recordset[0]?.CreatedBy;
   const ownerUserId = ownerResult.recordset[0]?.OwnerUserId;
   const projectId = ownerResult.recordset[0]?.ProjectId;
-  if (employeeProfile && !employeeOwnsWorkspaceEnquiry(user.UserId, Number(ownerUserId))) {
-    throw new ApiError(403, "Employees can access Workspace records only when they own the enquiry.");
-  }
   const assignedProjectAccess = projectId != null
-    && await employeeHasAssignedProject(user.UserId, Number(projectId));
-  if (!employeeProfile && (createdBy === undefined ||
+    && await userHasAssignedProject(user.UserId, Number(projectId), Number(user.CompanyId ?? 0));
+  if (createdBy === undefined ||
       (Number(createdBy) !== user.UserId
         && Number(ownerUserId) !== user.UserId
-        && !assignedProjectAccess))) {
+        && !assignedProjectAccess)) {
     logger.warn(
       {
         action: command.action,

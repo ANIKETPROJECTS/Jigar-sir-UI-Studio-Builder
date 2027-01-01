@@ -8,16 +8,21 @@
 export interface ManagedWebUser {
   id: number;
   /** @nullable */
-  accountId?: number | null;
-  hasWebAccount: boolean;
-  employeeOnly: boolean;
+  accountId: number | null;
+  hasAccount: boolean;
+  hasPrismLogin: boolean;
+  isEmployee: boolean;
   employeeProfileEditable: boolean;
   loginId: string;
   name: string;
+  shortName: string;
   admin: boolean;
-  marketing: boolean;
-  employeeId?: number;
-  contactNumber?: string;
+  /** @nullable */
+  employeeId?: number | null;
+  /** @nullable */
+  contactNumber?: string | null;
+  /** @nullable */
+  email?: string | null;
   employeeArchived?: boolean;
   active: boolean;
   sections: string[];
@@ -32,7 +37,7 @@ export interface ManagedWebUserInput {
      */
   accountId?: number | null;
   createAccount?: boolean;
-  employeeOnly?: boolean;
+  isEmployee: boolean;
   /** @maxLength 20 */
   loginId: string;
   /**
@@ -40,10 +45,19 @@ export interface ManagedWebUserInput {
      * @maxLength 200
      */
   name: string;
+  /**
+     * @minLength 1
+     * @maxLength 15
+     */
+  shortName: string;
   admin: boolean;
-  marketing: boolean;
   /** @maxLength 30 */
   contactNumber?: string;
+  /**
+     * @maxLength 254
+     * @nullable
+     */
+  email?: string | null;
   active: boolean;
   sections: string[];
   permissions?: string[];
@@ -103,8 +117,7 @@ export type MktUserRole = typeof MktUserRole[keyof typeof MktUserRole];
 
 
 export const MktUserRole = {
-  Marketing_Executive: 'Marketing Executive',
-  Marketing_Head: 'Marketing Head',
+  User: 'User',
   Admin: 'Admin',
 } as const;
 
@@ -129,6 +142,9 @@ export const EmployeeDirectoryEntryArchivedFlg = {
 export interface EmployeeDirectoryEntry {
   EmployeeId: number;
   EmployeeName: string;
+  ShortName: string;
+  /** @nullable */
+  Email: string | null;
   ContactNumber: string;
   /** @nullable */
   AccountUserId: number | null;

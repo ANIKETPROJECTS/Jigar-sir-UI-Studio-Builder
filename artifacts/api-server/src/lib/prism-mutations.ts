@@ -20,9 +20,8 @@ import { assertWebClientStorageInstalled } from "./prism-web-clients";
 import { applyArchiveOperation } from "./prism-archive";
 import { assertProjectLock, projectStatus } from "./prism-project-lock";
 import {
-  canEmployeeAssignProjectToTeammate,
-  canEmployeeSelfAssignProject,
-  canManageProjectEmployeeAssignment,
+  canUserSelfAssignProject,
+  canManageProjectAssignment,
   projectEmployeeAssignmentsInstalled,
 } from "./prism-employees";
 import { validateProjectPersistence } from "./prism-project-lifecycle";
@@ -941,76 +940,52 @@ async function saveProject(
 
   const locked = oldProject ? assertProjectLock(input, oldProject, oldEstimates, oldRoles) : false;
   const assignmentMigrationReady = await projectEmployeeAssignmentsInstalled();
-  const actorEmployeeResult = assignmentMigrationReady
-    ? await transaction.request().input("ActorId", sql.BigInt, actorId)
-        .query<{ OwnerAdminUserId: number }>(`
-          SELECT OwnerAdminUserId
-          FROM mkt.Employee
-          WHERE WebUserId=@ActorId AND ArchivedFlg='N'
-        `)
-    : { recordset: [] as Array<{ OwnerAdminUserId: number }> };
-  const actorEmployee = actorEmployeeResult.recordset[0];
   const assignmentRecord = !isNew && assignmentMigrationReady
     ? (await transaction.request().input("ProjId", sql.BigInt, projectId)
         .query<{
-          EmployeeWebUserId: number;
+          AssignedUserId: number;
           AssignedByAdminUserId: number;
-          EmployeeOwnerAdminUserId: number | null;
         }>(`
-          SELECT assignment.fkEmployeeWebUserId AS EmployeeWebUserId,
-                 assignment.fkAssignedByAdminUserId AS AssignedByAdminUserId,
-                 employee.OwnerAdminUserId AS EmployeeOwnerAdminUserId
+          SELECT assignment.fkEmployeeWebUserId AS AssignedUserId,
+                 assignment.fkAssignedByAdminUserId AS AssignedByAdminUserId
           FROM mkt.PRB_ProjectEmployee AS assignment WITH (UPDLOCK, HOLDLOCK)
-          LEFT JOIN mkt.Employee AS employee ON employee.WebUserId=assignment.fkEmployeeWebUserId
           WHERE assignment.fkProjId=@ProjId
         `)).recordset[0]
     : undefined;
-  const currentAssignment = assignmentRecord?.EmployeeWebUserId ?? null;
-  const assignmentRestricted = assignmentRecord != null && !canManageProjectEmployeeAssignment(
-    actorId,
-    Number(assignmentRecord.AssignedByAdminUserId),
-    Number(currentAssignment),
-    assignmentRecord.EmployeeOwnerAdminUserId === null
-      ? null
-      : Number(assignmentRecord.EmployeeOwnerAdminUserId),
-  );
+  const currentAssignment = assignmentRecord?.AssignedUserId ?? null;
+  const assignmentRestricted = assignmentRecord != null && !canManageAll
+    && !canManageProjectAssignment(
+      actorId,
+      Number(assignmentRecord.AssignedByAdminUserId),
+      Number(currentAssignment),
+    );
   if (assignmentRestricted && input.fkProjectInChargeUserId !== null &&
       Number(input.fkProjectInChargeUserId) !== Number(currentAssignment)) {
-    throw new ApiError(403, "Only the employee who assigned this profile owner can change the assignment.");
+    throw new ApiError(403, "You do not have permission to change this account assignment.");
   }
   const requestedAssignment = assignmentRestricted ? currentAssignment : input.fkProjectInChargeUserId;
   const assignmentChanged = Number(requestedAssignment ?? 0) !== Number(currentAssignment ?? 0);
-  const selfClaim = actorEmployee !== undefined && canEmployeeSelfAssignProject(
+  const selfClaim = canUserSelfAssignProject(
     actorId,
     currentAssignment === null ? null : Number(currentAssignment),
     requestedAssignment === null ? null : Number(requestedAssignment),
     projectStatus(oldProject ?? {}),
   ) && ["Discussion", "Project Approved", "Work In Progress"].includes(input.MktStatus);
-  const employeeTargetResult = isNew && actorEmployee && assignmentChanged && requestedAssignment !== null
+  const activeAssignmentAccount = assignmentChanged && requestedAssignment !== null
     ? await transaction.request()
-        .input("EmployeeUserId", sql.BigInt, requestedAssignment)
-        .query<{ OwnerAdminUserId: number }>(`
-          SELECT employee.OwnerAdminUserId
-          FROM mkt.Employee AS employee
-          INNER JOIN dbo.mUser AS prismUser ON prismUser.pkUserId=employee.WebUserId
-          INNER JOIN mkt.PRB_WebLogin AS webLogin ON webLogin.fkLoginUserId=prismUser.pkUserId
-          WHERE employee.WebUserId=@EmployeeUserId
-            AND employee.ArchivedFlg='N' AND prismUser.Active='Y' AND webLogin.ActiveFlg='Y'
+        .input("TargetUserId", sql.BigInt, requestedAssignment)
+        .input("ActorId", sql.BigInt, actorId)
+        .query<{ UserId: number }>(`
+          SELECT target.pkUserId AS UserId
+          FROM dbo.mUser AS target
+          INNER JOIN mkt.PRB_WebLogin AS webLogin ON webLogin.fkLoginUserId=target.pkUserId
+          WHERE target.pkUserId=@TargetUserId
+            AND target.Active='Y' AND webLogin.ActiveFlg='Y'
+            AND target.fkCompId=(SELECT fkCompId FROM dbo.mUser WHERE pkUserId=@ActorId)
         `)
-    : { recordset: [] as Array<{ OwnerAdminUserId: number }> };
-  const employeeCreationAssignment = actorEmployee !== undefined
-    && isNew
-    && assignmentChanged
-    && requestedAssignment !== null
-    && canEmployeeAssignProjectToTeammate(
-      Number(actorEmployee.OwnerAdminUserId),
-      employeeTargetResult.recordset[0]?.OwnerAdminUserId == null
-        ? null
-        : Number(employeeTargetResult.recordset[0].OwnerAdminUserId),
-      employeeTargetResult.recordset.length > 0,
-    );
-  if (isNew && actorEmployee && requestedAssignment == null) {
-    throw new ApiError(400, "Choose an active Project In-charge employee before creating the project.");
+    : { recordset: [] as Array<{ UserId: number }> };
+  if (assignmentChanged && requestedAssignment !== null && !activeAssignmentAccount.recordset[0]) {
+    throw new ApiError(400, "Choose an active PRISM account in your company for this assignment.");
   }
   if (locked && assignmentChanged && !selfClaim) {
     throw new ApiError(409, "Project assignments are locked after confirmation.");
@@ -1029,49 +1004,12 @@ async function saveProject(
     throw new ApiError(400, "Studio In Charge must be an active PRISM account.");
   }
   if (!assignmentMigrationReady && input.fkProjectInChargeUserId !== null) {
-    throw new ApiError(503, "Run migration 007 before assigning a project employee.");
+    throw new ApiError(503, "Run migration 007 before assigning a project account.");
   }
-  if (!canManageAll && assignmentChanged && !selfClaim && !employeeCreationAssignment) {
-    throw new ApiError(403, "Project assignments must stay within your employee profile or team.");
+  if (!canManageAll && assignmentChanged && !selfClaim) {
+    throw new ApiError(403, "Project-wide permission is required to assign another account.");
   }
   let assignmentOwnerAdminId: number | null = actorId;
-  if (assignmentChanged && requestedAssignment !== null) {
-    if (selfClaim || employeeCreationAssignment) {
-      const ownerAdminId = Number(actorEmployee?.OwnerAdminUserId ?? 0);
-      const ownerAdmin = await transaction.request()
-        .input("OwnerAdminId", sql.BigInt, ownerAdminId)
-        .query<{ valid: number }>(`
-          SELECT TOP (1) 1 AS valid
-          FROM dbo.mUser AS prismUser
-          INNER JOIN mkt.PRB_WebLogin AS webLogin ON webLogin.fkLoginUserId=prismUser.pkUserId
-          WHERE prismUser.pkUserId=@OwnerAdminId AND prismUser.Active='Y' AND webLogin.ActiveFlg='Y'
-        `);
-      if (ownerAdmin.recordset.length === 0) {
-        throw new ApiError(400, "Your employee profile does not have an active Management owner.");
-      }
-      // Preserve the existing assignment table's administrator-ownership rule;
-      // the audit log below records the employee who actually self-assigned.
-      assignmentOwnerAdminId = ownerAdminId;
-    } else if (!canManageAll) {
-      throw new ApiError(403, "Only an account with project-wide assignment permission can assign another employee.");
-    } else {
-      const employeeResult = await transaction.request()
-        .input("EmployeeUserId", sql.BigInt, requestedAssignment)
-        .input("OwnerAdminUserId", sql.BigInt, actorId)
-        .query<{ valid: number }>(`
-          SELECT TOP (1) 1 AS valid
-          FROM mkt.Employee AS employee
-          INNER JOIN dbo.mUser AS prismUser ON prismUser.pkUserId=employee.WebUserId
-          INNER JOIN mkt.PRB_WebLogin AS webLogin ON webLogin.fkLoginUserId=prismUser.pkUserId
-          WHERE employee.WebUserId=@EmployeeUserId
-            AND employee.OwnerAdminUserId=@OwnerAdminUserId
-            AND employee.ArchivedFlg='N' AND prismUser.Active='Y' AND webLogin.ActiveFlg='Y'
-        `);
-      if (employeeResult.recordset.length === 0) {
-        throw new ApiError(400, "Select an active employee profile that you created.");
-      }
-    }
-  }
   if (!locked) {
     await addLookup(transaction, actorId, "ProjType", input.ProjType);
     for (const estimate of input.Estimates) {
@@ -1133,23 +1071,23 @@ async function saveProject(
     } else if (currentAssignment === null) {
       await transaction.request()
         .input("ProjId", sql.BigInt, projectId)
-        .input("EmployeeUserId", sql.BigInt, requestedAssignment)
+        .input("AssignedUserId", sql.BigInt, requestedAssignment)
           .input("AdminUserId", sql.BigInt, assignmentOwnerAdminId)
         .input("Now", sql.DateTime2(3), now)
         .query(`
           INSERT INTO mkt.PRB_ProjectEmployee
             (fkProjId, fkEmployeeWebUserId, fkAssignedByAdminUserId, CreatedAt, ModifiedAt)
-          VALUES (@ProjId, @EmployeeUserId, @AdminUserId, @Now, @Now)
+          VALUES (@ProjId, @AssignedUserId, @AdminUserId, @Now, @Now)
         `);
     } else {
       await transaction.request()
         .input("ProjId", sql.BigInt, projectId)
-        .input("EmployeeUserId", sql.BigInt, requestedAssignment)
+        .input("AssignedUserId", sql.BigInt, requestedAssignment)
           .input("AdminUserId", sql.BigInt, assignmentOwnerAdminId)
         .input("Now", sql.DateTime2(3), now)
         .query(`
           UPDATE mkt.PRB_ProjectEmployee
-          SET fkEmployeeWebUserId=@EmployeeUserId, fkAssignedByAdminUserId=@AdminUserId,
+          SET fkEmployeeWebUserId=@AssignedUserId, fkAssignedByAdminUserId=@AdminUserId,
               ModifiedAt=@Now
           WHERE fkProjId=@ProjId
         `);
@@ -1162,10 +1100,10 @@ async function saveProject(
       entityType: "projects",
       recordLabel: input.ProjName,
       summary: requestedAssignment === null
-        ? `Removed employee assignment from ${input.ProjName}`
+        ? `Removed account assignment from ${input.ProjName}`
         : selfClaim
           ? `Self-assigned ${input.ProjName}`
-          : `Changed employee assignment for ${input.ProjName}`,
+          : `Changed account assignment for ${input.ProjName}`,
       oldValue: currentAssignment === null ? null : JSON.stringify({ assigned: true }),
       newValue: requestedAssignment === null ? null : JSON.stringify({ assigned: true }),
     });
@@ -1500,45 +1438,38 @@ async function saveEnquiry(
   }
   const projectAssignmentsReady = input.fkProjId !== null
     && await projectEmployeeAssignmentsInstalled();
+  const projectEditRight = await transaction.request()
+    .input("ActorId", sql.BigInt, actorId)
+    .query<{ AllowFlg: string }>(`
+      SELECT AllowFlg FROM mkt.PRB_UserRights
+      WHERE fkRightsUserId=@ActorId AND ClientCode=N'DEFAULT'
+        AND MenuCode=N'projects' AND ActionCode=N'edit'
+    `);
+  const canEditProjectAssignments = projectEditRight.recordset[0]?.AllowFlg === "Y";
+  const canAssignAnyProjectAccount = canManageAll && canEditProjectAssignments;
   const owner = await transaction
     .request()
     .input("UserId", sql.BigInt, input.fkOwnerUserId)
     .input("ActorId", sql.BigInt, actorId)
     .input("ProjectId", sql.BigInt, input.fkProjId)
-    .input("CanManageAll", sql.Char(1), canManageAll ? "Y" : "N")
+    .input("CompanyId", sql.BigInt, companyId)
+    .input("CanAssignAnyAccount", sql.Char(1), canAssignAnyProjectAccount ? "Y" : "N")
     .query<{ UserId: number }>(`
       SELECT prismUser.pkUserId AS UserId
       FROM dbo.mUser AS prismUser
       INNER JOIN mkt.PRB_WebLogin AS webLogin
         ON webLogin.fkLoginUserId=prismUser.pkUserId AND webLogin.ActiveFlg='Y'
       WHERE prismUser.pkUserId = @UserId AND prismUser.Active = 'Y'
+        AND prismUser.fkCompId=@CompanyId
         AND (
           prismUser.pkUserId = @ActorId
-           OR EXISTS (
-             SELECT 1
-             FROM mkt.PRB_ProjectEmployee AS assignment
-             INNER JOIN mkt.Employee AS employee
-               ON employee.WebUserId=assignment.fkEmployeeWebUserId
-                 AND employee.ArchivedFlg='N'
-             WHERE assignment.fkProjId=@ProjectId
-               AND assignment.fkEmployeeWebUserId=@UserId
-           )
           OR (
-            @CanManageAll='Y'
+            @CanAssignAnyAccount='Y'
             AND @ProjectId IS NOT NULL
-            AND EXISTS (
-              SELECT 1
-              FROM mkt.Employee AS employee
-              WHERE employee.WebUserId=@UserId
-                AND employee.ArchivedFlg='N'
-            )
           )
           ${projectAssignmentsReady ? `OR EXISTS (
             SELECT 1
             FROM mkt.PRB_ProjectEmployee AS assignment
-            INNER JOIN mkt.Employee AS employee
-              ON employee.WebUserId=assignment.fkEmployeeWebUserId
-                AND employee.ArchivedFlg='N'
             WHERE assignment.fkProjId=@ProjectId
               AND assignment.fkEmployeeWebUserId=@UserId
           )` : ""}
@@ -1574,7 +1505,7 @@ async function saveEnquiry(
   const alreadyConvertedProject = !isNew
     && oldEnquiry?.["Stage"] === "Won"
     && Number(oldEnquiry?.["fkProjId"]) === input.fkProjId;
-  let needsProjectEmployeeAssignment = false;
+  let needsProjectAccountAssignment = false;
   if (input.fkProjId !== null && !alreadyConvertedProject) {
     const selectedProject = await transaction.request()
       .input("ProjectId", sql.BigInt, input.fkProjId)
@@ -1582,10 +1513,11 @@ async function saveEnquiry(
       .input("ActorId", sql.BigInt, actorId)
       .input("OwnerUserId", sql.BigInt, input.fkOwnerUserId)
       .input("CanManageAll", sql.Char(1), canManageAll ? "Y" : "N")
+      .input("CanAssignAnyAccount", sql.Char(1), canAssignAnyProjectAccount ? "Y" : "N")
       .input("EnquiryId", sql.BigInt, enquiryId)
-      .query<{ ProjectId: number; ProjectContactId: number; AssignedEmployeeUserId: number | null }>(`
+      .query<{ ProjectId: number; ProjectContactId: number; AssignedAccountUserId: number | null }>(`
          SELECT project.pkProjId AS ProjectId, project.fkContId AS ProjectContactId,
-               assignment.fkEmployeeWebUserId AS AssignedEmployeeUserId
+                assignment.fkEmployeeWebUserId AS AssignedAccountUserId
          FROM dbo.mProject AS project WITH (UPDLOCK, HOLDLOCK)
         INNER JOIN mkt.PRB_ProjectMkt AS marketing WITH (UPDLOCK, HOLDLOCK)
            ON marketing.fkProjId=project.pkProjId
@@ -1600,45 +1532,13 @@ async function saveEnquiry(
             assignment.fkEmployeeWebUserId=@OwnerUserId
             OR (
               assignment.fkProjId IS NULL
-              AND @CanManageAll='Y'
-              AND EXISTS (
-                SELECT 1
-                FROM mkt.Employee AS employee
-                INNER JOIN dbo.mUser AS prismUser ON prismUser.pkUserId=employee.WebUserId
-                INNER JOIN mkt.PRB_WebLogin AS webLogin
-                  ON webLogin.fkLoginUserId=prismUser.pkUserId AND webLogin.ActiveFlg='Y'
-                WHERE employee.WebUserId=@OwnerUserId
-                  AND employee.ArchivedFlg='N'
-              )
+                AND (@CanAssignAnyAccount='Y' OR @OwnerUserId=@ActorId)
             )
           )
           AND (
             @CanManageAll='Y'
-            OR (
-              EXISTS (
-                SELECT 1 FROM mkt.Employee
-                WHERE WebUserId=@ActorId AND ArchivedFlg='N'
-              )
-               AND EXISTS (
-                 SELECT 1 FROM mkt.PRB_ProjectEmployee AS assignment
-                 WHERE assignment.fkProjId=project.pkProjId
-                   AND assignment.fkEmployeeWebUserId=@ActorId
-               )
-            )
-            OR (
-              NOT EXISTS (
-                SELECT 1 FROM mkt.Employee
-                WHERE WebUserId=@ActorId AND ArchivedFlg='N'
-              )
-              AND (
-                project.fkUserIDO=@ActorId
-                 OR EXISTS (
-                   SELECT 1 FROM mkt.PRB_ProjectEmployee AS assignment
-                   WHERE assignment.fkProjId=project.pkProjId
-                     AND assignment.fkEmployeeWebUserId=@ActorId
-                 )
-              )
-            )
+             OR project.fkUserIDO=@ActorId
+             OR assignment.fkEmployeeWebUserId=@ActorId
           )
       `);
     if (!selectedProject.recordset.length) {
@@ -1648,10 +1548,7 @@ async function saveEnquiry(
     if (!projectContactId || projectContactId === -1 || projectContactId !== input.fkContId) {
       throw new ApiError(400, "Select the active contact assigned to this project.");
     }
-    needsProjectEmployeeAssignment = selectedProject.recordset[0].AssignedEmployeeUserId === null;
-    if (needsProjectEmployeeAssignment && !canManageAll) {
-      throw new ApiError(403, "Project-wide assignment permission is required to choose an unassigned employee.");
-    }
+    needsProjectAccountAssignment = selectedProject.recordset[0].AssignedAccountUserId === null;
   }
   if (input.Stage === "Won" && oldEnquiry?.Stage !== "Won") {
     throw new ApiError(409, "Submit the project conversion form to mark an enquiry Won.");
@@ -1725,16 +1622,16 @@ async function saveEnquiry(
     `);
   }
 
-  if (needsProjectEmployeeAssignment && input.fkProjId !== null) {
+  if (needsProjectAccountAssignment && input.fkProjId !== null && canEditProjectAssignments) {
     await transaction.request()
       .input("ProjectId", sql.BigInt, input.fkProjId)
-      .input("EmployeeUserId", sql.BigInt, input.fkOwnerUserId)
+      .input("AccountUserId", sql.BigInt, input.fkOwnerUserId)
       .input("AdminUserId", sql.BigInt, actorId)
       .input("Now", sql.DateTime2(3), now)
       .query(`
         INSERT INTO mkt.PRB_ProjectEmployee
           (fkProjId, fkEmployeeWebUserId, fkAssignedByAdminUserId, CreatedAt, ModifiedAt)
-        VALUES (@ProjectId, @EmployeeUserId, @AdminUserId, @Now, @Now)
+        VALUES (@ProjectId, @AccountUserId, @AdminUserId, @Now, @Now)
       `);
     await insertPrbAudit(transaction, {
       userId: actorId,
@@ -1742,7 +1639,7 @@ async function saveEnquiry(
       recordId: String(input.fkProjId),
       action: "INSERT",
       entityType: "projects",
-      summary: `Assigned employee to project ${input.fkProjId}`,
+      summary: `Assigned PRISM account to project ${input.fkProjId}`,
       newValue: JSON.stringify({ fkEmployeeWebUserId: input.fkOwnerUserId }),
     });
   }

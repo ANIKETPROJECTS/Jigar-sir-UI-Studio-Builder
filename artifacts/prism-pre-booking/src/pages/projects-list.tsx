@@ -106,8 +106,8 @@ export default function ProjectsList() {
                       </td>
                       <td className="px-3 py-3">
                         {p.fkProjectInChargeUserId != null
-                          ? db.users.find((u) => u.UserId === p.fkProjectInChargeUserId)?.UserName ?? 'Employee unavailable'
-                          : p.projectEmployeeAssignmentRestricted ? 'Assigned employee' : <span className="text-muted-foreground">—</span>}
+                          ? db.users.find((u) => u.UserId === p.fkProjectInChargeUserId)?.UserName ?? 'Account unavailable'
+                          : p.projectEmployeeAssignmentRestricted ? 'Assigned account' : <span className="text-muted-foreground">—</span>}
                       </td>
                       <td className="px-3 py-3">{p.Active === 'Y' ? <Chip tone="teal">Active</Chip> : <Chip>Inactive</Chip>}</td>
                       <td className="px-3 py-2 text-right" onClick={(event) => event.stopPropagation()}>

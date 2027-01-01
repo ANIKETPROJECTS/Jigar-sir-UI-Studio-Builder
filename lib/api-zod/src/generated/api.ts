@@ -13,16 +13,18 @@ import * as zod from 'zod';
  */
 export const ListPrismUsersResponseItem = zod.object({
   "id": zod.int(),
-  "accountId": zod.int().nullish(),
-  "hasWebAccount": zod.boolean(),
-  "employeeOnly": zod.boolean(),
+  "accountId": zod.int().nullable(),
+  "hasAccount": zod.boolean(),
+  "hasPrismLogin": zod.boolean(),
+  "isEmployee": zod.boolean(),
   "employeeProfileEditable": zod.boolean(),
   "loginId": zod.string(),
   "name": zod.string(),
+  "shortName": zod.string(),
   "admin": zod.boolean(),
-  "marketing": zod.boolean(),
-  "employeeId": zod.int().optional(),
-  "contactNumber": zod.string().optional(),
+  "employeeId": zod.int().nullish(),
+  "contactNumber": zod.string().nullish(),
+  "email": zod.string().nullish(),
   "employeeArchived": zod.boolean().optional(),
   "active": zod.boolean(),
   "sections": zod.array(zod.string()),
@@ -39,7 +41,11 @@ export const savePrismUserBodyLoginIdMax = 20;
 
 export const savePrismUserBodyNameMax = 200;
 
+export const savePrismUserBodyShortNameMax = 15;
+
 export const savePrismUserBodyContactNumberMax = 30;
+
+export const savePrismUserBodyEmailMax = 254;
 
 export const savePrismUserBodyPasswordMin = 12;
 export const savePrismUserBodyPasswordMax = 256;
@@ -50,12 +56,13 @@ export const SavePrismUserBody = zod.object({
   "id": zod.int(),
   "accountId": zod.int().min(1).nullish(),
   "createAccount": zod.boolean().optional(),
-  "employeeOnly": zod.boolean().optional(),
+  "isEmployee": zod.boolean(),
   "loginId": zod.string().max(savePrismUserBodyLoginIdMax),
   "name": zod.string().min(1).max(savePrismUserBodyNameMax),
+  "shortName": zod.string().min(1).max(savePrismUserBodyShortNameMax),
   "admin": zod.boolean(),
-  "marketing": zod.boolean(),
   "contactNumber": zod.string().max(savePrismUserBodyContactNumberMax).optional(),
+  "email": zod.string().max(savePrismUserBodyEmailMax).nullish(),
   "active": zod.boolean(),
   "sections": zod.array(zod.string()),
   "permissions": zod.array(zod.string()).optional(),
@@ -64,16 +71,18 @@ export const SavePrismUserBody = zod.object({
 
 export const SavePrismUserResponse = zod.object({
   "id": zod.int(),
-  "accountId": zod.int().nullish(),
-  "hasWebAccount": zod.boolean(),
-  "employeeOnly": zod.boolean(),
+  "accountId": zod.int().nullable(),
+  "hasAccount": zod.boolean(),
+  "hasPrismLogin": zod.boolean(),
+  "isEmployee": zod.boolean(),
   "employeeProfileEditable": zod.boolean(),
   "loginId": zod.string(),
   "name": zod.string(),
+  "shortName": zod.string(),
   "admin": zod.boolean(),
-  "marketing": zod.boolean(),
-  "employeeId": zod.int().optional(),
-  "contactNumber": zod.string().optional(),
+  "employeeId": zod.int().nullish(),
+  "contactNumber": zod.string().nullish(),
+  "email": zod.string().nullish(),
   "employeeArchived": zod.boolean().optional(),
   "active": zod.boolean(),
   "sections": zod.array(zod.string()),
@@ -91,16 +100,18 @@ export const ArchivePrismEmployeeBody = zod.object({
 
 export const ArchivePrismEmployeeResponse = zod.object({
   "id": zod.int(),
-  "accountId": zod.int().nullish(),
-  "hasWebAccount": zod.boolean(),
-  "employeeOnly": zod.boolean(),
+  "accountId": zod.int().nullable(),
+  "hasAccount": zod.boolean(),
+  "hasPrismLogin": zod.boolean(),
+  "isEmployee": zod.boolean(),
   "employeeProfileEditable": zod.boolean(),
   "loginId": zod.string(),
   "name": zod.string(),
+  "shortName": zod.string(),
   "admin": zod.boolean(),
-  "marketing": zod.boolean(),
-  "employeeId": zod.int().optional(),
-  "contactNumber": zod.string().optional(),
+  "employeeId": zod.int().nullish(),
+  "contactNumber": zod.string().nullish(),
+  "email": zod.string().nullish(),
   "employeeArchived": zod.boolean().optional(),
   "active": zod.boolean(),
   "sections": zod.array(zod.string()),
@@ -162,11 +173,13 @@ export const GetPrismBootstrapResponse = zod.object({
   "UserName": zod.string(),
   "EmployeeId": zod.int().nullish(),
   "OwnerAdminUserId": zod.int().nullish(),
-  "Role": zod.enum(['Marketing Executive', 'Marketing Head', 'Admin'])
+  "Role": zod.enum(['User', 'Admin'])
 })),
   "employees": zod.array(zod.object({
   "EmployeeId": zod.int(),
   "EmployeeName": zod.string(),
+  "ShortName": zod.string(),
+  "Email": zod.string().nullable(),
   "ContactNumber": zod.string(),
   "AccountUserId": zod.int().nullable(),
   "OwnerAdminUserId": zod.int(),
@@ -664,11 +677,13 @@ export const ExecutePrismCommandResponse = zod.object({
   "UserName": zod.string(),
   "EmployeeId": zod.int().nullish(),
   "OwnerAdminUserId": zod.int().nullish(),
-  "Role": zod.enum(['Marketing Executive', 'Marketing Head', 'Admin'])
+  "Role": zod.enum(['User', 'Admin'])
 })),
   "employees": zod.array(zod.object({
   "EmployeeId": zod.int(),
   "EmployeeName": zod.string(),
+  "ShortName": zod.string(),
+  "Email": zod.string().nullable(),
   "ContactNumber": zod.string(),
   "AccountUserId": zod.int().nullable(),
   "OwnerAdminUserId": zod.int(),

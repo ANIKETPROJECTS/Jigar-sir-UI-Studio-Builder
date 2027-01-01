@@ -10,7 +10,6 @@ export type MktUserRole = typeof MktUserRole[keyof typeof MktUserRole];
 
 
 export const MktUserRole = {
-  Marketing_Executive: 'Marketing Executive',
-  Marketing_Head: 'Marketing Head',
+  User: 'User',
   Admin: 'Admin',
 } as const;

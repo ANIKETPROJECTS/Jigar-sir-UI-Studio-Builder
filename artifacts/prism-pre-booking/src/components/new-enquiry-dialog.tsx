@@ -6,7 +6,7 @@ import { FieldLabel, NativeSelect, TextField, inputCls } from '@/components/comm
 import { CustomerPicker } from '@/components/customer-picker';
 import { QuickClientDialog } from '@/components/quick-client-dialog';
 import { useAuth, useDb, useUi } from '@/mock/store';
-import { canPerformAction, CURRENT_USER_ID, service, type Source } from '@/mock/live-data';
+import { canPerformAction, service, type Source } from '@/mock/live-data';
 import { fromLocalInput } from '@/lib/format';
 import { toast } from '@/hooks/use-toast';
 
@@ -34,38 +34,38 @@ export function NewEnquiryDialog() {
     }
   }, [newEnquiryOpen]);
   const contacts = db.contacts.filter((c) => c.fkCustId === f.fkCustId && c.Active === 'Y');
-  const currentUserIsEmployee = db.users.some((user) =>
-    user.UserId === authUser?.UserId && user.EmployeeId != null,
-  );
+  const canAssignAnyAccount = db.menuScopes.projects === 'all';
   const availableProjects = db.projects
     .filter((project) => project.fkCustId === f.fkCustId
       && project.MktStatus === 'Discussion'
       && project.Active === 'Y'
       && project.fkEnquiryId === null)
-    .filter((project) => !currentUserIsEmployee || project.fkProjectInChargeUserId === authUser?.UserId)
+    .filter((project) => canAssignAnyAccount
+      || project.fkUserIDO === authUser?.UserId
+      || project.fkProjectInChargeUserId === authUser?.UserId)
+    .filter((project) => canAssignAnyAccount || !project.projectEmployeeAssignmentRestricted)
     .sort((a, b) => a.ProjName.localeCompare(b.ProjName));
   const selectedProject = availableProjects.find((project) => project.ProjId === f.fkProjId);
   const projectContact = selectedProject
     ? contacts.find((contact) => contact.ContId === selectedProject.fkContId)
     : undefined;
-  const currentAccount = db.users.find((candidate) => candidate.UserId === CURRENT_USER_ID);
-  const employeeOptions = db.users.filter((employee) =>
-    employee.EmployeeId != null
-    && (employee.OwnerAdminUserId === CURRENT_USER_ID
-      || currentAccount?.OwnerAdminUserId != null && employee.OwnerAdminUserId === currentAccount.OwnerAdminUserId),
-  );
+  const accountOptions = canAssignAnyAccount
+    ? db.users
+    : db.users.filter((account) => account.UserId === authUser?.UserId);
   const setCust = (id: number) => {
     const def = service.getContacts(id).find((c) => c.DefaultFlg === 'Y');
     setF((p) => ({ ...p, fkCustId: id, fkContId: def?.ContId ?? -1, fkProjId: null, fkProjectEmployeeUserId: null }));
   };
-  const assignedEmployeeUserId = selectedProject?.fkProjectInChargeUserId ?? f.fkProjectEmployeeUserId;
-  const selectedEmployee = selectedProject
-    ? db.users.find((user) => user.UserId === assignedEmployeeUserId)
-    : undefined;
-  const canAdminAssignEmployee = !!selectedProject
+  const canAssignAccount = !!selectedProject
+    && canAssignAnyAccount
     && canPerformAction('projects', 'edit')
     && selectedProject.fkProjectInChargeUserId === null
     && !selectedProject.projectEmployeeAssignmentRestricted;
+  const assignedAccountId = selectedProject?.fkProjectInChargeUserId ?? f.fkProjectEmployeeUserId;
+  const assignedAccountUserId = assignedAccountId ?? (canAssignAccount ? null : authUser?.UserId ?? null);
+  const selectedAccount = selectedProject
+    ? db.users.find((user) => user.UserId === assignedAccountUserId)
+    : undefined;
   const errs = {
     cust: !f.fkCustId ? 'Select a customer' : '',
     project: !selectedProject ? 'Select a project' : '',
@@ -74,20 +74,20 @@ export function NewEnquiryDialog() {
       : selectedProject && f.fkContId !== selectedProject.fkContId
         ? 'Select the contact assigned to this project.'
         : '',
-    employee: selectedProject && !assignedEmployeeUserId
-      ? 'Assign a Project In-charge employee'
-      : selectedProject && !selectedEmployee
-        ? 'The assigned employee is unavailable'
+    employee: selectedProject && !assignedAccountUserId
+      ? 'Choose an active PRISM account'
+      : selectedProject && !selectedAccount
+        ? 'The assigned account is unavailable'
         : '',
   };
   const save = async () => {
     setTried(true);
-    if (errs.cust || errs.project || errs.contact || errs.employee || !selectedProject || !assignedEmployeeUserId) return;
+    if (errs.cust || errs.project || errs.contact || errs.employee || !selectedProject || !assignedAccountUserId) return;
     const now = new Date().toISOString();
     try {
       const e = await service.saveEnquiry({
       EnquiryId: 0, EnqNo: '', fkCustId: f.fkCustId, fkContId: Number(f.fkContId), Source: f.Source, Requirement: selectedProject.FullProjName || selectedProject.ProjName, ExpectedValue: 0,
-      ExpectedStartDate: fromLocalInput(f.ExpectedStartDate), fkOwnerUserId: assignedEmployeeUserId, NextFollowUpDate: null, FollowUpNote: '',
+      ExpectedStartDate: fromLocalInput(f.ExpectedStartDate), fkOwnerUserId: assignedAccountUserId, NextFollowUpDate: null, FollowUpNote: '',
       Stage: 'New', PrevStage: null, LostReason: '', LostNotes: '', HoldResumeDate: null, HoldNote: '', fkProjId: selectedProject.ProjId, UnreadFlg: 'N', LastActivityDate: now,
       fkUserIDO: 1, fkUserID: 1, CreateDate: now, ModifiedDate: now,
       });
@@ -172,7 +172,7 @@ export function NewEnquiryDialog() {
                   setF((current) => ({
                     ...current,
                     fkProjId: v ? Number(v) : null,
-                    fkProjectEmployeeUserId: null,
+                    fkProjectEmployeeUserId: canAssignAnyAccount ? null : authUser?.UserId ?? null,
                     fkContId: contact?.ContId ?? (project ? -1 : current.fkContId),
                   }));
                 }}
@@ -188,42 +188,42 @@ export function NewEnquiryDialog() {
               {tried && errs.project && <p className="text-xs text-destructive">{errs.project}</p>}
               {f.fkCustId !== 0 && availableProjects.length === 0 && (
                 <p className="text-xs text-muted-foreground">
-                  {currentUserIsEmployee
-                    ? 'No unassigned Discussion projects are assigned to you yet. Claim one from Projects first.'
-                    : 'This customer has no available Discussion projects.'}
+                  {canAssignAnyAccount
+                    ? 'This customer has no available Discussion projects.'
+                    : 'No Discussion projects are available in your project scope.'}
                 </p>
               )}
             </div>
             <TextField label="Initiate Date" type="date" value={f.ExpectedStartDate} onChange={(v) => setF({ ...f, ExpectedStartDate: v })} testid="input-enquiry-start" />
             <div className="space-y-1.5" data-testid="field-enquiry-owner">
-              <FieldLabel>Assigned Marketing Person</FieldLabel>
+              <FieldLabel>Assigned PRISM account</FieldLabel>
               {selectedProject?.fkProjectInChargeUserId != null ? (
                 <div className={inputCls} aria-readonly="true" data-testid="text-enquiry-owner">
-                  {selectedEmployee?.UserName ?? 'Assigned employee unavailable'}
+                  {selectedAccount?.UserName ?? 'Assigned account unavailable'}
                 </div>
-              ) : canAdminAssignEmployee ? (
+              ) : canAssignAccount ? (
                 <NativeSelect
                   value={f.fkProjectEmployeeUserId ?? ''}
                   onChange={(value) => setF({ ...f, fkProjectEmployeeUserId: value ? Number(value) : null })}
-                  testid="select-enquiry-project-employee"
+                  testid="select-enquiry-project-account"
                 >
-                  <option value="">Choose Project In-charge</option>
-                  {employeeOptions.map((employee) => (
-                    <option key={employee.UserId} value={employee.UserId}>{employee.UserName}</option>
+                  <option value="">Choose account</option>
+                  {accountOptions.map((account) => (
+                    <option key={account.UserId} value={account.UserId}>{account.UserName}</option>
                   ))}
                 </NativeSelect>
               ) : (
                 <div className={inputCls} aria-readonly="true" data-testid="text-enquiry-owner">
                   {selectedProject?.projectEmployeeAssignmentRestricted
-                    ? 'Assigned by another Management user'
+                    ? 'Assigned by another user'
                     : selectedProject
-                      ? 'Unassigned — a Management (Admin) user must assign an employee'
+                      ? `Enquiry assigned to ${selectedAccount?.UserName ?? 'your account'}`
                       : 'Select a project first'}
                 </div>
               )}
               {tried && errs.employee && <p className="text-xs text-destructive">{errs.employee}</p>}
-              {canAdminAssignEmployee && employeeOptions.length === 0 && (
-                <p className="text-xs text-muted-foreground">Create an employee profile before assigning this project.</p>
+              {canAssignAccount && accountOptions.length === 0 && (
+                <p className="text-xs text-muted-foreground">No active PRISM accounts are available to assign.</p>
               )}
             </div>
             <div className="space-y-1.5 sm:col-span-2">

@@ -9,16 +9,21 @@
 export interface ManagedWebUser {
   id: number;
   /** @nullable */
-  accountId?: number | null;
-  hasWebAccount: boolean;
-  employeeOnly: boolean;
+  accountId: number | null;
+  hasAccount: boolean;
+  hasPrismLogin: boolean;
+  isEmployee: boolean;
   employeeProfileEditable: boolean;
   loginId: string;
   name: string;
+  shortName: string;
   admin: boolean;
-  marketing: boolean;
-  employeeId?: number;
-  contactNumber?: string;
+  /** @nullable */
+  employeeId?: number | null;
+  /** @nullable */
+  contactNumber?: string | null;
+  /** @nullable */
+  email?: string | null;
   employeeArchived?: boolean;
   active: boolean;
   sections: string[];

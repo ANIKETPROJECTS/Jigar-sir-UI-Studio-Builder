@@ -200,13 +200,7 @@ router.post("/auth/bootstrap", async (request, response) => {
       await transaction.request()
         .input("id", sql.BigInt, user.UserId)
         .input("companyId", sql.BigInt, companyId)
-        .input("userName", sql.NVarChar(200), user.UserName)
         .query(`
-          INSERT INTO mkt.Employee
-            (WebUserId, EmployeeName, ContactNumber, OwnerAdminUserId, fkCompId,
-             ArchivedFlg, CreatedAt, ModifiedAt)
-          SELECT @id, @userName, N'', @id, @companyId, 'N', SYSUTCDATETIME(), SYSUTCDATETIME()
-          WHERE NOT EXISTS (SELECT 1 FROM mkt.Employee WHERE WebUserId=@id);
           INSERT INTO mkt.PRB_UserRights (fkRightsUserId, ClientCode, MenuCode, ActionCode, AllowFlg, ScopeFlg, fkUserIDO, fkUserID, CreateDate, ModifiedDate)
           SELECT @id, N'DEFAULT', menu.MenuCode, N'', 'Y', N'all', @id, @id, SYSUTCDATETIME(), SYSUTCDATETIME()
           FROM (VALUES (N'workspace'),(N'enquiries'),(N'quotes'),(N'clients'),(N'contacts'),(N'projects'),(N'users')) AS menu(MenuCode)

@@ -137,7 +137,7 @@ export default function ArchiveList() {
                     id: profileId,
                     name: employee.name,
                     hasDesktopAccount: employee.accountId != null,
-                    hasPrismLogin: employee.hasWebAccount,
+                    hasPrismLogin: employee.hasPrismLogin,
                   })} data-testid={`button-purge-employee-${profileId}`}>
                     <Trash2 className="h-3.5 w-3.5" /> Delete permanently
                   </Button>
