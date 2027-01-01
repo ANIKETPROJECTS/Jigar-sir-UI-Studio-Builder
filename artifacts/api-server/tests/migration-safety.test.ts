@@ -315,6 +315,7 @@ test("user profile migration adds only the approved employee fields and AdminFlg
   assert.match(sql, /VersionNo\s*=\s*28/i);
   assert.match(sql, /ALTER TABLE mkt\.Employee ADD ShortName nvarchar\(15\) NULL/i);
   assert.match(sql, /ALTER TABLE mkt\.Employee ADD Email nvarchar\(254\) NULL/i);
+  assert.match(sql, /EXEC sys\.sp_executesql N'[\s\S]*UPDATE employee[\s\S]*employee\.ShortName/i);
   assert.match(sql, /GRANT UPDATE ON OBJECT::dbo\.mUser \(AdminFlg\) TO prism_app_crud/i);
   assert.match(sql, /VALUES \(29,\s*N'Separate account and employee profile fields'/i);
   assert.doesNotMatch(sql, /ALTER TABLE dbo\.mUser/i);

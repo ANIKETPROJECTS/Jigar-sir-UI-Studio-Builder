@@ -52,17 +52,24 @@ BEGIN TRY
   )
     RAISERROR ('Employee ShortName or Email has an unexpected definition. No migration was run.', 16, 1);
 
-  UPDATE employee
-  SET ShortName = COALESCE(
-    NULLIF(LTRIM(RTRIM(prismUser.UserAlias)), ''),
-    NULLIF(LEFT(LTRIM(RTRIM(employee.EmployeeName)), 15), N''),
-    N'Employee'
-  )
-  FROM mkt.Employee AS employee
-  LEFT JOIN dbo.mUser AS prismUser ON prismUser.pkUserId=employee.WebUserId
-  WHERE employee.ShortName IS NULL OR LTRIM(RTRIM(employee.ShortName))=N'';
+  /*
+    Compile these statements after the guarded ADD statements have run.
+    SQL Server otherwise binds Employee.ShortName against the pre-migration
+    table shape while compiling this batch, producing "Invalid column name".
+  */
+  EXEC sys.sp_executesql N'
+    UPDATE employee
+    SET ShortName = COALESCE(
+      NULLIF(LTRIM(RTRIM(prismUser.UserAlias)), ''''),
+      NULLIF(LEFT(LTRIM(RTRIM(employee.EmployeeName)), 15), N''''),
+      N''Employee''
+    )
+    FROM mkt.Employee AS employee
+    LEFT JOIN dbo.mUser AS prismUser ON prismUser.pkUserId=employee.WebUserId
+    WHERE employee.ShortName IS NULL OR LTRIM(RTRIM(employee.ShortName))=N'''';
 
-  ALTER TABLE mkt.Employee ALTER COLUMN ShortName nvarchar(15) NOT NULL;
+    ALTER TABLE mkt.Employee ALTER COLUMN ShortName nvarchar(15) NOT NULL;
+  ';
 
   GRANT UPDATE ON OBJECT::dbo.mUser (AdminFlg) TO prism_app_crud;
 
