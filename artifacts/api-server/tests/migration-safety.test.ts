@@ -52,6 +52,7 @@ test("current migrations target a selected database without SQLCMD or USE", () =
       && !path.endsWith("026_prb_use_legacy_idserial.sql")
       && !path.endsWith("027_prb_audit_company_in_audit_log.sql")
       && !path.endsWith("030_prb_remove_client_code_scope.sql")
+      && !path.endsWith("032_prb_remove_retired_serials.sql")
     ) {
       assert.doesNotMatch(executableSql, /^\s*DELETE\s+(?:[\w]+\s+FROM|FROM)\b/im, `${path} must not delete rows`);
       assert.doesNotMatch(executableSql, /^\s*TRUNCATE\b/im, `${path} must not truncate data`);
@@ -233,7 +234,7 @@ test("lookup migration copies company-scoped values into VCComboData before reti
 test("API and maintenance reset no longer reference outbound message tables", () => {
   const sourceRoot = fileURLToPath(new URL("../src", import.meta.url));
   for (const path of tsFiles(sourceRoot)) {
-    assert.doesNotMatch(readFileSync(path, "utf8"), /PRB_MessageOut|PRB_MsgTemplate/i, `${path} must not require retired message tables`);
+    assert.doesNotMatch(readFileSync(path, "utf8"), /mkt\.PRB_MessageOut|mkt\.PRB_MsgTemplate/i, `${path} must not require retired message tables`);
   }
   const resetScript = readFileSync(join(migrationRoot, "../maintenance/clear_prb_business_data.sql"), "utf8");
   assert.doesNotMatch(resetScript, /PRB_MessageOut|PRB_MsgTemplate/i);
@@ -377,6 +378,27 @@ test("legacy IdSerial naming verifies PRB primary keys and preserves counters", 
   assert.match(source, /Quote: "MPRB_QUOTEMAIN!PKQUOTEID"/);
   assert.match(source, /AuditLog: "MPRB_AUDITLOG!PKLOGID"/);
   assert.match(source, /\.input\("SerialKey", sql\.VarChar\(100\), serialKey\)/);
+});
+
+test("retired PRB serial cleanup deletes only the two retired counter rows", () => {
+  const sql = withoutComments(readFileSync(join(migrationRoot, "032_prb_remove_retired_serials.sql"), "utf8"));
+  assert.match(sql, /IF DB_NAME\(\)\s*<>\s*@ExpectedDatabase/i);
+  assert.match(sql, /mkt\.PRB_SchemaVersion WHERE VersionNo=31/i);
+  assert.match(sql, /MPRB_MESSAGEOUT!PKMSGID/);
+  assert.match(sql, /MPRB_WEBUSER!PKWEBUSERID/);
+  assert.match(sql, /PRISM Pre-Booking Message Out Table \(retired\)/);
+  assert.match(sql, /PRISM Pre-Booking Web User Table \(retired\)/);
+  assert.match(sql, /MPRB_ENQUIRY!PKENQUIRYID/);
+  assert.match(sql, /MPRB_ENQUIRYINTERACTION!PKINTERACTIONID/);
+  assert.match(sql, /MPRB_QUOTEMAIN!PKQUOTEID/);
+  assert.match(sql, /MPRB_AUDITLOG!PKLOGID/);
+  assert.match(sql, /DELETE FROM dbo\.IdSerial\s+WHERE pkSerialId IN \('MPRB_MESSAGEOUT!PKMSGID', 'MPRB_WEBUSER!PKWEBUSERID'\)/i);
+  assert.match(sql, /VALUES \(32,\s*N'Remove unused serial rows for retired PRB tables'/i);
+  assert.doesNotMatch(sql, /DELETE FROM dbo\.IdSerial\s+WHERE pkSerialId NOT IN/i);
+
+  const source = readFileSync(fileURLToPath(new URL("../src/lib/prism-database.ts", import.meta.url)), "utf8");
+  assert.match(source, /VersionNo=32/);
+  assert.match(source, /N'MPRB_MESSAGEOUT!PKMSGID', N'MPRB_WEBUSER!PKWEBUSERID'/);
 });
 
 test("API runtime has no PRB_WebUser table dependency", () => {

@@ -94,6 +94,20 @@ export async function assertPrbSchema(pool: ConnectionPool): Promise<void> {
       "PRISM database migration 031 must be run by a database administrator before this application version can be used.",
     );
   }
+  const retiredSerialsRemoved = await pool.request().query<{ schemaReady: number }>(`
+    SELECT CASE
+      WHEN EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo=32)
+       AND NOT EXISTS (SELECT 1 FROM dbo.IdSerial WHERE pkSerialId IN (
+         N'MPRB_MESSAGEOUT!PKMSGID', N'MPRB_WEBUSER!PKWEBUSERID'
+       ))
+      THEN 1 ELSE 0 END AS [schemaReady]
+  `);
+  if (retiredSerialsRemoved.recordset[0]?.schemaReady !== 1) {
+    throw new ApiError(
+      503,
+      "PRISM database migration 032 must be run by a database administrator before this application version can be used.",
+    );
+  }
 }
 
 const prbSerialKeys = {

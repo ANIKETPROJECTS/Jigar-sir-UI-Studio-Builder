@@ -233,6 +233,15 @@ before approving the customer installation:
     migration 030 succeeds and only after DBA review. Start the updated app
     only after migration 031 succeeds; the application never runs this
     migration.
+27. `032_prb_remove_retired_serials.sql` — removes only the
+    `dbo.IdSerial` rows for retired `PRB_MessageOut` and `PRB_WebUser`. It
+    verifies their retired-table descriptions, confirms all four active PRB
+    serial rows remain, and stops if database dependencies reference the
+    retiring rows. It does not change active counters or other legacy serials.
+    The two retired rows are permanently deleted. Stop the API, back up and
+    rehearse on a restored database, then run after migration 031 succeeds and
+    only after DBA review. Start the updated app only after migration 032
+    succeeds; the application never runs this migration.
 
 After each file, confirm success before opening the next. Existing-schema
 upgrades 009–011 are not part of the clean-install order. Use them only after
