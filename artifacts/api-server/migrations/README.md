@@ -222,6 +222,18 @@ before approving the customer installation:
     succeeds and only after DBA review. Start the updated app only after
     migration 030 succeeds; the application never runs this migration.
 
+26. `031_prb_legacy_idserial_names.sql` — verifies that every current PRB table
+    and `mkt.Employee` has a primary key, then renames PRISM-owned
+    `dbo.IdSerial.pkSerialId` values to the legacy `M<table>!PK<column>` format
+    and updates `SerialDesc` to identify the table. It preserves every `LastId`
+    value and also renames the existing retired Message and WebUser counters if
+    present. The current Prism database already has primary keys on all these
+    tables, so this migration does not add or alter primary-key constraints.
+    Stop the API, back up and rehearse on a restored database, then run after
+    migration 030 succeeds and only after DBA review. Start the updated app
+    only after migration 031 succeeds; the application never runs this
+    migration.
+
 After each file, confirm success before opening the next. Existing-schema
 upgrades 009–011 are not part of the clean-install order. Use them only after
 the DBA inspects the customer's existing web-schema versions and columns.

@@ -354,6 +354,31 @@ test("ClientCode retirement preserves scoped data and removes the unused config 
   }
 });
 
+test("legacy IdSerial naming verifies PRB primary keys and preserves counters", () => {
+  const sql = withoutComments(readFileSync(join(migrationRoot, "031_prb_legacy_idserial_names.sql"), "utf8"));
+  assert.match(sql, /IF DB_NAME\(\)\s*<>\s*@ExpectedDatabase/i);
+  assert.match(sql, /mkt\.PRB_SchemaVersion WHERE VersionNo=30/i);
+  assert.match(sql, /sys\.key_constraints[\s\S]*primaryKey\.type=N'PK'/i);
+  assert.match(sql, /MPRB_ENQUIRY!PKENQUIRYID/);
+  assert.match(sql, /MPRB_ENQUIRYINTERACTION!PKINTERACTIONID/);
+  assert.match(sql, /MPRB_QUOTEMAIN!PKQUOTEID/);
+  assert.match(sql, /MPRB_AUDITLOG!PKLOGID/);
+  assert.match(sql, /PRISM Pre-Booking Enquiry Table/);
+  assert.match(sql, /PRISM Pre-Booking Audit Log Table/);
+  assert.match(sql, /UPDATE serial\s+SET pkSerialId=mapping\.NewSerialId,\s*SerialDesc=mapping\.NewDescription/i);
+  assert.doesNotMatch(sql, /SET pkSerialId=mapping\.NewSerialId,[\s\S]{0,120}LastId\s*=/i);
+  assert.match(sql, /VALUES \(31,\s*N'Use legacy-format dbo\.IdSerial keys for PRB tables'/i);
+  assert.doesNotMatch(sql, /^\s*(?:DELETE|DROP|ALTER)\s+(?:TABLE|FROM)\s+dbo\./im);
+
+  const source = readFileSync(join(fileURLToPath(new URL("../src/lib/prism-database.ts", import.meta.url))), "utf8");
+  assert.match(source, /VersionNo=31/);
+  assert.match(source, /Enquiry: "MPRB_ENQUIRY!PKENQUIRYID"/);
+  assert.match(source, /Interaction: "MPRB_ENQUIRYINTERACTION!PKINTERACTIONID"/);
+  assert.match(source, /Quote: "MPRB_QUOTEMAIN!PKQUOTEID"/);
+  assert.match(source, /AuditLog: "MPRB_AUDITLOG!PKLOGID"/);
+  assert.match(source, /\.input\("SerialKey", sql\.VarChar\(100\), serialKey\)/);
+});
+
 test("API runtime has no PRB_WebUser table dependency", () => {
   const sourceRoot = fileURLToPath(new URL("../src", import.meta.url));
   for (const path of tsFiles(sourceRoot)) {

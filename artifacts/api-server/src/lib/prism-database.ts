@@ -76,15 +76,45 @@ export async function assertPrbSchema(pool: ConnectionPool): Promise<void> {
       "PRISM database migration 030 must be run by a database administrator before this application version can be used.",
     );
   }
+  const legacySerialFormat = await pool.request().query<{ schemaReady: number }>(`
+    SELECT CASE
+      WHEN EXISTS (SELECT 1 FROM mkt.PRB_SchemaVersion WHERE VersionNo=31)
+       AND EXISTS (SELECT 1 FROM dbo.IdSerial WHERE pkSerialId=N'MPRB_ENQUIRY!PKENQUIRYID')
+       AND EXISTS (SELECT 1 FROM dbo.IdSerial WHERE pkSerialId=N'MPRB_ENQUIRYINTERACTION!PKINTERACTIONID')
+       AND EXISTS (SELECT 1 FROM dbo.IdSerial WHERE pkSerialId=N'MPRB_QUOTEMAIN!PKQUOTEID')
+       AND EXISTS (SELECT 1 FROM dbo.IdSerial WHERE pkSerialId=N'MPRB_AUDITLOG!PKLOGID')
+       AND NOT EXISTS (SELECT 1 FROM dbo.IdSerial WHERE pkSerialId IN (
+         N'PRB!Enquiry', N'PRB!Interaction', N'PRB!Quote', N'PRB!AuditLog'
+       ))
+      THEN 1 ELSE 0 END AS [schemaReady]
+  `);
+  if (legacySerialFormat.recordset[0]?.schemaReady !== 1) {
+    throw new ApiError(
+      503,
+      "PRISM database migration 031 must be run by a database administrator before this application version can be used.",
+    );
+  }
 }
+
+const prbSerialKeys = {
+  Enquiry: "MPRB_ENQUIRY!PKENQUIRYID",
+  Interaction: "MPRB_ENQUIRYINTERACTION!PKINTERACTIONID",
+  Quote: "MPRB_QUOTEMAIN!PKQUOTEID",
+  AuditLog: "MPRB_AUDITLOG!PKLOGID",
+} as const;
+type PrbCounterName = keyof typeof prbSerialKeys | "WebClient" | "WebContact";
 
 export async function nextPrbId(
   transaction: Transaction,
-  counterName: string,
+  counterName: PrbCounterName,
 ): Promise<number> {
+  const serialKey = prbSerialKeys[counterName as keyof typeof prbSerialKeys];
+  if (!serialKey) {
+    throw new ApiError(410, `The PRISM ${counterName} serial is retired.`);
+  }
   const result = await transaction
     .request()
-    .input("SerialKey", sql.VarChar(100), `PRB!${counterName}`)
+    .input("SerialKey", sql.VarChar(100), serialKey)
     .query<{ LastId: string | number }>(`
       UPDATE [dbo].[IdSerial] WITH (UPDLOCK, ROWLOCK)
       SET [LastId] = [LastId] + 1
@@ -93,7 +123,7 @@ export async function nextPrbId(
     `);
   const rawId = result.recordset[0]?.LastId;
   if (rawId === undefined) {
-    throw new ApiError(503, `The Prism ID serial "PRB!${counterName}" is not seeded.`);
+    throw new ApiError(503, `The Prism ID serial "${serialKey}" is not seeded.`);
   }
   return Number(rawId);
 }
